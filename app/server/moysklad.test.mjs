@@ -57,6 +57,7 @@ test('проверяет подключение и собирает страни
   const offsets = []
   const result = await checkMoySkladConnection('test-token', async (url, options) => {
     assert.equal(options.headers.Authorization, 'Bearer test-token')
+    assert.equal(options.headers['X-Lognex-Accept-Timezone'], undefined)
     if (url.pathname.endsWith('/store')) return Response.json({ rows: [{ id: store, name: 'Склад' }] })
     const offset = url.searchParams.get('offset')
     offsets.push(offset)
@@ -103,7 +104,8 @@ test('обороты читаются отдельно по складам и о
     moySkladCatalog: { products: [{ id: product, name: 'Дрип', categories: ['drips'], article: '', unit: 'шт' }] },
   }
   const reports = await readMoySkladHistory({ kind: 'turnover', category: 'drips', from: '2026-11-01', to: '2026-11-29' },
-    settings, 'test-token', async url => {
+    settings, 'test-token', async (url, options) => {
+      assert.match(options.headers['X-Lognex-Accept-Timezone'], /^.{3}, .+ \+0300$/)
       assert.match(url.searchParams.get('filter'), new RegExp(`/store/${store}$`))
       assert.equal(url.searchParams.get('momentTo'), '2026-11-29 23:59:59')
       const row = id => ({ assortment: { meta: { href: `https://api.moysklad.ru/api/remap/1.2/entity/product/${id}` } },
@@ -111,4 +113,10 @@ test('обороты читаются отдельно по складам и о
       return Response.json({ rows: [row(product), row(other)] })
     })
   assert.deepEqual(reports, [{ id: product, storeId: store, name: 'Дрип', article: '', unit: 'шт', opening: 4, income: 4, outcome: 3, closing: 5 }])
+})
+
+test('показывает путь и код ошибки 400 без содержимого ответа', async () => {
+  await assert.rejects(checkMoySkladConnection('test-token', async () =>
+    Response.json({ errors: [{ code: 1014, error: 'Не показывать этот текст' }] }, { status: 400 })),
+  { message: 'МойСклад вернул HTTP 400 (/api/remap/1.2/entity/productfolder), коды: 1014' })
 })

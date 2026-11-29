@@ -97,11 +97,11 @@ export class MoySkladConnectionError extends Error {}
 
 const apiOrigin = 'https://api.moysklad.ru'
 
-async function readMoySklad(url, token, fetchImpl) {
+async function readMoySklad(url, token, fetchImpl, extraHeaders = {}) {
   let response
   try {
     response = await fetchImpl(url, {
-      headers: { Authorization: `Bearer ${token}`, 'Accept-Encoding': 'gzip', Accept: 'application/json', 'X-Lognex-Accept-Timezone': 'Europe/Moscow' },
+      headers: { Authorization: `Bearer ${token}`, 'Accept-Encoding': 'gzip', Accept: 'application/json', ...extraHeaders },
       redirect: 'error',
       signal: AbortSignal.timeout(20_000),
     })
@@ -110,12 +110,19 @@ async function readMoySklad(url, token, fetchImpl) {
   }
   if (response.status === 401) throw new MoySkladConnectionError('МойСклад не принял токен')
   if (response.status === 403) throw new MoySkladConnectionError('У токена нет доступа к запрошенным данным МоегоСклада')
+  if (response.status === 400) {
+    const body = await response.json().catch(() => null)
+    const codes = Array.isArray(body?.errors)
+      ? [...new Set(body.errors.map(row => row?.code).filter(Number.isSafeInteger))].slice(0, 5)
+      : []
+    throw new MoySkladConnectionError(`МойСклад вернул HTTP 400 (${url.pathname})${codes.length ? `, коды: ${codes.join(', ')}` : ''}`)
+  }
   if (response.status === 429) throw new MoySkladConnectionError('МойСклад ограничил частоту запросов. Повторите позже.')
   if (!response.ok) throw new MoySkladConnectionError(`МойСклад вернул ошибку HTTP ${response.status}`)
   return response
 }
 
-async function readPages(entity, token, fetchImpl, params = {}) {
+async function readPages(entity, token, fetchImpl, params = {}, headers = {}) {
   const report = entity.startsWith('report/')
   const path = '/api/remap/1.2/' + (report ? entity : 'entity/' + entity)
   let url = new URL(path, apiOrigin)
@@ -127,7 +134,7 @@ async function readPages(entity, token, fetchImpl, params = {}) {
       throw new MoySkladConnectionError('МойСклад вернул некорректную ссылку следующей страницы')
     }
     visited.add(url.href)
-    const response = await readMoySklad(url, token, fetchImpl)
+    const response = await readMoySklad(url, token, fetchImpl, headers)
     const page = await response.json().catch(() => null)
     if (!Array.isArray(page?.rows) || (!report && page.rows.some(row => !externalId.test(row?.id) || typeof row.name !== 'string'))) {
       throw new MoySkladConnectionError('МойСклад вернул некорректный справочник')
@@ -250,7 +257,8 @@ export async function readMoySkladHistory(options, settings, token, fetchImpl = 
       : { filter: `store=${storeUrl}`, momentFrom: from + ' 00:00:00', momentTo: to + ' 23:59:59' }
     const endpoint = kind === 'stock' ? 'report/stock/bystore' : 'report/turnover/all'
     let rows
-    try { rows = await readPages(endpoint, token, fetchImpl, params) }
+    const moscowClock = new Date(Date.now() + 3 * 60 * 60 * 1000).toUTCString().replace(/GMT$/, '+0300')
+    try { rows = await readPages(endpoint, token, fetchImpl, params, { 'X-Lognex-Accept-Timezone': moscowClock }) }
     catch (error) {
       if (kind === 'turnover' && error.message.startsWith('У токена нет доступа')) {
         throw new MoySkladConnectionError('Нет права «Просматривать обороты» в МоёмСкладе')
