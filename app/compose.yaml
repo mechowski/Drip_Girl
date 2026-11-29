@@ -14,6 +14,7 @@ services:
       DRIP_STORAGE_MODE: server
       DRIP_OPERATOR_PASSWORD: ${DRIP_OPERATOR_PASSWORD:-}
       DRIP_ADMIN_PASSWORD: ${DRIP_ADMIN_PASSWORD:-}
+      MOYSKLAD_TOKEN: ${MOYSKLAD_TOKEN:-}
     ports:
       - "127.0.0.1:3001:3000"
     depends_on:
