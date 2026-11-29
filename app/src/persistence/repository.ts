@@ -1,3 +1,4 @@
+import { moySkladSourcesSchema } from './backupSchema'
 import { addDays, format, parseISO } from 'date-fns'
 import { db, tableNames } from './db'
 import { consumeReservedInventory, releaseExpectedReservations, reportAgainstExpected, reserveInventory, restoreExpectedDeduction, settleExpectedReservations } from './stockReservations'
@@ -26,6 +27,9 @@ export async function getSettings(): Promise<AppSettings> {
 }
 
 export async function updateSettings(patch: Partial<AppSettings>) {
+  if (patch.moySkladSources !== undefined && !moySkladSourcesSchema.safeParse(patch.moySkladSources).success) {
+    throw new Error('Некорректный выбор групп или складов МоегоСклада')
+  }
   await db.transaction('rw', [db.settings, db.auditEvents, db.expectedReservations, db.productionTasks, db.allocations, db.productionEntries], async () => {
     const current = await getSettings()
     const next = { ...current, ...patch, id: 'settings' as const, schemaVersion: SCHEMA_VERSION, updatedAt: new Date().toISOString() }

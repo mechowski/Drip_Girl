@@ -14,6 +14,14 @@ const formatId = z.enum(['drip', 'mega', 'smol30', 'smol60'])
 const base = { id, isDemo: z.boolean().optional() }
 const created = { ...base, createdAt: timestamp }
 const compositionItem = z.looseObject({ id, country: label, coffeeName: label, formatId, quantityPerSet: positiveCount, inventoryLotId: id.optional() })
+const moySkladId = z.string().regex(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)
+const moySkladSource = z.strictObject({
+  groups: z.array(z.strictObject({ id: moySkladId, includeSubgroups: z.boolean() })),
+  storeIds: z.array(moySkladId),
+}).refine(source => new Set(source.groups.map(group => group.id)).size === source.groups.length &&
+  new Set(source.storeIds).size === source.storeIds.length, 'Группы и склады не должны повторяться')
+export const moySkladSourcesSchema = z.strictObject({ drips: moySkladSource, sets: moySkladSource })
+
 const productionEntry = z.looseObject({ ...created, taskId: id, lotId: id, quantity: count, responsibleId: id, coefficientSnapshot: coefficient, comment: text.optional(), purposeQuantities: z.record(label, count).optional(), moySkladPosted: z.boolean().optional(), moySkladLink: z.httpUrl().optional(), moySkladPostedAt: timestamp.optional(), moySkladApplied: z.boolean().optional() })
 const warning = z.looseObject({
   ...created,
@@ -89,7 +97,7 @@ export const rowSchemas = {
   }),
   auditEvents: z.looseObject({ ...created, action: label, entityType: label, entityId: id, description: label }),
   settings: z.looseObject({
-    id: z.literal('settings'), schemaVersion: positiveCount, theme: z.enum(['light', 'dark']), adminPassword: text, updatedAt: timestamp, moySkladSyncedAt: timestamp.optional(), moySkladSnapshotId: id.optional(),
+    id: z.literal('settings'), schemaVersion: positiveCount, theme: z.enum(['light', 'dark']), adminPassword: text, updatedAt: timestamp, moySkladSyncedAt: timestamp.optional(), moySkladSnapshotId: id.optional(), moySkladSources: moySkladSourcesSchema.optional(),
     formats: z.array(z.looseObject({ id: formatId, name: label, coefficient, unit: z.literal('шт.') })).length(4)
       .refine((formats) => new Set(formats.map((item) => item.id)).size === 4, 'Форматы должны содержать четыре разных идентификатора'),
     purposes: z.array(label).min(1), nonWorkingDays: z.array(date), workingOverrides: z.array(date),

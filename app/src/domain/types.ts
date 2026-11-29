@@ -16,6 +16,13 @@ export interface CalendarSource {
   workingDays: string[]
 }
 
+export interface MoySkladSource {
+  groups: Array<{ id: string; includeSubgroups: boolean }>
+  storeIds: string[]
+}
+
+export type MoySkladSources = Record<'drips' | 'sets', MoySkladSource>
+
 export interface AppSettings {
   id: 'settings'
   schemaVersion: number
@@ -28,6 +35,7 @@ export interface AppSettings {
   theme: 'light' | 'dark'
   updatedAt: string
   moySkladSyncedAt?: string
+  moySkladSources?: MoySkladSources
   moySkladSnapshotId?: string
 }
 

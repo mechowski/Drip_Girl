@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { useAppData } from '@/hooks/useAppData'
 import { db, exportBackup, importBackup, resetAppData, tableNames, validateBackup } from '@/persistence/db'
 import { clearDemoData, seedDemoData, updateSettings } from '@/persistence/actions'
-import type { BackupData, Warning } from '@/domain/types'
+import type { BackupData, MoySkladSources, Warning } from '@/domain/types'
 import { formatNumber } from '@/domain/calculations'
 import { useAdmin } from '@/ui/AdminContext'
 import { Badge, Button, Card, Field, Input, Modal, PageHeader } from '@/ui/components'
@@ -30,7 +30,14 @@ const sections = [
 
 type MoySkladDirectory = { id: string; name: string; path: string }
 
-function MoySkladPanel() {
+const emptyMoySkladSource = () => ({ groups: [], storeIds: [] })
+
+function MoySkladPanel({ saved }: { saved?: MoySkladSources }) {
+  const [sources, setSources] = useState<MoySkladSources>(() => saved ?? {
+    drips: emptyMoySkladSource(), sets: emptyMoySkladSource(),
+  })
+  const [saving, setSaving] = useState(false)
+  const [confirm, setConfirm] = useState(false)
   const [result, setResult] = useState<{ groups: MoySkladDirectory[]; stores: MoySkladDirectory[] }>()
   const [error, setError] = useState('')
   const [checking, setChecking] = useState(false)
@@ -51,10 +58,59 @@ function MoySkladPanel() {
     <h2>МойСклад</h2>
     <div><Button disabled={checking} onClick={() => void check()}>{checking ? 'Проверяем…' : 'Проверить подключение'}</Button></div>
     {error && <p role="alert">{error}</p>}
-    {result && <div className="grid gap-4 md:grid-cols-2">
-      <div><h3>Группы</h3>{result.groups.length ? <ul>{result.groups.map(group => <li key={group.id}>{group.path}</li>)}</ul> : <p>Групп нет</p>}</div>
-      <div><h3>Склады</h3>{result.stores.length ? <ul>{result.stores.map(store => <li key={store.id}>{store.name}</li>)}</ul> : <p>Складов нет</p>}</div>
-    </div>}
+    {result ? <>
+      <div className="grid gap-6 md:grid-cols-2">
+        {(['drips', 'sets'] as const).map(kind => {
+          const source = sources[kind]
+          const title = kind === 'drips' ? 'Дрипы' : 'Готовые наборы'
+          const groups = [...result.groups, ...source.groups.filter(group => !result.groups.some(row => row.id === group.id))
+            .map(group => ({ id: group.id, path: `Недоступная группа · ${group.id}` }))]
+          const stores = [...result.stores, ...source.storeIds.filter(id => !result.stores.some(row => row.id === id))
+            .map(id => ({ id, name: `Недоступный склад · ${id}` }))]
+          return <fieldset key={kind} className="grid min-w-0 gap-4">
+            <legend className="font-semibold">{title}</legend>
+            <div className="grid gap-2"><h3>Группы</h3>{groups.length ? groups.map(group => {
+              const selected = source.groups.find(row => row.id === group.id)
+              return <div key={group.id} className="grid gap-1 break-words">
+                <label><input type="checkbox" checked={Boolean(selected)} onChange={event => {
+                  const checked = event.target.checked
+                  setSources(current => ({ ...current, [kind]: { ...source, groups: checked
+                    ? [...source.groups, { id: group.id, includeSubgroups: false }]
+                    : source.groups.filter(row => row.id !== group.id) } }))
+                }} /> {group.path}</label>
+                {selected && <label className="ml-5"><input type="checkbox" checked={selected.includeSubgroups} onChange={event => {
+                  const includeSubgroups = event.target.checked
+                  setSources(current => ({ ...current, [kind]: { ...source, groups: source.groups.map(row => row.id === group.id
+                    ? { ...row, includeSubgroups } : row) } }))
+                }} /> Включить подгруппы</label>}
+              </div>
+            }) : <p>Групп нет</p>}</div>
+            <div className="grid gap-2"><h3>Склады</h3>{stores.length ? stores.map(store => <label key={store.id} className="break-words">
+              <input type="checkbox" checked={source.storeIds.includes(store.id)} onChange={event => {
+                const checked = event.target.checked
+                setSources(current => ({ ...current, [kind]: { ...source, storeIds: checked
+                  ? [...source.storeIds, store.id] : source.storeIds.filter(id => id !== store.id) } }))
+              }} /> {store.name}
+            </label>) : <p>Складов нет</p>}</div>
+          </fieldset>
+        })}
+      </div>
+      <div><Button onClick={() => setConfirm(true)} disabled={checking || saving}>Сохранить выбор</Button></div>
+    </> : saved && <p>Выбор сохранён. Проверьте подключение, чтобы изменить группы и склады.</p>}
+    {confirm && <Modal title="Сохранить источники МоегоСклада?" onClose={() => { if (!saving) setConfirm(false) }}>
+      <p>Сохранятся выбранные группы и склады для дрипов и готовых наборов.</p>
+      <div className="modal-actions">
+        <Button variant="secondary" disabled={saving} onClick={() => setConfirm(false)}>Отмена</Button>
+        <Button disabled={saving} onClick={() => {
+          setSaving(true)
+          void updateSettings({ moySkladSources: sources }).then(() => {
+            setConfirm(false)
+            toast.success('Источники МоегоСклада сохранены')
+          }).catch(reason => toast.error(reason instanceof Error ? reason.message : 'Не удалось сохранить выбор'))
+            .finally(() => setSaving(false))
+        }}>Подтвердить</Button>
+      </div>
+    </Modal>}
   </Card>
 }
 
@@ -268,7 +324,7 @@ export default function AdminPage() {
       </div>
       {backupError && <p className="mt-3 text-danger" role="alert">{backupError}</p>}
     </Card>}
-    {section === 'moysklad' && serverMode() && <MoySkladPanel />}
+    {section === 'moysklad' && serverMode() && <MoySkladPanel saved={data.settings.moySkladSources} />}
     {section === 'journal' && <div className="grid gap-5">
       <Card>
         <div className="mb-3 flex items-center justify-between gap-3">
