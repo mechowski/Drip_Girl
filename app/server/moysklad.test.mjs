@@ -57,6 +57,7 @@ test('проверяет подключение и собирает страни
   const offsets = []
   const result = await checkMoySkladConnection('test-token', async (url, options) => {
     assert.equal(options.headers.Authorization, 'Bearer test-token')
+    assert.equal(options.headers.Accept, 'application/json;charset=utf-8')
     assert.equal(options.headers['X-Lognex-Accept-Timezone'], undefined)
     if (url.pathname.endsWith('/store')) return Response.json({ rows: [{ id: store, name: 'Склад' }] })
     const offset = url.searchParams.get('offset')

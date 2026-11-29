@@ -35,7 +35,7 @@ export async function fetchMoySkladStock(config, token, fetchImpl = fetch) {
   url.searchParams.set('withRecalculate', 'true')
   url.searchParams.set('filter', `storeId=${config.stores.join(',')}`)
   const response = await fetchImpl(url, {
-    headers: { Authorization: `Bearer ${token}`, 'Accept-Encoding': 'gzip', Accept: 'application/json' },
+    headers: { Authorization: `Bearer ${token}`, 'Accept-Encoding': 'gzip', Accept: 'application/json;charset=utf-8' },
     signal: AbortSignal.timeout(20_000), redirect: 'error',
   })
   if (!response.ok) throw new Error(`МойСклад вернул ошибку HTTP ${response.status}`)
@@ -101,7 +101,7 @@ async function readMoySklad(url, token, fetchImpl, extraHeaders = {}) {
   let response
   try {
     response = await fetchImpl(url, {
-      headers: { Authorization: `Bearer ${token}`, 'Accept-Encoding': 'gzip', Accept: 'application/json', ...extraHeaders },
+      headers: { Authorization: `Bearer ${token}`, 'Accept-Encoding': 'gzip', Accept: 'application/json;charset=utf-8', ...extraHeaders },
       redirect: 'error',
       signal: AbortSignal.timeout(20_000),
     })
