@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkMoySkladConnection, createStockService, fetchMoySkladStock, validateConfig } from './moysklad.mjs'
+import { checkMoySkladConnection, createStockService, fetchMoySkladCatalog, fetchMoySkladStock, previewMoySkladSource, readMoySkladHistory, validateConfig } from './moysklad.mjs'
 import { createPool } from './db.mjs'
 import { createRepositoryApi } from './repository-api.mjs'
 import { expectedSchemaVersion, listMigrations, schemaStatus } from './schema.mjs'
@@ -59,6 +59,7 @@ if (serverStorage) {
   const store = repository.configureStore(pool)
   const refreshMoySklad = async (force = true) => {
     if (!stock) throw new Error('Серверное подключение МоегоСклада не настроено')
+    if ((await repository.readAppSnapshot()).settings.moySkladSkuSnapshot) return
     const snapshot = force ? await stock.refresh() : stock.latest()
     if (snapshot) await repository.applyMoySkladSnapshot(snapshot)
   }
@@ -69,7 +70,7 @@ if (serverStorage) {
     try {
       const connections = await store.transaction('r', () => store.sheetConnections.toArray())
       const connection = repository.currentSheetConnection(connections)
-      if (connection && repository.isSheetRefreshDue(connection)) await repository.refreshPublicSheets(connection, connection)
+      if (connection?.sheetFormats && connection.selectedSheets.every(selection => connection.sheetFormats[selection.match(/::(-?\d+)$/)?.[1]]) && repository.isSheetRefreshDue(connection)) await repository.refreshPublicSheets(connection, connection)
     } finally { refreshing = false }
   }
   const report = error => console.error('Интеграции:', error.message)
@@ -80,9 +81,51 @@ if (serverStorage) {
   sync()
   if (stock) updateStock()
   stopServerIntegrations = () => { clearInterval(sheetTimer); clearInterval(stockTimer) }
+  const refreshCatalog = async () => {
+    const startedAt = new Date().toISOString()
+    const { settings } = await repository.readAppSnapshot()
+    const products = await fetchMoySkladCatalog(settings.moySkladSources, token)
+    return store.transaction('rw', async () => {
+      const current = (await repository.readAppSnapshot()).settings
+      if (JSON.stringify(current.moySkladSources) !== JSON.stringify(settings.moySkladSources)) {
+        throw new Error('Источники изменились во время загрузки. Обновите словарь ещё раз.')
+      }
+      if (current.moySkladCatalog?.updatedAt >= startedAt) return current.moySkladCatalog.products.filter(row => row.active).length
+      const received = new Set(products.map(row => row.id))
+      const missing = (current.moySkladCatalog?.products ?? []).filter(row => !received.has(row.id))
+      await repository.updateSettings({ moySkladCatalog: {
+        updatedAt: new Date().toISOString(), products: [...products, ...missing.map(row => ({ ...row, active: false }))],
+      } })
+      return products.length
+    })
+  }
+  const refreshSkuStock = async () => {
+    const startedAt = new Date().toISOString()
+    const { settings } = await repository.readAppSnapshot()
+    const rowsById = new Map()
+    for (const source of Object.values(settings.moySkladSources ?? {})) {
+      if (!source.groups.length || !source.storeIds.length) continue
+      for (const row of await previewMoySkladSource(source, token)) {
+        const amount = row.complete && row.quantity !== null
+          ? row.quantity * (settings.moySkladUnitsPerItem?.[row.id] ?? (['шт', 'шт.'].includes(row.unit.toLowerCase()) ? 1 : 0))
+          : null
+        const quantity = Number.isSafeInteger(amount) && (amount !== 0 || row.quantity === 0) ? amount : null
+        if (rowsById.has(row.id)) throw new Error('Один товар вошёл в две категории. Разведите группы дрипов и готовых наборов.')
+        rowsById.set(row.id, quantity)
+      }
+    }
+    if (!rowsById.size) throw new Error('В выбранных группах и складах нет товаров для снимка')
+    await repository.acceptMoySkladSkuSnapshot({
+      startedAt, fetchedAt: new Date().toISOString(), rows: [...rowsById].map(([id, quantity]) => ({ id, quantity })),
+    }, settings)
+    return repository.readMoySkladSkuStock()
+  }
   repositoryApi = createRepositoryApi({
     pool, repository, store, json, operatorPassword, adminPassword, refreshMoySklad,
+    refreshCatalog, refreshSkuStock,
+    readHistory: async options => readMoySkladHistory(options, (await repository.readAppSnapshot()).settings, token),
     checkMoySklad: () => checkMoySkladConnection(token),
+    previewMoySklad: source => previewMoySkladSource(source, token),
     origin: process.env.APP_ORIGIN ?? `http://localhost:${process.env.PORT ?? 3000}`,
   })
 }

@@ -40,6 +40,22 @@ export async function updateImportedComposition(id: string, name: string, items:
   })
 }
 
+export async function linkMoySkladComposition(id: string, productId: string, itemId?: string) {
+  await db.transaction('rw', db.importedCompositions, db.settings, async () => {
+    const composition = await db.importedCompositions.get(id)
+    if (!composition || composition.removed) throw new Error('Состав не найден')
+    const settings = await db.settings.get('settings')
+    const category = itemId ? 'drips' : 'sets'
+    if (!settings?.moySkladCatalog?.products.some(row => row.id === productId && row.active && row.categories.includes(category))) {
+      throw new Error('Товар отсутствует в активном словаре МоегоСклада')
+    }
+    if (itemId && !composition.items.some(row => row.id === itemId)) throw new Error('Компонент состава не найден')
+    await db.importedCompositions.update(id, itemId ? {
+      items: composition.items.map(row => row.id === itemId ? { ...row, moySkladProductId: productId } : row),
+    } : { moySkladProductId: productId })
+  })
+}
+
 export async function deleteComposition(id: string, imported: boolean) {
   await db.transaction('rw', [db.manualCompositions, db.importedCompositions, db.warnings], async () => {
     if (imported) {
@@ -117,6 +133,13 @@ export async function saveImportedCompositions(connectionId: string, composition
       throw new Error('Источник настроен в другой вкладке. Повторите обновление')
     }
     const old = await db.importedCompositions.where('sheetConnectionId').equals(connectionId).toArray()
+    for (const composition of compositions) {
+      if (!composition.requiresMoySkladLinks) continue
+      const sameIdentity = (item: ImportedComposition) => sameSheet(item, composition) && strictCoffeeName(item.sourceName ?? item.name) === strictCoffeeName(composition.name)
+      if (compositions.filter(sameIdentity).length > 1 || (!options.replaceSource && old.filter(sameIdentity).length > 1)) {
+        throw new Error(`Неоднозначный выпуск «${composition.name}». Уточните названия в источнике.`)
+      }
+    }
     const aliases = await db.aliases.toArray()
     const unused = new Set(old.map((composition) => composition.id))
     const importedAt = now()
@@ -124,13 +147,17 @@ export async function saveImportedCompositions(connectionId: string, composition
       const previous = options.replaceSource ? undefined : old.find((item) => unused.has(item.id) && sameSheet(item, composition) && strictCoffeeName(item.sourceName ?? item.name) === strictCoffeeName(composition.name))
       if (previous) unused.delete(previous.id)
       if (previous?.removed) return previous
-      const items = composition.items.map((item) => ({
-        ...item,
-        id: previous?.items.find((entry) => exactCoffeeKey(entry.country, entry.coffeeName) === exactCoffeeKey(item.country, item.coffeeName))?.id ?? item.id,
-        inventoryLotId: resolveCoffeeAlias(item, aliases) ?? item.inventoryLotId,
-      }))
+      const items = composition.items.map(item => {
+        const prior = previous?.items.find(entry => exactCoffeeKey(entry.country, entry.coffeeName) === exactCoffeeKey(item.country, item.coffeeName))
+        return {
+          ...item, id: prior?.id ?? item.id,
+          moySkladProductId: prior?.moySkladProductId ?? item.moySkladProductId,
+          inventoryLotId: resolveCoffeeAlias(item, aliases) ?? item.inventoryLotId,
+        }
+      })
       return {
-        ...composition, id: previous?.id ?? composition.id, importedAt, enabled: previous?.enabled ?? composition.enabled,
+        ...composition, id: previous?.id ?? composition.id, importedAt,
+        moySkladProductId: previous?.moySkladProductId ?? composition.moySkladProductId, enabled: previous?.enabled ?? composition.enabled,
         ...(previous?.sourceName ? { sourceName: composition.name, name: previous.name, items: previous.items } : { items }),
       }
     })
@@ -143,7 +170,10 @@ export async function saveImportedCompositions(connectionId: string, composition
         .filter((warning) => Boolean(warning.compositionId && removedIds.has(warning.compositionId)) && !warning.read)
         .modify({ read: true })
     }
-    const selectedSheets = options.retainOtherSheets ? [...new Set([...(current?.selectedSheets ?? []), ...sheetNames])] : sheetNames
+    const sheetKey = (selection: string) => selection.match(/::(-?\d+)$/)?.[1] ?? selection
+    const selectedSheets = options.retainOtherSheets
+      ? [...new Map([...(current?.selectedSheets ?? []), ...sheetNames].map(selection => [sheetKey(selection), selection])).values()]
+      : sheetNames
     await db.sheetConnections.put({ ...connection, selectedSheets, lastSuccessAt: importedAt, lastSnapshotId: uid(), lastAttemptAt: importedAt, lastError: undefined })
     await syncMatchingWarnings(merged.filter((item) => !item.removed), await db.inventory.toArray())
   })

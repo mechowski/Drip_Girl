@@ -50,7 +50,7 @@ export function expectedOutput(data: OutputData, date: string): InventoryLot[] {
       const quantity = planned - (promised.get(id) ?? 0)
       if (quantity <= 0 || isPrivateLabel(purpose)) return []
       return [{
-        id, sourceLotId: lot.id, productionTaskId: task.id, country: lot.country, coffeeName: lot.name,
+        id, sourceLotId: lot.id, moySkladProductId: lot.moySkladProductId, productionTaskId: task.id, country: lot.country, coffeeName: lot.name,
         formatId: task.formatId, purpose, quantity, reserved: 0, shared: true, inBU: task.inBU,
         createdAt: task.createdAt, manufacturedAt: date, isDemo: task.isDemo,
       }]
@@ -67,7 +67,7 @@ export function previewAssemblyReservation(tasks: AssemblyTask[], data: OutputDa
   const identities = new Map<ReturnType<typeof taskDemands>[number], string>()
   const demands = shortages.map(({ demand, quantity }) => {
     const item = demand.item
-    const first = item.inventoryLotId ? undefined : matchComposition([item], data.inventory)[0].lots[0]
+    const first = item.inventoryLotId || item.moySkladProductId ? undefined : matchComposition([item], data.inventory)[0].lots[0]
     const entry = { ...demand, quantity, item: first ? { ...item, country: first.country, coffeeName: first.coffeeName } : item }
     // Preserve the coffee identity already selected for an unpinned ingredient on physical stock.
     if (first) identities.set(entry, exactCoffeeKey(first.country, first.coffeeName))

@@ -1,3 +1,5 @@
+import { acceptMoySkladSkuSnapshot, markMoySkladAssembly, moySkladSkuReport } from '@/persistence/moySkladSku'
+import { readAppSnapshot } from '@/persistence/snapshot'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminSessionKey } from '@/domain/adminSession'
 import { DEFAULT_SETTINGS, type ManualComposition } from '@/domain/types'
@@ -108,4 +110,64 @@ describe('снимок остатков МоегоСклада', () => {
     await importBackup(good)
     expect(await sumStock()).toBe(114)
   })
+})
+
+it('применяет частичное проведение выпуска только с новым снимком', async () => {
+  const { lot, employee, task } = await testLot()
+  await applyMoySkladSnapshot(snapshot(lot.id, 100, 9))
+  vi.setSystemTime(time(10))
+  await produce(task.id, 20, employee.id)
+  const [entry] = await db.productionEntries.toArray()
+  vi.setSystemTime(time(12))
+  await updateMoySkladEntry(entry.id, 12, '')
+  await applyMoySkladSnapshot(snapshot(lot.id, 100, 11))
+  expect(await sumStock()).toBe(120)
+  await applyMoySkladSnapshot(snapshot(lot.id, 112, 13))
+  expect(await sumStock()).toBe(120)
+  expect(await db.productionEntries.get(entry.id)).toMatchObject({ moySkladAppliedQuantity: 12, moySkladPostedQuantity: 12 })
+  vi.setSystemTime(time(14))
+  await updateMoySkladEntry(entry.id, true, '')
+  await applyMoySkladSnapshot(snapshot(lot.id, 120, 15))
+  expect(await sumStock()).toBe(120)
+  expect(await db.productionEntries.get(entry.id)).toMatchObject({ moySkladAppliedQuantity: 20, moySkladApplied: true })
+})
+
+
+it('сверяет частичную сборку по набору и дрипам атомарно', async () => {
+  const { lot, employee } = await testLot()
+  const drip = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+  const set = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+  const product = (id: string, category: 'drips' | 'sets') => ({
+    id, name: category, article: '', group: '', unit: 'шт', type: 'product', categories: [category], active: true,
+  })
+  const settings = { ...DEFAULT_SETTINGS, moySkladCatalog: { updatedAt: time(9).toISOString(), products: [product(drip, 'drips'), product(set, 'sets')] } }
+  await db.settings.put(settings)
+  await db.lots.update(lot.id, { moySkladProductId: drip })
+  await db.assemblyTasks.add({
+    id: 'assembly', planId: 'plan', compositionId: 'recipe', compositionKind: 'x16', moySkladProductId: set,
+    compositionSnapshot: [{ id: 'part', country: lot.country, coffeeName: lot.name, formatId: 'drip', moySkladProductId: drip, quantityPerSet: 16 }],
+    name: 'Набор', plannedQuantity: 2, completedQuantity: 2, status: 'completed', productionDate: day, createdAt: time(9).toISOString(),
+  })
+  await db.assemblyReports.add({
+    id: 'report', taskId: 'assembly', employeeId: employee.id, quantity: 2, deductions: [], productionDate: day, createdAt: time(9).toISOString(),
+  })
+  const skuSnapshot = (hour: number, drips: number | null, sets: number) => ({
+    startedAt: time(hour).toISOString(), fetchedAt: time(hour).toISOString(), rows: [{ id: drip, quantity: drips }, { id: set, quantity: sets }],
+  })
+  const totals = async () => moySkladSkuReport(await readAppSnapshot()).rows.map(row => row.total)
+  await acceptMoySkladSkuSnapshot(skuSnapshot(10, 100, 0), settings)
+  expect(await totals()).toEqual([68, 2])
+  vi.setSystemTime(time(11))
+  await markMoySkladAssembly('report', 1)
+  await expect(acceptMoySkladSkuSnapshot(skuSnapshot(12, null, 1), settings)).rejects.toThrow('не покрывает')
+  expect(await totals()).toEqual([68, 2])
+  const partial = skuSnapshot(13, 84, 1)
+  await acceptMoySkladSkuSnapshot(partial, settings)
+  await acceptMoySkladSkuSnapshot(partial, settings)
+  expect(await totals()).toEqual([68, 2])
+  expect((await db.assemblyReports.get('report'))?.moySkladAppliedQuantity).toBe(1)
+  vi.setSystemTime(time(14))
+  await markMoySkladAssembly('report', 2)
+  await acceptMoySkladSkuSnapshot(skuSnapshot(15, 68, 2), settings)
+  expect(await totals()).toEqual([68, 2])
 })

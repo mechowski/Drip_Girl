@@ -1,4 +1,4 @@
-import { moySkladSourcesSchema } from './backupSchema'
+import { moySkladCatalogSchema, moySkladSourcesSchema, moySkladUnitsSchema } from './backupSchema'
 import { addDays, format, parseISO } from 'date-fns'
 import { db, tableNames } from './db'
 import { consumeReservedInventory, releaseExpectedReservations, reportAgainstExpected, reserveInventory, restoreExpectedDeduction, settleExpectedReservations } from './stockReservations'
@@ -30,9 +30,19 @@ export async function updateSettings(patch: Partial<AppSettings>) {
   if (patch.moySkladSources !== undefined && !moySkladSourcesSchema.safeParse(patch.moySkladSources).success) {
     throw new Error('Некорректный выбор групп или складов МоегоСклада')
   }
+  if (patch.moySkladCatalog !== undefined && !moySkladCatalogSchema.safeParse(patch.moySkladCatalog).success) {
+    throw new Error('Некорректный словарь товаров МоегоСклада')
+  }
+  if (patch.moySkladUnitsPerItem !== undefined && !moySkladUnitsSchema.safeParse(patch.moySkladUnitsPerItem).success) {
+    throw new Error('Коэффициент перевода в штуки должен быть целым положительным числом')
+  }
   await db.transaction('rw', [db.settings, db.auditEvents, db.expectedReservations, db.productionTasks, db.allocations, db.productionEntries], async () => {
     const current = await getSettings()
-    const next = { ...current, ...patch, id: 'settings' as const, schemaVersion: SCHEMA_VERSION, updatedAt: new Date().toISOString() }
+    if (patch.moySkladUnitsPerItem && Object.keys(patch.moySkladUnitsPerItem).some(id =>
+      !current.moySkladCatalog?.products.some(row => row.id === id))) throw new Error('Товар отсутствует в словаре МоегоСклада')
+    const next = { ...current, ...patch,
+      ...(patch.moySkladUnitsPerItem && { moySkladUnitsPerItem: { ...current.moySkladUnitsPerItem, ...patch.moySkladUnitsPerItem } }),
+      id: 'settings' as const, schemaVersion: SCHEMA_VERSION, updatedAt: new Date().toISOString() }
     if (patch.adminPassword !== undefined && !patch.adminPassword.trim()) throw new Error('Укажите пароль администратора')
     if (next.formats.some((item) => !item.name.trim() || !Number.isFinite(item.coefficient) || item.coefficient <= 0)) {
       throw new Error('Укажите название и положительный коэффициент каждого формата')
@@ -85,6 +95,7 @@ export async function toggleEmployee(id: string) {
 }
 
 export interface NewLotInput {
+  moySkladProductId?: string
   country: string
   name: string
   roastDate: string
@@ -119,10 +130,20 @@ async function lotAllocations(lot: CoffeeLot, input: NewLotInput, settings: AppS
   })
 }
 
+function lotProduct(settings: AppSettings, requested?: string, previous?: CoffeeLot) {
+  if (!requested || previous?.moySkladProductId === requested) return {}
+  if (previous?.moySkladProductId) throw new Error('У лота уже есть привязка к товару МоегоСклада')
+  const product = settings.moySkladCatalog?.products.find(row => row.id === requested && row.active && row.categories.includes('drips'))
+  if (!product) throw new Error('Выберите активный товар-дрип из словаря МоегоСклада')
+  return { moySkladProductId: product.id, moySkladProductName: product.name }
+}
+
 export async function createLot(input: NewLotInput, isDemo = false): Promise<CoffeeLot> {
   const lot: CoffeeLot = { id: uid(), ...lotFields(input), createdAt: new Date().toISOString(), isDemo }
   await db.transaction('rw', allTables(), async () => {
     const settings = await getSettings()
+    if (!isDemo && settings.moySkladCatalog && !input.moySkladProductId) throw new Error('Выберите дрип из словаря МоегоСклада')
+    Object.assign(lot, lotProduct(settings, input.moySkladProductId))
     const allocations = await lotAllocations(lot, input, settings)
     const tasks = buildProductionTasks(lot, allocations, settings, scheduleDegassing)
       .map((task) => ({ ...task, responsibleId: lot.responsibleId, isDemo }))
@@ -156,17 +177,18 @@ async function updateLotLabels(lot: CoffeeLot, inventory: InventoryLot[]) {
   }))
 }
 
-export async function updateLot(lotId: string, input: Pick<NewLotInput, 'country' | 'name' | 'comment'> | NewLotInput) {
+export async function updateLot(lotId: string, input: Pick<NewLotInput, 'country' | 'name' | 'comment' | 'moySkladProductId'> | NewLotInput) {
   await db.transaction('rw', allTables(), async () => {
     const previous = await db.lots.get(lotId)
     if (!previous) throw new Error('Лот не найден')
     const { tasks, inventory, expected, hasActivity } = await readLotActivity(lotId)
     const renamed = previous.country !== input.country.trim() || previous.name !== input.name.trim()
-    let lot = { ...previous, ...lotIdentity(input) }
+    const product = input.moySkladProductId ? lotProduct(await getSettings(), input.moySkladProductId, previous) : {}
+    let lot = { ...previous, ...lotIdentity(input), ...product }
     if ('allocations' in input) {
       if (expected) throw new Error('Под выпуск этого лота уже подтверждён резерв сборки')
       if (hasActivity) throw new Error('После начала производства можно исправить только страну, название и комментарий')
-      lot = { ...previous, ...lotFields(input) }
+      lot = { ...previous, ...lotFields(input), ...product }
       const current = (await db.allocations.where('lotId').equals(lotId).toArray()).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
       const settings = await getSettings()
       const allocations = await lotAllocations(lot, input, settings, current)
@@ -204,6 +226,9 @@ export async function updateLot(lotId: string, input: Pick<NewLotInput, 'country
       }
     }
     if (renamed) await updateLotLabels(lot, inventory)
+    if (product.moySkladProductId) await db.inventory.bulkPut(inventory.map(row => ({ ...row,
+      ...(renamed && { country: lot.country, coffeeName: lot.name }), moySkladProductId: product.moySkladProductId,
+    })))
     await db.lots.put(lot)
     await audit('update', 'lot', lotId, `Изменён лот ${lot.country} / ${lot.name}`, lot.isDemo)
   })
@@ -363,7 +388,7 @@ export async function produce(taskId: string, quantity: number, responsibleId: s
     const entry: ProductionEntry = { id: uid(), taskId, lotId: lot.id, quantity, responsibleId, coefficientSnapshot: format.coefficient, purposeQuantities, createdAt, comment, isDemo: demo }
     await db.productionEntries.add(entry)
     for (const [purpose, part] of Object.entries(purposeQuantities)) {
-      const inventoryLot: InventoryLot = { id: uid(), sourceLotId: lot.id, productionTaskId: taskId, productionEntryId: entry.id, country: lot.country, coffeeName: lot.name, formatId: task.formatId, purpose, shared: !isPrivateLabel(purpose), quantity: part, reserved: 0, manufacturedAt: createdAt, createdAt, inBU: task.inBU, isDemo: demo }
+      const inventoryLot: InventoryLot = { id: uid(), sourceLotId: lot.id, moySkladProductId: lot.moySkladProductId, productionTaskId: taskId, productionEntryId: entry.id, country: lot.country, coffeeName: lot.name, formatId: task.formatId, purpose, shared: !isPrivateLabel(purpose), quantity: part, reserved: 0, manufacturedAt: createdAt, createdAt, inBU: task.inBU, isDemo: demo }
       await db.inventory.add(inventoryLot)
       await db.inventoryTransactions.add({ id: uid(), inventoryLotId: inventoryLot.id, type: 'receipt', quantity: part, previousQuantity: 0, newQuantity: part, author: `${employee.lastName} ${employee.firstName}`, createdAt, isDemo: demo })
       await settleExpectedReservations(inventoryLot)
@@ -486,7 +511,11 @@ export async function createAssemblyPlan(entries: Array<{ composition: ManualCom
       const table = 'sheetConnectionId' in entry.composition ? db.importedCompositions : db.manualCompositions
       const composition = await table.get(entry.composition.id)
       if (!composition?.enabled || ('removed' in composition && composition.removed)) throw new Error(`Состав «${entry.composition.name}» отключён или обновился. Добавьте актуальный состав`)
-      await db.assemblyTasks.add({ id: uid(), planId, compositionId: composition.id, compositionKind: composition.kind, compositionSnapshot: composition.items, jointAssembly: entry.jointAssembly, name: composition.name, plannedQuantity: entry.quantity, completedQuantity: 0, status: 'pending', productionDate, comment: entry.comment?.trim(), createdAt: new Date().toISOString(), isDemo: isDemo || Boolean(composition.isDemo) })
+      if ('requiresMoySkladLinks' in composition && composition.requiresMoySkladLinks &&
+          (!composition.moySkladProductId || composition.items.some(item => !item.moySkladProductId))) {
+        throw new Error(`Привяжите готовый набор и все дрипы состава «${composition.name}» к товарам МоегоСклада`)
+      }
+      await db.assemblyTasks.add({ id: uid(), planId, compositionId: composition.id, compositionKind: composition.kind, moySkladProductId: 'sheetConnectionId' in composition ? composition.moySkladProductId : undefined, compositionSnapshot: composition.items, jointAssembly: entry.jointAssembly, name: composition.name, plannedQuantity: entry.quantity, completedQuantity: 0, status: 'pending', productionDate, comment: entry.comment?.trim(), createdAt: new Date().toISOString(), isDemo: isDemo || Boolean(composition.isDemo) })
     }
     await audit(replacePlanId ? 'update' : 'create', 'assembly', planId, `План сборки: ${entries.length} заданий`, isDemo)
   })
@@ -495,7 +524,9 @@ export async function createAssemblyPlan(entries: Array<{ composition: ManualCom
 
 function itemMatchesLot(item: CompositionItem, lot: InventoryLot): boolean {
   if (item.formatId !== lot.formatId) return false
-  return item.inventoryLotId ? item.inventoryLotId === lot.sourceLotId : coffeeKey(item.country, item.coffeeName) === coffeeKey(lot.country, lot.coffeeName)
+  if (item.moySkladProductId && item.moySkladProductId !== lot.moySkladProductId) return false
+  if (item.inventoryLotId) return item.inventoryLotId === lot.sourceLotId
+  return Boolean(item.moySkladProductId) || coffeeKey(item.country, item.coffeeName) === coffeeKey(lot.country, lot.coffeeName)
 }
 
 class ReservationPlanError extends Error {
@@ -609,6 +640,7 @@ export async function correctAssemblyReport(reportId: string, newQuantity: numbe
     if (!hasAdminSession()) throw new Error('Исправить отчёт может только администратор')
     const report = await db.assemblyReports.get(reportId)
     if (!report) throw new Error('Отчёт не найден')
+    if (report.moySkladPostedQuantity || report.moySkladAppliedQuantity) throw new Error('Сначала сверьте техоперацию в МоемСкладе и снимите проведение отчёта')
     const task = await db.assemblyTasks.get(report.taskId)
     if (!task) throw new Error('Задание не найдено')
     if (options && report.quantity !== options.expectedQuantity) throw new Error('Отчёт уже изменился. Откройте его заново')

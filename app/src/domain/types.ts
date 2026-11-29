@@ -23,6 +23,28 @@ export interface MoySkladSource {
 
 export type MoySkladSources = Record<'drips' | 'sets', MoySkladSource>
 
+export interface MoySkladProduct {
+  id: string
+  name: string
+  article: string
+  group: string
+  unit: string
+  type: string
+  categories: Array<keyof MoySkladSources>
+  active: boolean
+}
+
+export interface MoySkladSkuSnapshot {
+  startedAt: string
+  fetchedAt: string
+  rows: Array<{ id: string; quantity: number | null }>
+}
+
+export interface MoySkladCatalog {
+  updatedAt: string
+  products: MoySkladProduct[]
+}
+
 export interface AppSettings {
   id: 'settings'
   schemaVersion: number
@@ -36,10 +58,15 @@ export interface AppSettings {
   updatedAt: string
   moySkladSyncedAt?: string
   moySkladSources?: MoySkladSources
+  moySkladCatalog?: MoySkladCatalog
+  moySkladUnitsPerItem?: Record<string, number>
+  moySkladSkuSnapshot?: MoySkladSkuSnapshot
   moySkladSnapshotId?: string
 }
 
 export interface CoffeeLot {
+  moySkladProductId?: string
+  moySkladProductName?: string
   id: string
   country: string
   name: string
@@ -96,6 +123,8 @@ export interface ProductionEntry {
   responsibleId: string
   coefficientSnapshot: number
   purposeQuantities?: Record<string, number>
+  moySkladPostedQuantity?: number
+  moySkladAppliedQuantity?: number
   moySkladPosted?: boolean
   moySkladLink?: string
   moySkladPostedAt?: string
@@ -106,6 +135,7 @@ export interface ProductionEntry {
 }
 
 export interface InventoryLot {
+  moySkladProductId?: string
   id: string
   sourceLotId: string
   productionTaskId: string
@@ -186,6 +216,7 @@ export interface SheetConnection {
   id: string
   url: string
   selectedSheets: string[]
+  sheetFormats?: Record<string, 'x16' | 'x30'>
   availableSheets?: Array<{ name: string; gid: string }>
   lastSuccessAt?: string
   lastAttemptAt?: string
@@ -195,6 +226,7 @@ export interface SheetConnection {
 }
 
 export interface CompositionItem {
+  moySkladProductId?: string
   id: string
   country: string
   coffeeName: string
@@ -204,6 +236,8 @@ export interface CompositionItem {
 }
 
 export interface ImportedComposition {
+  requiresMoySkladLinks?: boolean
+  moySkladProductId?: string
   id: string
   sheetConnectionId: string
   sheetName: string
@@ -239,6 +273,7 @@ export interface AssemblyPlan {
 }
 
 export interface AssemblyTask {
+  moySkladProductId?: string
   id: string
   planId: string
   compositionId: string
@@ -263,6 +298,10 @@ export interface DeductionDetail {
 }
 
 export interface AssemblyReport {
+  moySkladPostedQuantity?: number
+  moySkladAppliedQuantity?: number
+  moySkladPostedAt?: string
+  moySkladLink?: string
   id: string
   taskId: string
   employeeId?: string

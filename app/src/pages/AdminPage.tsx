@@ -1,3 +1,4 @@
+import { MoySkladHistory } from '@/ui/MoySkladHistory'
 import { readServerSnapshot, serverCommand, serverMode } from '@/persistence/remote'
 import { useRef, useState, type FormEvent } from 'react'
 import { Download, Upload, Database, Trash2 } from 'lucide-react'
@@ -6,7 +7,7 @@ import { toast } from 'sonner'
 import { useAppData } from '@/hooks/useAppData'
 import { db, exportBackup, importBackup, resetAppData, tableNames, validateBackup } from '@/persistence/db'
 import { clearDemoData, seedDemoData, updateSettings } from '@/persistence/actions'
-import type { BackupData, MoySkladSources, Warning } from '@/domain/types'
+import type { BackupData, MoySkladCatalog, MoySkladSources, Warning } from '@/domain/types'
 import { formatNumber } from '@/domain/calculations'
 import { useAdmin } from '@/ui/AdminContext'
 import { Badge, Button, Card, Field, Input, Modal, PageHeader } from '@/ui/components'
@@ -28,15 +29,31 @@ const sections = [
   { id: 'journal', label: 'Журнал' },
 ] as const
 
+interface MoySkladPreviewRow {
+  id: string
+  name: string
+  article: string
+  unit: string
+  quantity: number | null
+  complete: boolean
+}
+
 type MoySkladDirectory = { id: string; name: string; path: string }
 
 const emptyMoySkladSource = () => ({ groups: [], storeIds: [] })
 
-function MoySkladPanel({ saved }: { saved?: MoySkladSources }) {
+function MoySkladPanel({ saved, catalog, units }: { saved?: MoySkladSources; catalog?: MoySkladCatalog; units?: Record<string, number> }) {
   const [sources, setSources] = useState<MoySkladSources>(() => saved ?? {
     drips: emptyMoySkladSource(), sets: emptyMoySkladSource(),
   })
   const [saving, setSaving] = useState(false)
+  const [preview, setPreview] = useState<{ title: string; rows: MoySkladPreviewRow[] }>()
+  const [previewing, setPreviewing] = useState(false)
+  const [refreshingCatalog, setRefreshingCatalog] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [unitProduct, setUnitProduct] = useState('')
+  const [unitCount, setUnitCount] = useState('')
+  const [savingUnit, setSavingUnit] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const [result, setResult] = useState<{ groups: MoySkladDirectory[]; stores: MoySkladDirectory[] }>()
   const [error, setError] = useState('')
@@ -54,9 +71,51 @@ function MoySkladPanel({ saved }: { saved?: MoySkladSources }) {
     }
   }
 
+  async function previewSource(kind: keyof MoySkladSources, title: string) {
+    setPreview(undefined)
+    setPreviewing(true)
+    setError('')
+    try {
+      const rows = await serverCommand<MoySkladPreviewRow[]>('previewMoySklad', [sources[kind]])
+      setPreview({ title, rows })
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Не удалось загрузить предпросмотр')
+    } finally {
+      setPreviewing(false)
+    }
+  }
+
   return <Card className="grid gap-4">
     <h2>МойСклад</h2>
     <div><Button disabled={checking} onClick={() => void check()}>{checking ? 'Проверяем…' : 'Проверить подключение'}</Button></div>
+    {saved && <div className="grid gap-2">
+      <div><Button variant="secondary" disabled={refreshingCatalog || !Object.values(saved).some(source => source.groups.length)} onClick={() => {
+        setRefreshingCatalog(true)
+        setError('')
+        void serverCommand<number>('refreshMoySkladCatalog', []).then(count => toast.success(`Товаров в словаре: ${count}`))
+          .catch(reason => setError(reason instanceof Error ? reason.message : 'Не удалось обновить словарь'))
+          .finally(() => setRefreshingCatalog(false))
+      }}>{refreshingCatalog ? 'Обновляем…' : 'Обновить словарь'}</Button></div>
+      {catalog && <div><Button variant="secondary" onClick={() => setHistoryOpen(true)}>Остатки на дату и обороты</Button></div>}
+      {catalog && <form className="grid gap-3 md:grid-cols-2" onSubmit={event => {
+        event.preventDefault()
+        if (!unitProduct || savingUnit) return
+        setSavingUnit(true)
+        void updateSettings({ moySkladUnitsPerItem: { [unitProduct]: Number(unitCount) } })
+          .then(() => toast.success('Коэффициент товара сохранён'))
+          .catch(reason => setError(reason instanceof Error ? reason.message : 'Не удалось сохранить коэффициент'))
+          .finally(() => setSavingUnit(false))
+      }}>
+        <Field label="Товар для перевода в штуки"><select className="field-control" value={unitProduct} onChange={event => {
+          setUnitProduct(event.target.value)
+          setUnitCount(String(units?.[event.target.value] ?? ''))
+        }}><option value="">Выберите товар</option>{catalog.products.filter(row => row.active)
+          .map(row => <option key={row.id} value={row.id}>{row.name}{row.article ? ` · ${row.article}` : ''}</option>)}</select></Field>
+        <Field label="Штук в единице МоегоСклада"><Input type="number" required min={1} step={1} value={unitCount} onChange={event => setUnitCount(event.target.value)} /></Field>
+        <div><Button variant="secondary" disabled={!unitProduct || savingUnit}>Сохранить коэффициент</Button></div>
+      </form>}
+      {catalog && <p className="text-sm text-muted">Последнее обновление: {new Date(catalog.updatedAt).toLocaleString('ru-RU')}</p>}
+    </div>}
     {error && <p role="alert">{error}</p>}
     {result ? <>
       <div className="grid gap-6 md:grid-cols-2">
@@ -92,11 +151,23 @@ function MoySkladPanel({ saved }: { saved?: MoySkladSources }) {
                   ? [...source.storeIds, store.id] : source.storeIds.filter(id => id !== store.id) } }))
               }} /> {store.name}
             </label>) : <p>Складов нет</p>}</div>
+            <div><Button variant="secondary" disabled={previewing || checking || !source.groups.length || !source.storeIds.length}
+              onClick={() => void previewSource(kind, title)}>{previewing ? 'Загружаем…' : `Предпросмотр: ${title.toLowerCase()}`}</Button></div>
           </fieldset>
         })}
       </div>
       <div><Button onClick={() => setConfirm(true)} disabled={checking || saving}>Сохранить выбор</Button></div>
     </> : saved && <p>Выбор сохранён. Проверьте подключение, чтобы изменить группы и склады.</p>}
+    {historyOpen && <Modal title="Остатки на дату и обороты" wide onClose={() => setHistoryOpen(false)}><MoySkladHistory sources={saved} /></Modal>}
+    {preview && <Modal title={`Предпросмотр · ${preview.title}`} wide onClose={() => setPreview(undefined)}>
+      {preview.rows.length ? <ul className="grid gap-3">{preview.rows.map(row => <li key={row.id} className="grid gap-1 break-words rounded-md border p-3">
+        <strong>{row.name}</strong>
+        <span className="text-sm text-muted">{[row.article, row.unit, row.id].filter(Boolean).join(' · ')}</span>
+        {row.quantity !== null && row.complete && units?.[row.id] && <span className="text-sm text-muted">В штуках: {formatNumber(row.quantity * units[row.id])}</span>}
+        <span>{row.quantity === null ? 'Нет строки остатка' : row.complete ? formatNumber(row.quantity)
+          : `${formatNumber(row.quantity)} · данные есть не по всем складам`}</span>
+      </li>)}</ul> : <p>В выбранных группах нет активных товаров.</p>}
+    </Modal>}
     {confirm && <Modal title="Сохранить источники МоегоСклада?" onClose={() => { if (!saving) setConfirm(false) }}>
       <p>Сохранятся выбранные группы и склады для дрипов и готовых наборов.</p>
       <div className="modal-actions">
@@ -324,7 +395,7 @@ export default function AdminPage() {
       </div>
       {backupError && <p className="mt-3 text-danger" role="alert">{backupError}</p>}
     </Card>}
-    {section === 'moysklad' && serverMode() && <MoySkladPanel saved={data.settings.moySkladSources} />}
+    {section === 'moysklad' && serverMode() && <MoySkladPanel saved={data.settings.moySkladSources} catalog={data.settings.moySkladCatalog} units={data.settings.moySkladUnitsPerItem} />}
     {section === 'journal' && <div className="grid gap-5">
       <Card>
         <div className="mb-3 flex items-center justify-between gap-3">

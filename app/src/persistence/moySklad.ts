@@ -1,3 +1,4 @@
+import { moySkladAppliedQuantity, moySkladPostedQuantity } from '@/domain/moySkladPosting'
 import { z } from 'zod'
 import { hasAdminSession } from '@/domain/adminSession'
 import { isPrivateLabel, nowIso, uid } from '@/domain/calculations'
@@ -18,26 +19,32 @@ const stockSnapshot = z.object({
 })
 const stockKey = (lotId: string, formatId: FormatId, purpose: string) => JSON.stringify([lotId, formatId, purpose])
 
-export async function updateMoySkladEntry(entryId: string, posted: boolean, rawLink: string) {
+export async function updateMoySkladEntry(entryId: string, posted: boolean | number, rawLink: string) {
   if (!hasAdminSession()) throw new Error('Отметку может изменить только администратор')
   const link = rawLink.trim()
   if (link && !z.httpUrl().safeParse(link).success) throw new Error('Укажите ссылку с http:// или https://')
-  return db.transaction('rw', db.productionEntries, db.auditEvents, async () => {
+  return db.transaction('rw', db.productionEntries, db.auditEvents, db.lots, async () => {
     const entry = await db.productionEntries.get(entryId)
     if (!entry) throw new Error('Партия выпуска не найдена')
-    const markChanged = Boolean(entry.moySkladPosted) !== posted
+    const quantity = typeof posted === 'boolean' ? (posted ? entry.quantity : 0) : posted
+    if (!Number.isSafeInteger(quantity) || quantity < 0 || quantity > entry.quantity) throw new Error('Укажите проведённое количество от 0 до фактического выпуска')
+    const complete = quantity === entry.quantity && quantity > 0
+    if (quantity > 0 && !complete && !((await db.lots.get(entry.lotId))?.moySkladProductId) && Object.values(entry.purposeQuantities ?? {}).filter(amount => amount > 0).length > 1) {
+      throw new Error('Частичное проведение доступно для выпуска с одним назначением')
+    }
+    const markChanged = moySkladPostedQuantity(entry) !== quantity
     if (!markChanged && (entry.moySkladLink ?? '') === link) return false
     const changedAt = nowIso()
     await db.productionEntries.update(entryId, {
-      moySkladPosted: posted, moySkladLink: link || undefined,
+      moySkladPosted: complete, moySkladPostedQuantity: quantity, moySkladLink: link || undefined,
       moySkladPostedAt: markChanged ? changedAt : entry.moySkladPostedAt,
     })
     await db.auditEvents.add({
       id: uid(), action: 'update', entityType: 'production', entityId: entryId, createdAt: changedAt, isDemo: entry.isDemo,
-      description: posted ? 'Партия отмечена как проведённая в МоемСкладе' : 'Партия ожидает проведения в МоемСкладе',
+      description: markChanged ? `Проведено в МоемСкладе: ${quantity} из ${entry.quantity} шт.` : 'Обновлена ссылка на техоперацию МоегоСклада',
     })
-    return markChanged && posted && !(await db.productionEntries.filter((row) =>
-      row.quantity > 0 && Boolean(row.isDemo) === Boolean(entry.isDemo) && !row.moySkladPosted).first())
+    return markChanged && (!complete || !(await db.productionEntries.filter((row) =>
+      row.quantity > 0 && Boolean(row.isDemo) === Boolean(entry.isDemo) && moySkladPostedQuantity(row) < row.quantity).first()))
   })
 }
 
@@ -60,15 +67,18 @@ export async function applyMoySkladSnapshot(input: unknown) {
     for (const entry of entries) {
       if (entry.isDemo) continue
       const changedBeforeRead = entry.moySkladPostedAt && Date.parse(entry.moySkladPostedAt) <= Date.parse(snapshot.startedAt)
-      const applied = changedBeforeRead ? Boolean(entry.moySkladPosted) : Boolean(entry.moySkladApplied)
-      if (applied) {
+      const prior = moySkladAppliedQuantity(entry)
+      const applied = changedBeforeRead ? moySkladPostedQuantity(entry) : prior
+      if (applied > 0) {
         const task = tasks.get(entry.taskId)
         const purposes = entry.purposeQuantities ?? (task?.purpose ? { [task.purpose]: entry.quantity } : undefined)
         if (!task || !purposes || Object.values(purposes).reduce((sum, value) => sum + value, 0) !== entry.quantity) {
           throw new Error('Сверьте назначения проведённой партии')
         }
-        for (const [purpose, quantity] of Object.entries(purposes)) {
-          if (!quantity) continue
+        const positive = Object.entries(purposes).filter(([, amount]) => amount > 0)
+        if (applied !== entry.quantity && positive.length !== 1) throw new Error('У проведённой части выпуска должно быть одно назначение')
+        for (const [purpose, total] of positive) {
+          const quantity = applied === entry.quantity ? total : applied
           const key = stockKey(entry.lotId, task.formatId, purpose)
           if (!rowsByKey.has(key)) throw new Error('Добавьте сопоставление для проведённой партии перед обновлением')
           const batch = inventory.find((row) => !row.moySkladKey && row.sourceLotId === entry.lotId && productionEntryForBatch(row, entries)?.id === entry.id)
@@ -76,7 +86,7 @@ export async function applyMoySkladSnapshot(input: unknown) {
           receipts.set(key, (receipts.get(key) ?? 0) + quantity)
         }
       }
-      if (applied !== Boolean(entry.moySkladApplied)) updated.push({ ...entry, moySkladApplied: applied })
+      if (applied !== prior) updated.push({ ...entry, moySkladApplied: applied === entry.quantity && applied > 0, moySkladAppliedQuantity: applied })
     }
 
     for (const [key, row] of rowsByKey) {
@@ -92,7 +102,7 @@ export async function applyMoySkladSnapshot(input: unknown) {
       const id = batch?.id ?? uid()
       if (batch) await db.inventory.update(id, { quantity, moySkladBase: newBase })
       else await db.inventory.add({
-        id, sourceLotId: lot.id, productionTaskId: 'moysklad', formatId: row.formatId, purpose: row.purpose,
+        id, sourceLotId: lot.id, moySkladProductId: lot.moySkladProductId, productionTaskId: 'moysklad', formatId: row.formatId, purpose: row.purpose,
         country: lot.country, coffeeName: lot.name, quantity, reserved: 0, shared: !isPrivateLabel(row.purpose),
         manufacturedAt: new Date(`${lot.roastDate}T00:00:00Z`).toISOString(), createdAt: snapshot.fetchedAt,
         inBU: false, moySkladKey: key, moySkladBase: newBase,

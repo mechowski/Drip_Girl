@@ -197,12 +197,13 @@ export interface StockMatch {
 export function matchComposition(items: CompositionItem[], inventory: InventoryLot[]): StockMatch[] {
   return items.map((item) => {
     const compatible = inventory.filter((lot) => lot.formatId === item.formatId && !isPrivateLabel(lot.purpose))
+    const identified = item.moySkladProductId ? compatible.filter(lot => lot.moySkladProductId === item.moySkladProductId) : compatible
     const candidates = item.inventoryLotId
-      ? compatible.filter((lot) => lot.sourceLotId === item.inventoryLotId)
-      : compatible.filter((lot) => coffeeKey(lot.country, lot.coffeeName) === coffeeKey(item.country, item.coffeeName))
+      ? identified.filter((lot) => lot.sourceLotId === item.inventoryLotId)
+      : item.moySkladProductId ? identified : identified.filter((lot) => coffeeKey(lot.country, lot.coffeeName) === coffeeKey(item.country, item.coffeeName))
     const exact = candidates.filter((lot) => exactCoffeeKey(lot.country, lot.coffeeName) === exactCoffeeKey(item.country, item.coffeeName))
-    const lots = !item.inventoryLotId && exact.length ? exact : candidates
-    const ambiguous = !item.inventoryLotId && new Set(lots.map((lot) => exactCoffeeKey(lot.country, lot.coffeeName))).size > 1
+    const lots = !item.inventoryLotId && !item.moySkladProductId && exact.length ? exact : candidates
+    const ambiguous = !item.inventoryLotId && !item.moySkladProductId && new Set(lots.map((lot) => exactCoffeeKey(lot.country, lot.coffeeName))).size > 1
     const quantity = lots.reduce((sum, lot) => sum + available(lot), 0)
     return { item, lots, matched: lots.length > 0, ambiguous, available: quantity, maxByItem: item.quantityPerSet > 0 ? Math.floor(quantity / item.quantityPerSet) : 0 }
   })

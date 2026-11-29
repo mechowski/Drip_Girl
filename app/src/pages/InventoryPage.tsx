@@ -1,3 +1,5 @@
+import { MoySkladSkuStock } from '@/ui/MoySkladSkuStock'
+import { serverCommand, serverMode } from '@/persistence/remote'
 import { MoySkladEntry } from '@/ui/MoySkladEntry'
 import { productionEntryForBatch } from '@/persistence/actions'
 import { refreshMoySklad } from '@/persistence/actions'
@@ -40,6 +42,7 @@ function groupLots<T>(lots: T[], groupKey: (lot: T) => string) {
 export default function InventoryPage() {
   const data = useAppData()
   const { unlocked } = useAdmin()
+  const skuMode = serverMode() && Boolean(data.settings.moySkladCatalog)
   const [params] = useSearchParams()
   const taskId = params.get('task')
   const [query, setQuery] = useState('')
@@ -132,10 +135,11 @@ export default function InventoryPage() {
 
   return <>
     <PageHeader title="Сток" description="Физические остатки, активные резервы и история партий"
-      action={unlocked && <Button variant="secondary" disabled={refreshing} onClick={() => void refreshStock()}>{refreshing ? 'Обновляем…' : 'Обновить сток'}</Button>} />
-    {(unlocked || data.settings.moySkladSyncedAt) && <p className="mb-3 text-sm text-muted">
+      action={unlocked && !skuMode && <Button variant="secondary" disabled={refreshing} onClick={() => void refreshStock()}>{refreshing ? 'Обновляем…' : 'Обновить сток'}</Button>} />
+    {!skuMode && (unlocked || data.settings.moySkladSyncedAt) && <p className="mb-3 text-sm text-muted">
       {data.settings.moySkladSyncedAt ? `Последнее обновление МоегоСклада ${dateLabel(data.settings.moySkladSyncedAt)}` : 'Остатки из МоегоСклада ещё не загружены.'}
     </p>}
+    {unlocked && skuMode && <MoySkladSkuStock data={data} />}
     {refreshError && <p className="notice mb-3" role="alert">{refreshError}</p>}
     {taskId && <div className="notice release-result mb-5"><p>Партии выбранной производственной задачи</p><Link className="button button-secondary button-sm" to="/inventory">Весь сток</Link></div>}
     <div className="stats-strip"><div><span>Доступно</span><strong>{formatNumber(total - totalReserved)} шт.</strong></div><div><span>Физический остаток</span><strong>{formatNumber(total)} шт.</strong></div><div><span>В резерве</span><strong>{formatNumber(totalReserved)} шт.</strong></div><div><span>Показано партий</span><strong>{filtered.length}</strong></div></div>
@@ -200,7 +204,8 @@ export default function InventoryPage() {
         <div className="flex flex-wrap items-center gap-2"><Badge tone="accent">{formatName(selected.formatId)}</Badge><Badge>{selected.purpose}</Badge>{selected.inBU && <Badge tone="warning">Находится в Б/у</Badge>}<time className="text-sm text-muted" dateTime={selected.manufacturedAt}>{dateLabel(selected.manufacturedAt)}</time></div>
         <div className="stats-strip three"><div><span>Доступно</span><strong>{formatNumber(available(selected))}</strong></div><div><span>Физический остаток</span><strong>{formatNumber(selected.quantity)}</strong></div><div><span>В резерве</span><strong>{formatNumber(selected.reserved)}</strong></div></div>
         {unlocked && <div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => openEdit('adjust')}>Скорректировать</Button><Button variant="secondary" disabled={!available(selected)} onClick={() => openEdit('writeoff')}>Списать</Button><Button variant="secondary" disabled={Boolean(selected.moySkladKey) || !available(selected) || !reassignmentPurposes.length} onClick={() => openEdit('reassign')}>Переназначить</Button></div>}
-        {entry && <MoySkladEntry key={entry.id} entry={entry} />}
+        {entry && <MoySkladEntry key={entry.id} entry={entry}
+          onRefresh={skuMode ? () => serverCommand<void>('refreshMoySkladSkuStock', []) : undefined} />}
         <LotHistory lotId={selected.sourceLotId} data={data} />
       </div>
     </Modal>}

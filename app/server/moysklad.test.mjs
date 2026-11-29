@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkMoySkladConnection, createStockService, fetchMoySkladStock, HOUR, validateConfig } from './moysklad.mjs'
+import { checkMoySkladConnection, createStockService, fetchMoySkladStock, HOUR, previewMoySkladSource, readMoySkladHistory, validateConfig } from './moysklad.mjs'
 
 const store = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 const other = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
@@ -78,4 +78,37 @@ test('различает отсутствующий токен, отказ до�
     return Response.json({ rows: [], meta: { nextHref: 'https://example.invalid/other' } })
   }), /некорректную ссылку/)
   assert.equal(requests, 1)
+})
+
+test('предпросмотр различает нулевой и отсутствующий остаток', async () => {
+  const source = { groups: [{id: other, includeSubgroups: true}], storeIds: [store, other] }
+  const products = await previewMoySkladSource(source, 'test-token', async url => {
+    if (url.pathname.endsWith('/assortment')) {
+      assert.match(url.searchParams.get('filter'), /archived=false;withSubFolders=true/)
+      return Response.json({ rows: [
+        { id: product, name: 'Нулевой остаток', code: 'Код', uom: { name: 'шт' } }, { id: other, name: 'Строки нет' },
+      ] })
+    }
+    assert.equal(url.searchParams.get('include'), 'zeroLines')
+    assert.equal(url.searchParams.get('filter'), `storeId=${store},${other}`)
+    return Response.json([{ assortmentId: product, storeId: store, stock: 0 }])
+  })
+  assert.deepEqual(products.map(row => [row.quantity, row.complete]), [[0, false], [null, false]])
+  assert.equal(products[0].article, 'Код')
+})
+
+test('обороты читаются отдельно по складам и оставляют только товары из словаря', async () => {
+  const settings = {
+    moySkladSources: { drips: { storeIds: [store] } },
+    moySkladCatalog: { products: [{ id: product, name: 'Дрип', categories: ['drips'], article: '', unit: 'шт' }] },
+  }
+  const reports = await readMoySkladHistory({ kind: 'turnover', category: 'drips', from: '2026-11-01', to: '2026-11-29' },
+    settings, 'test-token', async url => {
+      assert.match(url.searchParams.get('filter'), new RegExp(`/store/${store}$`))
+      assert.equal(url.searchParams.get('momentTo'), '2026-11-29 23:59:59')
+      const row = id => ({ assortment: { meta: { href: `https://api.moysklad.ru/api/remap/1.2/entity/product/${id}` } },
+        onPeriodStart: { quantity: 4 }, income: { quantity: 4 }, outcome: { quantity: 3 }, onPeriodEnd: { quantity: 5 } })
+      return Response.json({ rows: [row(product), row(other)] })
+    })
+  assert.deepEqual(reports, [{ id: product, storeId: store, name: 'Дрип', article: '', unit: 'шт', opening: 4, income: 4, outcome: 3, closing: 5 }])
 })

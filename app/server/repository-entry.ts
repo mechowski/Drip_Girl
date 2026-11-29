@@ -13,9 +13,27 @@ export {
   toggleEmployee, updateProductionCalendar, warnAdmin, clearDemoData, seedDemoData,
 } from '../src/persistence/repository'
 export {
-  addManualComposition, deleteComposition, saveAlias, saveImportedCompositions,
+  addManualComposition, deleteComposition, linkMoySkladComposition, saveAlias, saveImportedCompositions,
   toggleComposition, updateImportedComposition, updateManualComposition,
 } from '../src/persistence/compositions'
 export { updateMoySkladEntry } from '../src/persistence/moySklad'
 export { exportServerBackup, importServerBackup, markWarning, previewBackup, resetServerData } from './backup'
 export { currentSheetConnection, isSheetRefreshDue, refreshPublicSheets } from '../src/integrations/sheetSync'
+
+import { readAppSnapshot } from '../src/persistence/snapshot'
+import { employeeProductivity, type ProductivityOptions } from '../src/domain/productivity'
+
+export async function readProductivity(options: ProductivityOptions) {
+  if (!options || !['day', 'week', 'month'].includes(options.period) || typeof options.date !== 'string' ||
+      (options.employeeId !== undefined && typeof options.employeeId !== 'string')) {
+    throw new Error('Укажите период, дату и сотрудника')
+  }
+  return employeeProductivity(await readAppSnapshot(), options)
+}
+
+export { acceptMoySkladSkuSnapshot, markMoySkladAssembly } from '../src/persistence/moySkladSku'
+import { moySkladSkuReport } from '../src/persistence/moySkladSku'
+
+export async function readMoySkladSkuStock() {
+  return moySkladSkuReport(await readAppSnapshot())
+}

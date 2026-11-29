@@ -16,7 +16,7 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-export function createRepositoryApi({ pool, repository, store, origin, operatorPassword, adminPassword, json, refreshMoySklad, checkMoySklad }) {
+export function createRepositoryApi({ pool, repository, store, origin, operatorPassword, adminPassword, json, refreshMoySklad, checkMoySklad, previewMoySklad, refreshCatalog, readHistory, refreshSkuStock }) {
   const sessions = new Map()
   const passwords = { operator: digest(operatorPassword), admin: digest(adminPassword) }
   const secure = new URL(origin).protocol === 'https:' ? '; Secure' : ''
@@ -48,10 +48,17 @@ export function createRepositoryApi({ pool, repository, store, origin, operatorP
     saveAlias: [3, true],
     saveImportedCompositions: [4, true],
     toggleComposition: [2, true],
+    linkMoySkladComposition: [3, true],
     deleteComposition: [2, true],
     updateMoySkladEntry: [3, true],
     refreshMoySklad: [1, true],
     checkMoySklad: [0, true],
+    refreshMoySkladCatalog: [0, true],
+    readMoySkladHistory: [1, true],
+    readMoySkladSkuStock: [0, true],
+    refreshMoySkladSkuStock: [0, true],
+    markMoySkladAssembly: [3, true],
+    previewMoySklad: [1, true],
     refreshPublicSheets: [2, true],
     resetServerData: [0, true],
     markWarning: [2, true],
@@ -59,6 +66,7 @@ export function createRepositoryApi({ pool, repository, store, origin, operatorP
     seedDemoData: [0, true],
     exportServerBackup: [0, true],
     importServerBackup: [1, true],
+    readProductivity: [1, true],
     previewBackup: [1, true],
     updateSettings: [1],
   }
@@ -111,14 +119,18 @@ export function createRepositoryApi({ pool, repository, store, origin, operatorP
     if (command === 'createAssemblyPlan' && args[1] === null) args[1] = undefined
     if (command === 'updateSettings') {
       const patch = args[0]
-      if (!patch || typeof patch !== 'object' || Array.isArray(patch) || Object.hasOwn(patch, 'adminPassword') ||
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch) || (Object.hasOwn(patch, 'adminPassword') || Object.hasOwn(patch, 'moySkladCatalog') || Object.hasOwn(patch, 'moySkladSkuSnapshot')) ||
           (!isAdmin && Object.keys(patch).some(field => field !== 'theme'))) return reply(403, { error: 'Недостаточно прав для изменения настроек' })
     }
     try {
+      if (command === 'refreshMoySkladSkuStock') return reply(200, await refreshSkuStock())
+      if (command === 'readMoySkladHistory') return reply(200, await readHistory(args[0]))
+      if (command === 'refreshMoySkladCatalog') return reply(200, await refreshCatalog())
+      if (command === 'previewMoySklad') return reply(200, await previewMoySklad(args[0]))
       if (command === 'checkMoySklad') return reply(200, await checkMoySklad())
       if (command === 'refreshMoySklad') return reply(200, await refreshMoySklad(args[0] === true))
       if (command === 'refreshPublicSheets') return reply(200, await repository.refreshPublicSheets(...args))
-      if (command === 'exportServerBackup' || command === 'previewBackup') return reply(200, await repository[command](...args))
+      if (command === 'exportServerBackup' || command === 'previewBackup' || command === 'readProductivity' || command === 'readMoySkladSkuStock') return reply(200, await repository[command](...args))
       const result = await runOperation(pool, { actorId: session.role, key, command, body },
         client => store.runWrite(client, () => repository[command](...args), isAdmin))
       return reply(200, result)

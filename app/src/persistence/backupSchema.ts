@@ -13,8 +13,8 @@ const days = z.number().int().min(1).max(5)
 const formatId = z.enum(['drip', 'mega', 'smol30', 'smol60'])
 const base = { id, isDemo: z.boolean().optional() }
 const created = { ...base, createdAt: timestamp }
-const compositionItem = z.looseObject({ id, country: label, coffeeName: label, formatId, quantityPerSet: positiveCount, inventoryLotId: id.optional() })
 const moySkladId = z.string().regex(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)
+const compositionItem = z.looseObject({ id, country: label, coffeeName: label, formatId, quantityPerSet: positiveCount, moySkladProductId: moySkladId.optional(), inventoryLotId: id.optional() })
 const moySkladSource = z.strictObject({
   groups: z.array(z.strictObject({ id: moySkladId, includeSubgroups: z.boolean() })),
   storeIds: z.array(moySkladId),
@@ -22,7 +22,22 @@ const moySkladSource = z.strictObject({
   new Set(source.storeIds).size === source.storeIds.length, 'Группы и склады не должны повторяться')
 export const moySkladSourcesSchema = z.strictObject({ drips: moySkladSource, sets: moySkladSource })
 
-const productionEntry = z.looseObject({ ...created, taskId: id, lotId: id, quantity: count, responsibleId: id, coefficientSnapshot: coefficient, comment: text.optional(), purposeQuantities: z.record(label, count).optional(), moySkladPosted: z.boolean().optional(), moySkladLink: z.httpUrl().optional(), moySkladPostedAt: timestamp.optional(), moySkladApplied: z.boolean().optional() })
+export const moySkladCatalogSchema = z.strictObject({
+  updatedAt: timestamp,
+  products: z.array(z.strictObject({
+    id: moySkladId, name: label, article: text, group: text, unit: text, type: text,
+    categories: z.array(z.enum(['drips', 'sets'])).min(1), active: z.boolean(),
+  })),
+})
+
+export const moySkladUnitsSchema = z.record(moySkladId, positiveCount)
+
+export const moySkladSkuSnapshotSchema = z.strictObject({
+  startedAt: timestamp, fetchedAt: timestamp,
+  rows: z.array(z.strictObject({ id: moySkladId, quantity: z.number().finite().int().nullable() })),
+})
+
+const productionEntry = z.looseObject({ ...created, taskId: id, lotId: id, quantity: count, responsibleId: id, coefficientSnapshot: coefficient, comment: text.optional(), purposeQuantities: z.record(label, count).optional(), moySkladPostedQuantity: count.optional(), moySkladAppliedQuantity: count.optional(), moySkladPosted: z.boolean().optional(), moySkladLink: z.httpUrl().optional(), moySkladPostedAt: timestamp.optional(), moySkladApplied: z.boolean().optional() })
 const warning = z.looseObject({
   ...created,
   type: z.enum(['calendar', 'bu', 'unmatched', 'import', 'shortage', 'reassign', 'employee', 'adjustment', 'unfinished', 'discrepancy']),
@@ -40,7 +55,7 @@ export const rowSchemas = {
   }),
   productionEntries: productionEntry,
   inventory: z.looseObject({
-    ...created, sourceLotId: id, productionTaskId: id.optional(), productionEntryId: id.optional(), moySkladKey: text.optional(), moySkladBase: z.number().int().optional(), shared: z.boolean().optional(), country: label, coffeeName: label, formatId, purpose: label,
+    ...created, moySkladProductId: moySkladId.optional(), sourceLotId: id, productionTaskId: id.optional(), productionEntryId: id.optional(), moySkladKey: text.optional(), moySkladBase: z.number().int().optional(), shared: z.boolean().optional(), country: label, coffeeName: label, formatId, purpose: label,
     quantity: count, reserved: count, manufacturedAt: timestamp, inBU: z.boolean(),
   }).refine((row) => row.reserved <= row.quantity, { path: ['reserved'], message: 'Резерв превышает физический остаток' }),
   inventoryTransactions: z.looseObject({
@@ -61,11 +76,12 @@ export const rowSchemas = {
   aliases: z.looseObject({ ...created, importedCountry: label, importedName: label, inventoryLotId: id }),
   sheetConnections: z.looseObject({
     ...base, url: label, selectedSheets: z.array(label), lastSuccessAt: timestamp.optional(), lastAttemptAt: timestamp.optional(), lastSnapshotId: id.optional(), lastError: text.optional(),
+    sheetFormats: z.record(z.string(), z.enum(['x16', 'x30'])).optional(),
     availableSheets: z.array(z.looseObject({ name: label, gid: label })).optional(),
   }),
   importedCompositions: z.looseObject({
     ...base, sheetConnectionId: id, sheetName: label, sheetGid: label.optional(), column: count, name: label,
-    sourceName: label.optional(), removed: z.boolean().optional(),
+    sourceName: label.optional(), moySkladProductId: moySkladId.optional(), requiresMoySkladLinks: z.boolean().optional(), removed: z.boolean().optional(),
     kind: z.enum(['x16', 'x30']), items: z.array(compositionItem).min(1), enabled: z.boolean(), metadata: z.record(text, text), importedAt: timestamp,
   }),
   manualCompositions: z.looseObject({
@@ -73,7 +89,7 @@ export const rowSchemas = {
   }),
   assemblyPlans: z.looseObject({ ...created, date, status: z.enum(['draft', 'confirmed']) }),
   assemblyTasks: z.looseObject({
-    ...created, planId: id, compositionId: id, compositionKind: label, compositionSnapshot: z.array(compositionItem).min(1),
+    ...created, moySkladProductId: moySkladId.optional(), planId: id, compositionId: id, compositionKind: label, compositionSnapshot: z.array(compositionItem).min(1),
     name: label, jointAssembly: z.boolean().optional(), plannedQuantity: positiveCount, completedQuantity: count, comment: text.optional(), productionDate: date,
     status: z.enum(['draft', 'pending', 'confirmed', 'partial', 'completed', 'transferred', 'cancelled']),
   }).refine((row) => row.completedQuantity <= row.plannedQuantity, { path: ['completedQuantity'], message: 'Отчёты превышают план' }),
@@ -97,7 +113,7 @@ export const rowSchemas = {
   }),
   auditEvents: z.looseObject({ ...created, action: label, entityType: label, entityId: id, description: label }),
   settings: z.looseObject({
-    id: z.literal('settings'), schemaVersion: positiveCount, theme: z.enum(['light', 'dark']), adminPassword: text, updatedAt: timestamp, moySkladSyncedAt: timestamp.optional(), moySkladSnapshotId: id.optional(), moySkladSources: moySkladSourcesSchema.optional(),
+    id: z.literal('settings'), schemaVersion: positiveCount, theme: z.enum(['light', 'dark']), adminPassword: text, updatedAt: timestamp, moySkladSyncedAt: timestamp.optional(), moySkladSnapshotId: id.optional(), moySkladSources: moySkladSourcesSchema.optional(), moySkladCatalog: moySkladCatalogSchema.optional(), moySkladUnitsPerItem: moySkladUnitsSchema.optional(), moySkladSkuSnapshot: moySkladSkuSnapshotSchema.optional(),
     formats: z.array(z.looseObject({ id: formatId, name: label, coefficient, unit: z.literal('шт.') })).length(4)
       .refine((formats) => new Set(formats.map((item) => item.id)).size === 4, 'Форматы должны содержать четыре разных идентификатора'),
     purposes: z.array(label).min(1), nonWorkingDays: z.array(date), workingOverrides: z.array(date),

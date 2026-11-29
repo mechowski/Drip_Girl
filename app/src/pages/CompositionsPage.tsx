@@ -1,15 +1,17 @@
+import { SheetImportPreview, type SheetImportPreviewData } from '@/ui/SheetImportPreview'
+import { serverMode } from '@/persistence/remote'
 import { refreshPublicSheets } from '@/persistence/actions'
 import { useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { Link2, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAppData, type AppData } from '@/hooks/useAppData'
-import { addManualComposition, deleteComposition, saveAlias, saveImportedCompositions, toggleComposition, updateImportedComposition, updateManualComposition } from '@/persistence/actions'
-import { available, compositionCapacity, exactCoffeeKey, isPrivateLabel, uid } from '@/domain/calculations'
+import { addManualComposition, deleteComposition, linkMoySkladComposition, saveAlias, saveImportedCompositions, toggleComposition, updateImportedComposition, updateManualComposition } from '@/persistence/actions'
+import { available, compositionCapacity, exactCoffeeKey, isPrivateLabel, strictCoffeeName, uid } from '@/domain/calculations'
 import { singleLotSetName } from '@/domain/compositions'
-import { listPublicSheets, parseCompositionSheet, spreadsheetId, type PublicSheet } from '@/integrations/googleSheets'
+import { fetchSheetCsv, listPublicSheets, parseCompositionSheet, previewCompositionSheet, spreadsheetId, type PublicSheet } from '@/integrations/googleSheets'
 import { currentSheetConnection, selectedPublicSheets, sheetSelection } from '@/integrations/sheetSync'
-import type { CoffeeLot, CompositionItem, FormatId, ImportedComposition, ManualComposition, SheetConnection } from '@/domain/types'
+import type { CoffeeLot, CompositionItem, FormatId, ImportedComposition, ManualComposition, MoySkladProduct, SheetConnection } from '@/domain/types'
 import { useAdmin } from '@/ui/AdminContext'
 import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Textarea } from '@/ui/components'
 
@@ -126,8 +128,21 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
   </Modal>
 }
 
+function proposedDripId(item: CompositionItem, products: MoySkladProduct[]) {
+  const names = new Set([strictCoffeeName(item.coffeeName), strictCoffeeName(`${item.country} / ${item.coffeeName}`)])
+  const matches = products.filter(row => row.active && row.categories.includes('drips') && names.has(strictCoffeeName(row.name)))
+  return matches.length === 1 ? matches[0].id : undefined
+}
+
 function SheetImporter({ connection, csvConnection }: { connection?: SheetConnection; csvConnection?: SheetConnection }) {
   const { unlocked } = useAdmin()
+  const explicit = serverMode()
+  const products = useAppData().settings.moySkladCatalog?.products ?? []
+  const [formats, setFormats] = useState<Record<string, 'x16' | 'x30'>>(connection?.sheetFormats ?? {})
+  const [preview, setPreview] = useState<{
+    connection: SheetConnection; expected: SheetConnection | null; sheet: PublicSheet; csv: string; format: 'x16' | 'x30'
+    replaceSource: boolean; data: SheetImportPreviewData
+  }>()
   const [draftUrl, setDraftUrl] = useState<string>()
   const [discovered, setDiscovered] = useState<{ url: string; sheets: PublicSheet[] }>()
   const [draftSelection, setDraftSelection] = useState<string[]>()
@@ -149,7 +164,8 @@ function SheetImporter({ connection, csvConnection }: { connection?: SheetConnec
       setDiscovered({ url, sheets: list })
       const same = connection ? spreadsheetId(url) === spreadsheetId(connection.url) : false
       const saved = new Set(savedSheets.map((sheet) => sheet.gid))
-      const selection = list.filter((sheet) => same && saved.size ? saved.has(sheet.gid) : /(?:^|\D)(?:16|30)(?:\D|$)/.test(sheet.name))
+      const selection = list.filter(sheet => same ? saved.has(sheet.gid) : !explicit && /(?:^|\D)(?:16|30)(?:\D|$)/.test(sheet.name))
+      if (!same) setFormats({})
       setDraftSelection(selection.map(sheetSelection))
       toast.success(`Найдено листов: ${list.length}`)
     } catch (cause) {
@@ -173,8 +189,65 @@ function SheetImporter({ connection, csvConnection }: { connection?: SheetConnec
     }
   }
 
+  function openPreview(text: string, sheet: PublicSheet, format: 'x16' | 'x30', target: SheetConnection,
+    expected: SheetConnection | null, replaceSource: boolean) {
+    const parsed = previewCompositionSheet(text, sheet.name, format)
+    setPreview({ csv: text, sheet, format, connection: target, expected, replaceSource, data: {
+      ...parsed,
+      releases: parsed.releases.map(release => ({ ...release, items: release.items.map(item => ({
+        ...item, moySkladProductId: proposedDripId(item, products),
+      })) })),
+    } })
+  }
+
+  async function previewPublicSheet(sheet: PublicSheet) {
+    const format = formats[sheet.gid]
+    if (!format) return
+    setLoading('refresh')
+    setError('')
+    try {
+      const text = await fetchSheetCsv(url, sheet.gid)
+      const same = Boolean(connection && spreadsheetId(url) === spreadsheetId(connection.url))
+      openPreview(text, sheet, format, {
+        ...connection, id: connection?.id ?? uid(), url: url.trim(), availableSheets: sheets,
+        selectedSheets: same ? connection?.selectedSheets ?? [] : [],
+        sheetFormats: { ...(same ? connection?.sheetFormats : {}), [sheet.gid]: format },
+      }, connection ?? null, Boolean(connection && !same))
+    } catch (cause) {
+      setError(`${errorMessage(cause, 'Ошибка загрузки')}. Последние сохранённые составы доступны.`)
+    } finally { setLoading(undefined) }
+  }
+
+  async function confirmPreview() {
+    if (!preview || loading || preview.data.issues.length) return
+    setLoading('csv')
+    try {
+      const parsed = parseCompositionSheet(preview.csv, preview.sheet.name, preview.connection.id,
+        preview.sheet.gid, { format: preview.format })
+      if (parsed.length !== preview.data.releases.length) throw new Error('Составы изменились. Откройте предпросмотр заново.')
+      const compositions = parsed.map((row, index) => ({
+        ...row, requiresMoySkladLinks: true,
+        items: row.items.map((item, position) => ({ ...item, moySkladProductId: preview.data.releases[index].items[position]?.moySkladProductId })),
+      }))
+      const selection = preview.connection.url === localCsvName ? preview.sheet.name : sheetSelection(preview.sheet)
+      await saveImportedCompositions(preview.connection.id, compositions, [selection], {
+        connection: preview.connection, expected: preview.expected, replaceSource: preview.replaceSource,
+        retainOtherSheets: !preview.replaceSource,
+      })
+      toast.success(`Импортировано: ${compositions.length}`)
+      setPreview(undefined)
+    } catch (cause) { toast.error(errorMessage(cause, 'Ошибка импорта')) }
+    finally { setLoading(undefined) }
+  }
+
   async function importCsv() {
     if (!unlocked) return
+    if (explicit) {
+      const local = csvConnection ?? { id: uid(), url: localCsvName, selectedSheets: [] }
+      const format = csvName === '×16' ? 'x16' : 'x30'
+      openPreview(csv, { name: csvName, gid: format === 'x16' ? '16' : '30' }, format, local, csvConnection ?? null, false)
+      return
+    }
     setLoading('csv')
     try {
       const local = csvConnection ?? { id: uid(), url: localCsvName, selectedSheets: [] }
@@ -199,7 +272,16 @@ function SheetImporter({ connection, csvConnection }: { connection?: SheetConnec
         setError('')
       }} placeholder="https://docs.google.com/spreadsheets/d/…" /></Field>
       <Button className="mt-4" variant="secondary" disabled={Boolean(loading) || !url.trim()} onClick={connect}><Link2 size={17} />{loading === 'discover' ? 'Загрузка…' : 'Получить листы'}</Button>
-      {sheets.length > 0 && <fieldset className="mt-5 grid gap-2">
+      {explicit && sheets.length > 0 && <div className="mt-5 grid gap-3">
+        {sheets.map(sheet => <div key={sheet.gid} className="grid gap-2 rounded-md border p-3">
+          <Field label={sheet.name}><select className="field-control" value={formats[sheet.gid] ?? ''}
+            onChange={event => setFormats(current => ({ ...current, [sheet.gid]: event.target.value as 'x16' | 'x30' }))}>
+            <option value="" disabled>Выберите формат</option><option value="x16">×16</option><option value="x30">×30</option>
+          </select></Field>
+          <div><Button variant="secondary" disabled={Boolean(loading) || !formats[sheet.gid]} onClick={() => void previewPublicSheet(sheet)}>Предпросмотр листа</Button></div>
+        </div>)}
+      </div>}
+      {!explicit && sheets.length > 0 && <fieldset className="mt-5 grid gap-2">
         <legend className="mb-2 font-semibold">Листы для импорта</legend>
         {sheets.map((sheet) => {
           const key = sheetSelection(sheet)
@@ -219,9 +301,20 @@ function SheetImporter({ connection, csvConnection }: { connection?: SheetConnec
       <h2 className="card-title">Проверка или локальный импорт CSV</h2>
       <p className="mb-4 mt-1 text-sm text-muted">Укажите названия наборов в строке «Набор», а затем добавьте строки «Страна 1 / локация 1» и остальные лоты. Колонки соответствуют отдельным наборам.</p>
       <div className="form-grid"><Field label="Тип / имя листа"><select className="field-control" value={csvName} onChange={(event) => setCsvName(event.target.value)}><option>×16</option><option>×30</option></select></Field></div>
+      {explicit && <Field label="Файл CSV"><Input type="file" accept=".csv,text/csv" onChange={event => {
+        const file = event.target.files?.[0]
+        if (file) void file.text().then(setCsv).catch(() => setError('Не удалось прочитать CSV'))
+      }} /></Field>}
       <Field label="CSV-данные"><Textarea className="min-h-36 font-mono text-xs" value={csv} onChange={(event) => setCsv(event.target.value)} placeholder={'Набор,Восточная коллекция\nСтрана 1 / локация 1,Эфиопия / Гуджи\nСтрана 2 / локация 2,Колумбия / Уила\nСтрана 3 / локация 3,Бразилия / Серрадо\nСтрана 4 / локация 4,Кения / Ньери'} /></Field>
-      <Button className="mt-4" variant="secondary" disabled={!csv.trim() || Boolean(loading)} onClick={importCsv}>{loading === 'csv' ? 'Импорт…' : 'Импортировать CSV'}</Button>
+      <Button className="mt-4" variant="secondary" disabled={!csv.trim() || Boolean(loading)} onClick={importCsv}>{loading === 'csv' ? 'Импорт…' : explicit ? 'Предпросмотр CSV' : 'Импортировать CSV'}</Button>
     </Card>
+    {preview && <SheetImportPreview title={`Импорт · ${preview.sheet.name}`} preview={preview.data} products={products}
+      saving={loading === 'csv'} onClose={() => { if (!loading) setPreview(undefined) }} onConfirm={() => void confirmPreview()}
+      onSelect={(column, position, productId) => setPreview(current => current && ({
+        ...current, data: { ...current.data, releases: current.data.releases.map(release => release.column !== column ? release : {
+          ...release, items: release.items.map((item, index) => index === position ? { ...item, moySkladProductId: productId || undefined } : item),
+        }) },
+      }))} />}
   </div>
 }
 
@@ -256,6 +349,19 @@ export default function CompositionsPage() {
       setDeleting(false)
     }
   }
+  const catalog = data.settings.moySkladCatalog
+  const productPicker = (category: 'drips' | 'sets', label: string, current?: string, itemId?: string) => {
+    if (!catalog || !selected || !unlocked || !('sheetConnectionId' in selected)) return null
+    return <label className="grid gap-1">{label}<select className="field-control" value={current ?? ''} onChange={event => {
+      const productId = event.target.value
+      if (productId) void linkMoySkladComposition(selected.id, productId, itemId)
+        .then(() => toast.success('Товар МоегоСклада привязан'))
+        .catch(cause => toast.error(errorMessage(cause, 'Не удалось привязать товар')))
+    }}><option value="" disabled>Выберите товар</option>
+      {catalog.products.filter(row => row.id === current || (row.active && row.categories.includes(category)))
+        .map(row => <option key={row.id} value={row.id} disabled={!row.active}>{row.name}{row.article ? ` · ${row.article}` : ''}</option>)}
+    </select></label>
+  }
   const source = (composition: (typeof compositions)[number]) => {
     if (!('sheetConnectionId' in composition)) return 'Ручной'
     if (composition.isDemo) return 'Демо'
@@ -283,6 +389,7 @@ export default function CompositionsPage() {
     {selected && capacity && !compositionEdit && !deleteOpen && <Modal title={selected.name} onClose={() => setSelectedId(undefined)} wide>
       <div className="grid gap-4">
         <div><p className="text-sm text-muted">{formatLabels[selected.kind]} / {source(selected)}</p><p>Можно собрать <strong>{selected.enabled ? capacity.maximum : '—'} наб.</strong></p></div>
+        {productPicker('sets', 'Готовый набор в МоёмСкладе', 'moySkladProductId' in selected ? selected.moySkladProductId : undefined)}
         <section><h3 className="mb-2 font-semibold">Ингредиенты и сток</h3>
           <div className="grid gap-2">{capacity.matches.map((match) => {
             const item = match.item
@@ -290,6 +397,7 @@ export default function CompositionsPage() {
             return <div className="composition-item" key={item.id}>
               <div><strong>{item.country} / {item.coffeeName}</strong><p>{item.quantityPerSet} пак. на набор / {match.available} доступно</p>
                 {match.ambiguous ? <p className="text-danger">Нужно выбрать лот</p> : unresolved ? <p className="text-danger">Нет сопоставления со стоком</p> : <p className="text-muted">Партий на стоке: {match.lots.length}</p>}
+                {productPicker('drips', `Дрип в МоёмСкладе: ${item.coffeeName}`, item.moySkladProductId, item.id)}
               </div>
               {unlocked && 'sheetConnectionId' in selected && <select aria-label={`Сопоставить ${item.coffeeName}`} className="field-control compact" value={item.inventoryLotId ?? ''} onChange={(event) => {
                 const lotId = event.target.value

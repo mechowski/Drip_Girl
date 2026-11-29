@@ -26,6 +26,7 @@ export const updateSettings = routed('updateSettings', local0.updateSettings)
 import * as local1 from './compositions'
 export const addManualComposition = routed('addManualComposition', local1.addManualComposition)
 export const deleteComposition = routed('deleteComposition', local1.deleteComposition)
+export const linkMoySkladComposition = routed('linkMoySkladComposition', local1.linkMoySkladComposition)
 export const saveAlias = routed('saveAlias', local1.saveAlias)
 export const saveImportedCompositions = routed('saveImportedCompositions', local1.saveImportedCompositions)
 export const toggleComposition = routed('toggleComposition', local1.toggleComposition)

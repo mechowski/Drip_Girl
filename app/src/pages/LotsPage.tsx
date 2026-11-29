@@ -22,7 +22,7 @@ interface AllocationDraft {
 }
 
 const blankAllocation = (weightKg = '5'): AllocationDraft => ({ formatId: 'drip', purpose: '×16', weightKg, degassingDays: '', comment: '' })
-const blankForm = () => ({ country: '', name: '', roastDate: format(new Date(), 'yyyy-MM-dd'), weightKg: '5', degassingDays: 3, responsibleId: '', comment: '' })
+const blankForm = () => ({ country: '', name: '', moySkladProductId: '', roastDate: format(new Date(), 'yyyy-MM-dd'), weightKg: '5', degassingDays: 3, responsibleId: '', comment: '' })
 const errorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback
 
 function rebalance(weight: string, items: AllocationDraft[]) {
@@ -68,6 +68,12 @@ export default function LotsPage({ quickLot, onQuickClose }: {
   const [purpose, setPurpose] = useState('Все')
   const [sort, setSort] = useState('newest')
   const [form, setForm] = useState(blankForm)
+  const [productSearch, setProductSearch] = useState('')
+  const catalog = data.settings.moySkladCatalog
+  const search = productSearch.trim().toLocaleLowerCase('ru')
+  const products = (catalog?.products ?? []).filter(row => row.categories.includes('drips') &&
+    (row.id === form.moySkladProductId || (row.active && [row.name, row.article].some(value => value.toLocaleLowerCase('ru').includes(search)))))
+
   const [allocations, setAllocations] = useState([blankAllocation()])
   const [scheduleForm, setScheduleForm] = useState<{ days: number; byAllocation: Record<string, string> } | null>(null)
   const selectedLot = data.lots.find((lot) => lot.id === selected)
@@ -85,7 +91,7 @@ export default function LotsPage({ quickLot, onQuickClose }: {
   const openEdit = () => {
     if (!selectedLot) return
     const { country, name, roastDate, weightKg, degassingDays, responsibleId, comment } = selectedLot
-    setForm({ country, name, roastDate, weightKg: String(weightKg), degassingDays, responsibleId: responsibleId ?? '', comment: comment ?? '' })
+    setForm({ country, name, moySkladProductId: selectedLot.moySkladProductId ?? '', roastDate, weightKg: String(weightKg), degassingDays, responsibleId: responsibleId ?? '', comment: comment ?? '' })
     setAllocations(selectedAllocations.map((item) => ({
       formatId: item.formatId, purpose: item.purpose, weightKg: String(item.weightKg),
       degassingDays: String(item.degassingDays ?? ''), comment: item.comment ?? '',
@@ -107,12 +113,13 @@ export default function LotsPage({ quickLot, onQuickClose }: {
       }
       if (editing) {
         if (!selectedLot) throw new Error('Лот не найден')
-        await updateLot(selectedLot.id, metadataOnly ? { country: form.country, name: form.name, comment: form.comment } : input)
+        await updateLot(selectedLot.id, metadataOnly ? { country: form.country, name: form.name, comment: form.comment, moySkladProductId: form.moySkladProductId } : input)
         toast.success('Изменения лота сохранены')
       } else {
         await createLot(input)
         toast.success('Лот и задачи изготовления созданы')
-        setForm({ ...form, country: '', name: '', comment: '' })
+        setForm({ ...form, country: '', name: '', moySkladProductId: '', comment: '' })
+        setProductSearch('')
         setAllocations([blankAllocation(form.weightKg)])
       }
       closeForm()
@@ -193,8 +200,21 @@ export default function LotsPage({ quickLot, onQuickClose }: {
       <form onSubmit={submit} className="grid gap-5">
         {metadataOnly && <p className="notice">У лота есть производственные операции. Можно исправить страну, название и комментарий.</p>}
         <div className="form-grid">
+          {catalog && (!editing || !selectedLot?.moySkladProductId) && <>
+            <Field label="Поиск товара"><Input value={productSearch} onChange={event => setProductSearch(event.target.value)} placeholder="Название или артикул" /></Field>
+            <Field label="Товар МоегоСклада"><select className="field-control" required={!editing} value={form.moySkladProductId} onChange={event => {
+              const product = products.find(row => row.id === event.target.value)
+              setForm(current => ({
+                ...current, moySkladProductId: product?.id ?? '',
+                ...(!editing && { country: product ? 'МойСклад' : '', name: product?.name ?? '' }),
+              }))
+            }}><option value="">Выберите товар</option>{products.map(row => <option key={row.id} value={row.id}>{row.name}{row.article ? ` · ${row.article}` : ''}</option>)}</select></Field>
+          </>}
+          {(!catalog || editing) && <>
           <Field label="Страна"><Input required value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} placeholder="Эфиопия" /></Field>
           <Field label="Название лота"><Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Гуджи" /></Field>
+          </>}
+
           {!metadataOnly && <>
           <Field label="Дата обжарки"><Input type="date" required value={form.roastDate} onChange={(e) => setForm({ ...form, roastDate: e.target.value })} /></Field>
           <Field label="Вес после обжарки, кг"><Input type="text" inputMode="decimal" pattern="[0-9]+([.][0-9]+)?" required value={form.weightKg} onChange={(e) => { const value = e.target.value.replace(',', '.'); if (/^\d*\.?\d*$/.test(value)) updateLotWeight(value) }} /></Field>

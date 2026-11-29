@@ -1,3 +1,4 @@
+import { moySkladAppliedQuantity, moySkladPostedQuantity } from '@/domain/moySkladPosting'
 import { hasAdminSession } from '@/domain/adminSession'
 import { coffeeDiscrepancy, nowIso, remainingCoffee, uid } from '@/domain/calculations'
 import type { InventoryLot, ProductionEntry } from '@/domain/types'
@@ -32,7 +33,7 @@ export async function correctProductionEntry(entryId: string, newQuantity: numbe
     if (expectedQuantity !== undefined && entry.quantity !== expectedQuantity) throw new Error('Выпуск уже изменился. Откройте его заново')
     const delta = newQuantity - entry.quantity
     if (!delta) throw new Error('Количество не изменилось')
-    if (entry.moySkladPosted || entry.moySkladApplied) throw new Error('Выпуск отмечен как проведённый в МоемСкладе. Сначала сверьте техоперацию и снимите отметку')
+    if (moySkladPostedQuantity(entry) || moySkladAppliedQuantity(entry)) throw new Error('Выпуск отмечен как проведённый в МоемСкладе. Сначала сверьте техоперацию и снимите отметку')
     const task = await db.productionTasks.get(entry.taskId)
     const settings = await db.settings.get('settings')
     const format = settings?.formats.find(({ id }) => id === task?.formatId)

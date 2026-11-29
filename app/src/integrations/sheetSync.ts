@@ -39,7 +39,9 @@ export async function refreshPublicSheets(connection: SheetConnection, expected:
           : error instanceof Error ? error.message : 'не удалось загрузить CSV'
         throw new Error(`Лист «${sheet.name}»: ${message}`)
       }
-      return parseCompositionSheet(text, sheet.name, connection.id, sheet.gid)
+      const format = connection.sheetFormats?.[sheet.gid]
+      const imported = parseCompositionSheet(text, sheet.name, connection.id, sheet.gid, { format })
+      return format ? imported.map(item => ({ ...item, requiresMoySkladLinks: true })) : imported
     }))
     const compositions = snapshot.flat()
     await saveImportedCompositions(connection.id, compositions, connection.selectedSheets, {

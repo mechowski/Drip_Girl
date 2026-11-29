@@ -133,7 +133,8 @@ function parseLot(value: string, sheetName: string, column: number): { country: 
   return { country, coffeeName }
 }
 
-export function parseCompositionSheet(text: string, sheetName: string, connectionId: string, sheetGid?: string): ImportedComposition[] {
+export function parseCompositionSheet(text: string, sheetName: string, connectionId: string, sheetGid?: string, options?: { format?: SheetFormat }): ImportedComposition[] {
+  if (options?.format) return parseCompositionSheetByFormat(text, sheetName, connectionId, sheetGid, options.format)
   let rows: string[][]
   try {
     rows = parseCsv(text)
@@ -187,4 +188,193 @@ export function parseCompositionSheet(text: string, sheetName: string, connectio
     compositions.push({ id: uid(), sheetConnectionId: connectionId, sheetName, sheetGid, column: column + 1, name, kind, items, enabled: true, metadata, importedAt: new Date().toISOString() })
   }
   return compositions
+}
+
+export type SheetFormat = 'x16' | 'x30'
+
+export interface CompositionIssue {
+  column?: number
+  row?: number
+  message: string
+}
+
+export interface CompositionReleasePreview {
+  column: number
+  name: string
+  barcode?: string
+  items: CompositionItem[]
+  quantityPerSet: number
+  totalQuantity: number
+}
+
+export interface CompositionSheetPreview {
+  format: SheetFormat
+  releases: CompositionReleasePreview[]
+  issues: CompositionIssue[]
+  duplicateBarcodes: Array<{ barcode: string; columns: number[] }>
+}
+
+const SHEET_FORMATS: Record<SheetFormat, { pairs: number; quantityPerSet: number; label: string }> = {
+  x16: { pairs: 4, quantityPerSet: 4, label: '×16' },
+  x30: { pairs: 3, quantityPerSet: 10, label: '×30' },
+}
+
+const sheetCountryLabel = /^страна\s*(\d+)?$/
+const sheetLocationLabel = /^локация\s*(\d+)?$/
+
+interface SheetStructure {
+  rows: string[][]
+  nameIndex: number | null
+  namePrefix: string
+  barcodeIndex: number
+  pairs: Array<{ countryIndex: number; locationIndex: number }>
+  issues: CompositionIssue[]
+}
+
+function analyzeSheetStructure(rows: string[][], format: SheetFormat): SheetStructure {
+  const labels = rows.map((row) => normalizeCoffeeName(row[0] ?? ''))
+  const expected = SHEET_FORMATS[format]
+  const issues: CompositionIssue[] = []
+
+  const locations: Array<{ index: number; number: string | null }> = []
+  for (const [index, label] of labels.entries()) {
+    const match = sheetLocationLabel.exec(label)
+    if (match) locations.push({ index, number: match[1] ?? null })
+  }
+  if (locations.length !== expected.pairs) {
+    issues.push({ message: `для ${expected.label} нужно ${expected.pairs} пары «страна / локация», найдено строк «локация»: ${locations.length}` })
+  }
+
+  const consumed = new Set<number>()
+  const pairs: Array<{ countryIndex: number; locationIndex: number }> = []
+  for (const [position, location] of locations.entries()) {
+    const pairNumber = position === 0 ? null : String(position + 1)
+    if (location.number !== pairNumber) {
+      issues.push({ row: location.index + 1, message: `ожидается подпись «локация${pairNumber ? ` ${pairNumber}` : ''}», найдено «${rows[location.index][0]?.trim() || 'пусто'}»` })
+    }
+    const countryIndex = location.index - 1
+    if (countryIndex < 0 || consumed.has(countryIndex)) {
+      issues.push({ row: location.index + 1, message: 'над строкой «локация» должна идти строка страны' })
+      continue
+    }
+    const countryNumber = sheetCountryLabel.exec(labels[countryIndex])?.[1] ?? null
+    if ((position === 0 && labels[countryIndex] !== '' && labels[countryIndex] !== 'страна') || (position > 0 && countryNumber !== pairNumber)) {
+      issues.push({ row: countryIndex + 1, message: `ожидается строка «страна${pairNumber ? ` ${pairNumber}` : ''}», найдено «${rows[countryIndex][0]?.trim() || 'пусто'}»` })
+    }
+    consumed.add(countryIndex)
+    consumed.add(location.index)
+    pairs.push({ countryIndex, locationIndex: location.index })
+  }
+  for (const [index, label] of labels.entries()) {
+    if (!consumed.has(index) && (sheetCountryLabel.test(label) || sheetLocationLabel.test(label))) {
+      issues.push({ row: index + 1, message: `нераспознанная строка «${rows[index][0]?.trim() || 'пусто'}»` })
+    }
+  }
+
+  let nameIndex = labels.findIndex((label) => label === 'наименование')
+  let namePrefix = ''
+  if (nameIndex < 0 && format === 'x30') {
+    nameIndex = labels.findIndex((label) => label === 'дата')
+    namePrefix = 'Дрипы ×30 '
+  }
+  if (nameIndex < 0) nameIndex = labels.findIndex((label) => titleLabel.test(label))
+  if (nameIndex < 0) {
+    issues.push({ message: format === 'x16' ? 'для ×16 название выпуска берётся из строки «Наименование»' : 'укажите строку «Наименование» или «Дата»' })
+  }
+
+  const barcodeIndex = labels.findIndex((label) => label === 'штрихкод')
+  return { rows, nameIndex: nameIndex < 0 ? null : nameIndex, namePrefix, barcodeIndex, pairs, issues }
+}
+
+function buildColumnPreviews(rows: string[][], structure: SheetStructure, format: SheetFormat) {
+  const { pairs, nameIndex, namePrefix, barcodeIndex } = structure
+  const { quantityPerSet } = SHEET_FORMATS[format]
+  const width = rows.reduce((maximum, row) => Math.max(maximum, row.length), 0)
+  const columns = Array.from({ length: Math.max(0, width - 1) }, (_, index) => index + 1)
+    .filter((column) => rows.some((row) => row[column]))
+  const issues: CompositionIssue[] = []
+  const releases: CompositionReleasePreview[] = []
+  const names = new Set<string>()
+  const barcodeColumns = new Map<string, number[]>()
+  if (!columns.length) issues.push({ message: 'нет заполненных колонок' })
+
+  for (const column of columns) {
+    const values = rows.map((row) => row[column]?.trim() ?? '')
+    const nameRow = nameIndex === null ? undefined : nameIndex + 1
+    const rawName = nameIndex === null ? '' : values[nameIndex]
+    const name = rawName ? `${namePrefix}${rawName}`.trim() : ''
+    if (!name) {
+      issues.push({ column: column + 1, row: nameRow, message: 'укажите название набора' })
+    } else {
+      const nameKey = normalizeCoffeeName(name)
+      if (names.has(nameKey)) issues.push({ column: column + 1, row: nameRow, message: `название набора «${name}» уже встречалось на листе` })
+      else names.add(nameKey)
+    }
+
+    const items: CompositionItem[] = []
+    for (const [position, pair] of pairs.entries()) {
+      const country = values[pair.countryIndex]
+      const coffeeName = values[pair.locationIndex]
+      if (!country) issues.push({ column: column + 1, row: pair.countryIndex + 1, message: `в паре ${position + 1} не указана страна` })
+      if (!coffeeName) issues.push({ column: column + 1, row: pair.locationIndex + 1, message: `в паре ${position + 1} не указана локация` })
+      if (country && coffeeName) items.push({ id: uid(), country, coffeeName, formatId: 'drip', quantityPerSet })
+    }
+    if (new Set(items.map((item) => exactCoffeeKey(item.country, item.coffeeName))).size !== items.length) {
+      issues.push({ column: column + 1, message: 'один и тот же лот указан несколько раз' })
+    }
+
+    const barcode = barcodeIndex < 0 ? '' : values[barcodeIndex]
+    if (barcode) {
+      const list = barcodeColumns.get(barcode) ?? []
+      list.push(column + 1)
+      barcodeColumns.set(barcode, list)
+    }
+    releases.push({
+      column: column + 1,
+      name: name || `Колонка ${column + 1}`,
+      barcode: barcode || undefined,
+      items,
+      quantityPerSet,
+      totalQuantity: items.length * quantityPerSet,
+    })
+  }
+  const duplicateBarcodes = [...barcodeColumns.entries()]
+    .filter(([, columnList]) => columnList.length > 1)
+    .map(([barcode, columnList]) => ({ barcode, columns: columnList }))
+  return { releases, issues, duplicateBarcodes }
+}
+
+function analyzeSheet(text: string, sheetName: string, format: SheetFormat) {
+  let rows: string[][]
+  try {
+    rows = parseCsv(text)
+  } catch (error) {
+    throw new Error(`Лист «${sheetName}»: ${error instanceof Error ? error.message : 'ошибка CSV'}`)
+  }
+  const structure = analyzeSheetStructure(rows, format)
+  const parsed = buildColumnPreviews(rows, structure, format)
+  return { structure, preview: { format, releases: parsed.releases, issues: [...structure.issues, ...parsed.issues], duplicateBarcodes: parsed.duplicateBarcodes } satisfies CompositionSheetPreview }
+}
+
+export function previewCompositionSheet(text: string, sheetName: string, format: SheetFormat): CompositionSheetPreview {
+  return analyzeSheet(text, sheetName, format).preview
+}
+
+function sheetIssueMessage(sheetName: string, issue: CompositionIssue): string {
+  const place = [issue.column ? `колонка ${issue.column}` : '', issue.row ? `строка ${issue.row}` : ''].filter(Boolean).join(', ')
+  return `Лист «${sheetName}»${place ? `, ${place}` : ''}: ${issue.message}`
+}
+
+function parseCompositionSheetByFormat(text: string, sheetName: string, connectionId: string, sheetGid: string | undefined, format: SheetFormat): ImportedComposition[] {
+  const { structure, preview } = analyzeSheet(text, sheetName, format)
+  const [issue] = preview.issues
+  if (issue) throw new Error(sheetIssueMessage(sheetName, issue))
+  const pairRows = new Set(structure.pairs.flatMap((pair) => [pair.countryIndex, pair.locationIndex]))
+  return preview.releases.map((release) => {
+    const values = structure.rows.map((row) => row[release.column - 1]?.trim() ?? '')
+    const metadata = Object.fromEntries(structure.rows.flatMap((row, index) =>
+      index !== structure.nameIndex && !pairRows.has(index) && values[index] ? [[row[0]?.trim() || `Строка ${index + 1}`, values[index]]] : [],
+    ))
+    return { id: uid(), sheetConnectionId: connectionId, sheetName, sheetGid, column: release.column, name: release.name, kind: format, items: release.items, enabled: true, metadata, importedAt: new Date().toISOString() }
+  })
 }
