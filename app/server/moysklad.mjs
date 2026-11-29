@@ -92,3 +92,49 @@ export async function createStockService({ readStock, cachePath, now = () => new
   }
   return { refresh, start, latest: () => latest }
 }
+
+export class MoySkladConnectionError extends Error {}
+
+const apiOrigin = 'https://api.moysklad.ru'
+
+async function readDirectory(entity, token, fetchImpl) {
+  const path = '/api/remap/1.2/entity/' + entity
+  let url = new URL(path + '?limit=100', apiOrigin)
+  const visited = new Set()
+  const result = []
+  while (url) {
+    if (url.origin !== apiOrigin || url.pathname !== path || visited.has(url.href)) {
+      throw new MoySkladConnectionError('МойСклад вернул некорректную ссылку следующей страницы')
+    }
+    visited.add(url.href)
+    let response
+    try {
+      response = await fetchImpl(url, {
+        headers: { Authorization: `Bearer ${token}`, 'Accept-Encoding': 'gzip', Accept: 'application/json' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(20_000),
+      })
+    } catch {
+      throw new MoySkladConnectionError('Нет связи с МоимСкладом')
+    }
+    if (response.status === 401) throw new MoySkladConnectionError('МойСклад не принял токен')
+    if (response.status === 403) throw new MoySkladConnectionError('У токена нет доступа к группам или складам')
+    if (response.status === 429) throw new MoySkladConnectionError('МойСклад ограничил частоту запросов. Повторите позже.')
+    if (!response.ok) throw new MoySkladConnectionError(`МойСклад вернул ошибку HTTP ${response.status}`)
+    const page = await response.json().catch(() => null)
+    if (!Array.isArray(page?.rows) || page.rows.some(row => !externalId.test(row?.id) || typeof row.name !== 'string')) {
+      throw new MoySkladConnectionError('МойСклад вернул некорректный справочник')
+    }
+    result.push(...page.rows.map(({ id, name, pathName }) => ({ id, name, path: [pathName, name].filter(Boolean).join('/') })))
+    try { url = page.meta?.nextHref ? new URL(page.meta.nextHref, url) : null }
+    catch { throw new MoySkladConnectionError('МойСклад вернул некорректную ссылку следующей страницы') }
+  }
+  return result
+}
+
+export async function checkMoySkladConnection(token, fetchImpl = fetch) {
+  if (!token?.trim()) throw new MoySkladConnectionError('Задайте MOYSKLAD_TOKEN в локальном .env и перезапустите приложение')
+  const groups = await readDirectory('productfolder', token, fetchImpl)
+  const stores = await readDirectory('store', token, fetchImpl)
+  return { groups, stores }
+}

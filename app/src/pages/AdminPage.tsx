@@ -28,6 +28,36 @@ const sections = [
   { id: 'journal', label: 'Журнал' },
 ] as const
 
+type MoySkladDirectory = { id: string; name: string; path: string }
+
+function MoySkladPanel() {
+  const [result, setResult] = useState<{ groups: MoySkladDirectory[]; stores: MoySkladDirectory[] }>()
+  const [error, setError] = useState('')
+  const [checking, setChecking] = useState(false)
+
+  async function check() {
+    setChecking(true)
+    setError('')
+    try {
+      setResult(await serverCommand<NonNullable<typeof result>>('checkMoySklad', []))
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Не удалось проверить подключение')
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  return <Card className="grid gap-4">
+    <h2>МойСклад</h2>
+    <div><Button disabled={checking} onClick={() => void check()}>{checking ? 'Проверяем…' : 'Проверить подключение'}</Button></div>
+    {error && <p role="alert">{error}</p>}
+    {result && <div className="grid gap-4 md:grid-cols-2">
+      <div><h3>Группы</h3>{result.groups.length ? <ul>{result.groups.map(group => <li key={group.id}>{group.path}</li>)}</ul> : <p>Групп нет</p>}</div>
+      <div><h3>Склады</h3>{result.stores.length ? <ul>{result.stores.map(store => <li key={store.id}>{store.name}</li>)}</ul> : <p>Складов нет</p>}</div>
+    </div>}
+  </Card>
+}
+
 const resetConfirmations = [
   { title: 'Точно сбросить приложение?', text: 'Все внесённые записи будут удалены, а настройки вернутся к исходным.', button: 'Да, продолжить' },
   { title: 'Вы уверены?', text: 'Лоты, сток, сотрудники, отчёты и подключения Google Sheets будут удалены из приложения.', button: 'Да, я уверен' },
@@ -176,7 +206,7 @@ export default function AdminPage() {
   return <>
     <PageHeader title="Админпанель" description="Настройки производства, резервные копии и журнал событий" />
     <div className="filter-pills mb-5" aria-label="Раздел админпанели">
-      {sections.map(({ id, label }) => <Button key={id} variant="secondary" aria-pressed={section === id} onClick={() => setParams(id === 'settings' ? {} : { section: id })}>{label}</Button>)}
+      {(serverMode() ? [...sections, { id: 'moysklad', label: 'МойСклад' }] : sections).map(({ id, label }) => <Button key={id} variant="secondary" aria-pressed={section === id} onClick={() => setParams(id === 'settings' ? {} : { section: id })}>{label}</Button>)}
     </div>
     {section === 'settings' && <div className="grid gap-5">
       <Card>
@@ -238,6 +268,7 @@ export default function AdminPage() {
       </div>
       {backupError && <p className="mt-3 text-danger" role="alert">{backupError}</p>}
     </Card>}
+    {section === 'moysklad' && serverMode() && <MoySkladPanel />}
     {section === 'journal' && <div className="grid gap-5">
       <Card>
         <div className="mb-3 flex items-center justify-between gap-3">

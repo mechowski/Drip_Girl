@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createStockService, fetchMoySkladStock, HOUR, validateConfig } from './moysklad.mjs'
+import { checkMoySkladConnection, createStockService, fetchMoySkladStock, HOUR, validateConfig } from './moysklad.mjs'
 
 const store = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 const other = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
@@ -51,4 +51,31 @@ test('загружает сток каждый час без браузера, �
   assert.deepEqual(errors, ['сбой'])
   stop()
   assert.equal(stopped, true)
+})
+
+test('проверяет подключение и собирает страницы групп и складов', async () => {
+  const offsets = []
+  const result = await checkMoySkladConnection('test-token', async (url, options) => {
+    assert.equal(options.headers.Authorization, 'Bearer test-token')
+    if (url.pathname.endsWith('/store')) return Response.json({ rows: [{ id: store, name: 'Склад' }] })
+    const offset = url.searchParams.get('offset')
+    offsets.push(offset)
+    return offset ? Response.json({ rows: [{ id: product, name: 'Группа', pathName: 'Родитель' }] })
+      : Response.json({ rows: [], meta: { nextHref: '?limit=100&offset=100' } })
+  })
+  assert.deepEqual(offsets, [null, '100'])
+  assert.equal(result.groups[0].path, 'Родитель/Группа')
+  assert.equal(result.stores[0].id, store)
+})
+
+test('различает отсутствующий токен, отказ доступа и ошибочную пагинацию', async () => {
+  await assert.rejects(checkMoySkladConnection(''), /MOYSKLAD_TOKEN/)
+  await assert.rejects(checkMoySkladConnection('test-token', async () => new Response(null, { status: 401 })), /не принял токен/)
+  await assert.rejects(checkMoySkladConnection('test-token', async () => new Response(null, { status: 403 })), /нет доступа/)
+  let requests = 0
+  await assert.rejects(checkMoySkladConnection('test-token', async () => {
+    requests++
+    return Response.json({ rows: [], meta: { nextHref: 'https://example.invalid/other' } })
+  }), /некорректную ссылку/)
+  assert.equal(requests, 1)
 })

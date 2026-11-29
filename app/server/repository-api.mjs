@@ -16,7 +16,7 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-export function createRepositoryApi({ pool, repository, store, origin, operatorPassword, adminPassword, json, refreshMoySklad }) {
+export function createRepositoryApi({ pool, repository, store, origin, operatorPassword, adminPassword, json, refreshMoySklad, checkMoySklad }) {
   const sessions = new Map()
   const passwords = { operator: digest(operatorPassword), admin: digest(adminPassword) }
   const secure = new URL(origin).protocol === 'https:' ? '; Secure' : ''
@@ -51,6 +51,7 @@ export function createRepositoryApi({ pool, repository, store, origin, operatorP
     deleteComposition: [2, true],
     updateMoySkladEntry: [3, true],
     refreshMoySklad: [1, true],
+    checkMoySklad: [0, true],
     refreshPublicSheets: [2, true],
     resetServerData: [0, true],
     markWarning: [2, true],
@@ -114,6 +115,7 @@ export function createRepositoryApi({ pool, repository, store, origin, operatorP
           (!isAdmin && Object.keys(patch).some(field => field !== 'theme'))) return reply(403, { error: 'Недостаточно прав для изменения настроек' })
     }
     try {
+      if (command === 'checkMoySklad') return reply(200, await checkMoySklad())
       if (command === 'refreshMoySklad') return reply(200, await refreshMoySklad(args[0] === true))
       if (command === 'refreshPublicSheets') return reply(200, await repository.refreshPublicSheets(...args))
       if (command === 'exportServerBackup' || command === 'previewBackup') return reply(200, await repository[command](...args))

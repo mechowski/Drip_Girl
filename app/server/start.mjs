@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createStockService, fetchMoySkladStock, validateConfig } from './moysklad.mjs'
+import { checkMoySkladConnection, createStockService, fetchMoySkladStock, validateConfig } from './moysklad.mjs'
 import { createPool } from './db.mjs'
 import { createRepositoryApi } from './repository-api.mjs'
 import { expectedSchemaVersion, listMigrations, schemaStatus } from './schema.mjs'
@@ -82,6 +82,7 @@ if (serverStorage) {
   stopServerIntegrations = () => { clearInterval(sheetTimer); clearInterval(stockTimer) }
   repositoryApi = createRepositoryApi({
     pool, repository, store, json, operatorPassword, adminPassword, refreshMoySklad,
+    checkMoySklad: () => checkMoySkladConnection(token),
     origin: process.env.APP_ORIGIN ?? `http://localhost:${process.env.PORT ?? 3000}`,
   })
 }
