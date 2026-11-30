@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { employeeProductivity, moscowDayKey, productivityPeriodBounds } from '@/domain/productivity'
+import { buildProductivityWorkbook, productivityFileName } from '@/domain/productivityWorkbook'
 import type { AssemblyReport, AssemblyTask, CompositionItem, Employee, ProductionEntry } from '@/domain/types'
+import { readZipEntries, sheetXmlOf } from './helpers/zip'
 
 const dripItem = (id: string, quantityPerSet: number): CompositionItem => ({ id, country: 'Страна', coffeeName: `Кофе ${id}`, formatId: 'drip', quantityPerSet })
 
@@ -49,6 +51,30 @@ describe('периоды выработки в Europe/Moscow', () => {
 })
 
 describe('выработка сотрудников', () => {
+  it('выгружает числовую долю сотрудника за обе границы периода, экранируя имя как текст', () => {
+    const data = input({
+      employees: [employee('ivan', '=Иванов & сын'), employee('anna', 'Петрова'), employee('olga', 'Сидорова')],
+      assemblyReports: [
+        report({ id: 'outside-start', productionDate: undefined, createdAt: '2026-11-22T20:59:59Z', quantity: 10 }),
+        report({ id: 'start', productionDate: undefined, createdAt: '2026-11-22T21:00:00Z', quantity: 1, participantIds: ['ivan', 'anna', 'olga'] }),
+        report({ id: 'end', productionDate: '2026-11-29', quantity: 1, participantIds: ['ivan'] }),
+        report({ id: 'outside-end', productionDate: undefined, createdAt: '2026-11-29T21:00:00Z', quantity: 10 }),
+      ],
+    })
+    const summary = employeeProductivity(data, { period: 'week', date: '2026-11-25', employeeId: 'ivan' })
+    expect(summary.employees.map(({ employeeId }) => employeeId)).toEqual(['ivan'])
+    expect(summary.totals.assembledDrips).toBeCloseTo(16 + 16 / 3)
+    expect(productivityFileName(summary)).toBe('productivity-2026-11-23_2026-11-29.xlsx')
+
+    const workbook = buildProductivityWorkbook(summary)
+    expect(readZipEntries(workbook).every(({ crcOk }) => crcOk)).toBe(true)
+    const sheet = sheetXmlOf(workbook)
+    expect(sheet).toContain('2026-11-23 — 2026-11-29 · Europe/Moscow')
+    expect(sheet).toContain('<c r="A3" t="inlineStr"><is><t xml:space="preserve">=Иванов &amp; сын Пётр</t>')
+    expect(sheet).toContain(`<c r="D3"><v>${summary.totals.assembledDrips}</v></c>`)
+    expect(sheet).not.toContain('Петрова')
+  })
+
   it('считает дневной выпуск дрипов по ответственному и исключает демо-записи', () => {
     const data = input({
       productionEntries: [

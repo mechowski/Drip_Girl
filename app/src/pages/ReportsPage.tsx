@@ -20,7 +20,6 @@ export default function ReportsPage() {
   const data = useAppData()
   const { unlocked } = useAdmin()
   const [closeOpen, setCloseOpen] = useState(false)
-  const [productivityOpen, setProductivityOpen] = useState(false)
   const [params, setParams] = useSearchParams()
   const [correction, setCorrection] = useState<ShiftCorrection>()
   const linkedReport = data.assemblyReports.find(({ id }) => id === params.get('assemblyReport'))
@@ -36,8 +35,12 @@ export default function ReportsPage() {
   }
   return <>
     <PageHeader title="Отчёты" description={displayDate(today)} action={unlocked &&
-      <><Button variant="secondary" onClick={() => setProductivityOpen(true)}>Выработка сотрудников</Button><Button disabled={dayClosed} onClick={() => setCloseOpen(true)}><CheckCheck size={18} aria-hidden="true" />{dayClosed ? 'День завершён' : 'Завершить производственный день'}</Button></>
+      <Button disabled={dayClosed} onClick={() => setCloseOpen(true)}><CheckCheck size={18} aria-hidden="true" />{dayClosed ? 'День завершён' : 'Завершить производственный день'}</Button>
     } />
+    {unlocked && <section className="mb-8" aria-label="Выработка сотрудников">
+      <div className="section-title"><h2>Выработка сотрудников</h2></div>
+      <Card><ProductivityReport data={data} /></Card>
+    </section>}
     <div className="report-layout">
       <section>
         <div className="section-title"><h2>Текущая смена</h2></div>
@@ -55,7 +58,6 @@ export default function ReportsPage() {
         </div>}
       </aside>
     </div>
-    {unlocked && productivityOpen && <Modal title="Выработка сотрудников" onClose={() => setProductivityOpen(false)} wide><ProductivityReport data={data} /></Modal>}
     {unlocked && closeOpen && <ShiftCloseDialog date={today} data={data} onClose={() => setCloseOpen(false)} />}
     {selected && !correction && <Modal title={`Архивный отчёт за ${displayDate(selected.date)}`} onClose={() => setParams({})} wide>
       <ShiftDetails data={data} showWarnings={unlocked} shift={selected} />
