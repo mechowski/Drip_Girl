@@ -6,6 +6,7 @@ import { adminPasswordRequired as passwordRequired, adminSessionKey, hasAdminSes
 interface AdminContextValue {
   passwordRequired: boolean
   unlocked: boolean
+  checkingSession: boolean
   unlock: () => void
   lock: () => void
   requestUnlock: () => void
@@ -16,10 +17,20 @@ const AdminContext = createContext<AdminContextValue | null>(null)
 
 export function AdminProvider({ children }: { children: ReactNode }) {
   const [unlocked, setUnlocked] = useState(() => !serverMode() && hasAdminSession())
+  const [checkingSession, setCheckingSession] = useState(serverMode)
   const [loginOpen, setLoginOpen] = useState(false)
   const unlock = () => { sessionStorage.setItem(adminSessionKey, 'yes'); setUnlocked(true); setLoginOpen(false) }
   useEffect(() => {
-    if (serverMode()) void serverSession().then(({ role }) => setUnlocked(role === 'admin')).catch(() => setUnlocked(false))
+    if (!serverMode()) return
+    let active = true
+    void serverSession().then(({ role }) => {
+      if (active) setUnlocked(role === 'admin')
+    }).catch(() => {
+      if (active) setUnlocked(false)
+    }).finally(() => {
+      if (active) setCheckingSession(false)
+    })
+    return () => { active = false }
   }, [])
   const lock = () => {
     if (serverMode()) {
@@ -29,7 +40,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       setUnlocked(false)
     }
   }
-  return <AdminContext.Provider value={{ passwordRequired: !serverMode() && passwordRequired, unlocked, lock, requestUnlock: () => serverMode() || passwordRequired ? setLoginOpen(true) : unlock(), unlock, loginOpen, setLoginOpen }}>{children}</AdminContext.Provider>
+  return <AdminContext.Provider value={{ passwordRequired: !serverMode() && passwordRequired, unlocked, checkingSession, lock, requestUnlock: () => serverMode() || passwordRequired ? setLoginOpen(true) : unlock(), unlock, loginOpen, setLoginOpen }}>{children}</AdminContext.Provider>
 }
 
 export function useAdmin() {

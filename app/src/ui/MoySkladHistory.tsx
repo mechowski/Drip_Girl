@@ -20,16 +20,19 @@ interface HistoryRow {
 
 const amount = (value?: number | null) => value == null ? 'Нет данных' : formatNumber(value)
 
-export function MoySkladHistory({ sources }: { sources?: MoySkladSources }) {
+export function MoySkladHistory({ sources, onConfigure }: { sources?: MoySkladSources; onConfigure: () => void }) {
   const [kind, setKind] = useState<'stock' | 'turnover'>('stock')
-  const [category, setCategory] = useState<keyof MoySkladSources>('drips')
+  const [category, setCategory] = useState<keyof MoySkladSources>(() =>
+    !sources?.drips?.storeIds.length && sources?.sets?.storeIds.length ? 'sets' : 'drips')
   const [from, setFrom] = useState(() => moscowDayKey(new Date().toISOString()))
   const [to, setTo] = useState(from)
   const [result, setResult] = useState<{ kind: typeof kind; rows: HistoryRow[] }>()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const storeCount = sources?.[category]?.storeIds.length ?? 0
   async function load(event: FormEvent) {
     event.preventDefault()
+    if (!storeCount || loading) return
     setLoading(true)
     setResult(undefined)
     setError('')
@@ -45,14 +48,21 @@ export function MoySkladHistory({ sources }: { sources?: MoySkladSources }) {
       <Field label="Отчёт"><select className="field-control" value={kind} onChange={event => setKind(event.target.value as typeof kind)}>
         <option value="stock">Остаток на дату</option><option value="turnover">Обороты за период</option>
       </select></Field>
-      <Field label="Товары"><select className="field-control" value={category} onChange={event => setCategory(event.target.value as typeof category)}>
+      <Field label="Товары"><select className="field-control" value={category} disabled={loading} onChange={event => {
+        setCategory(event.target.value as typeof category)
+        setResult(undefined)
+        setError('')
+      }}>
         <option value="drips">Дрипы</option><option value="sets">Готовые наборы</option>
       </select></Field>
       <Field label={kind === 'stock' ? 'Дата' : 'Начало периода'}><Input type="date" required value={from} onChange={event => setFrom(event.target.value)} /></Field>
       {kind === 'turnover' && <Field label="Конец периода"><Input type="date" min={from} required value={to} onChange={event => setTo(event.target.value)} /></Field>}
-      <div><Button disabled={loading || !sources?.[category]?.storeIds.length}>{loading ? 'Загружаем…' : 'Показать'}</Button></div>
+      <div className="self-end"><Button disabled={loading || !storeCount}>{loading ? 'Загружаем…' : 'Показать'}</Button></div>
     </form>
-    {!sources?.[category]?.storeIds.length && <p>Сохраните склады в настройках МоегоСклада.</p>}
+    {storeCount ? <p className="text-sm text-muted">Складов в отчёте: {storeCount}</p> : <div className="grid gap-2">
+      <p className="text-sm">{category === 'drips' ? 'Для дрипов' : 'Для готовых наборов'} ещё нет сохранённых складов.</p>
+      <div><Button type="button" variant="secondary" size="sm" onClick={onConfigure}>Выбрать склады</Button></div>
+    </div>}
     {error && <p role="alert">{error}</p>}
     {result && (result.rows.length ? <ul className="grid gap-2">{result.rows.map(row => <li key={row.id + '/' + row.storeId} className="grid gap-1 break-words rounded-md border p-3">
       <strong>{row.name}</strong><span className="text-sm text-muted">{[row.article, row.unit, 'Склад ' + row.storeId].filter(Boolean).join(' · ')}</span>

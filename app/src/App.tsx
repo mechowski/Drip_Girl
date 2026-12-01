@@ -55,7 +55,7 @@ function LoginModal() {
 }
 
 function Shell() {
-  const data = useAppData(); const location = useLocation(); const navigate = useNavigate(); const { unlocked, lock, requestUnlock } = useAdmin()
+  const data = useAppData(); const location = useLocation(); const navigate = useNavigate(); const { unlocked, checkingSession, lock, requestUnlock } = useAdmin()
   const [mobileMenu, setMobileMenu] = useState(false)
   const unread = unlocked ? data.warnings.filter((item) => !item.read).length : 0
   const visibleManagement = managementNavigation.filter((item) => unlocked || !item.adminOnly)
@@ -100,8 +100,8 @@ function Shell() {
             <Route path="/compositions" element={<CompositionsPage />} />
             <Route path="/assembly" element={<AssemblyPage />} />
             <Route path="/reports" element={<ReportsPage />} />
-            <Route path="/employees" element={unlocked ? <EmployeesPage /> : <Navigate to="/today" replace />} />
-            <Route path="/admin" element={unlocked ? <AdminPage /> : <Navigate to="/today" replace />} />
+            <Route path="/employees" element={checkingSession ? <Loading /> : unlocked ? <EmployeesPage /> : <Navigate to="/today" replace />} />
+            <Route path="/admin" element={checkingSession ? <Loading /> : unlocked ? <AdminPage /> : <Navigate to="/today" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes></QuickViews>}
         </Suspense>

@@ -29,6 +29,11 @@ test('два профиля видят выпуск, а последний ос�
     const second = await admin.newPage()
     await login(first, 'operator', operatorPassword!)
     await login(second, 'admin', adminPassword!)
+    await second.goto('/admin?section=moysklad')
+    await expect(second.getByRole('heading', { name: 'Группы и склады для остатков' })).toBeVisible()
+    await second.reload()
+    await expect(second.getByRole('heading', { name: 'Группы и склады для остатков' })).toBeVisible()
+    await second.getByRole('link', { name: 'Лоты', exact: true }).click()
     const employeeName = randomUUID().slice(0, 10)
     const empty = await (await command(admin.request, 'exportServerBackup')).json()
     expect(empty.schemaVersion).toBe(8)
@@ -107,7 +112,10 @@ test('CSV сохраняется на сервере только админис
   const operator = await browser.newContext({ baseURL: base })
   const admin = await browser.newContext({ baseURL: base })
   try {
-    await login(await operator.newPage(), 'operator', operatorPassword!)
+    const operatorPage = await operator.newPage()
+    await login(operatorPage, 'operator', operatorPassword!)
+    await operatorPage.goto('/admin?section=moysklad')
+    await expect(operatorPage).toHaveURL(/\/today$/)
     await login(await admin.newPage(), 'admin', adminPassword!)
     const connection = { id: randomUUID(), url: 'Локальный CSV', selectedSheets: [] }
     const composition = {

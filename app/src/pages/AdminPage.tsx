@@ -41,14 +41,15 @@ interface MoySkladPreviewRow {
 
 type MoySkladDirectory = { id: string; name: string; path: string }
 
-const emptyMoySkladSource = () => ({ groups: [], storeIds: [] })
+const emptyMoySkladSources: MoySkladSources = { drips: { groups: [], storeIds: [] }, sets: { groups: [], storeIds: [] } }
+const moySkladSourceLabels = { drips: 'Дрипы', sets: 'Готовые наборы' } as const
+const moySkladSourceKinds = ['drips', 'sets'] as const
 
 function MoySkladPanel({ saved, catalog, units, excludedDrips }: {
   saved?: MoySkladSources; catalog?: MoySkladCatalog; units?: Record<string, number>; excludedDrips: readonly string[]
 }) {
-  const [sources, setSources] = useState<MoySkladSources>(() => saved ?? {
-    drips: emptyMoySkladSource(), sets: emptyMoySkladSource(),
-  })
+  const [draft, setDraft] = useState<MoySkladSources>()
+  const sources = draft ?? saved ?? emptyMoySkladSources
   const [saving, setSaving] = useState(false)
   const [preview, setPreview] = useState<{ title: string; rows: MoySkladPreviewRow[] }>()
   const [previewing, setPreviewing] = useState(false)
@@ -63,6 +64,13 @@ function MoySkladPanel({ saved, catalog, units, excludedDrips }: {
   const [result, setResult] = useState<{ groups: MoySkladDirectory[]; stores: MoySkladDirectory[] }>()
   const [error, setError] = useState('')
   const [checking, setChecking] = useState(false)
+
+  function editSource(kind: keyof MoySkladSources, change: (source: MoySkladSources[typeof kind]) => MoySkladSources[typeof kind]) {
+    setDraft(current => {
+      const base = current ?? saved ?? emptyMoySkladSources
+      return { ...base, [kind]: change(base[kind]) }
+    })
+  }
 
   async function changeDripVisibility(productId: string, excluded: boolean) {
     setSavingDrip(true)
@@ -109,53 +117,54 @@ function MoySkladPanel({ saved, catalog, units, excludedDrips }: {
         <Button size="sm" variant="secondary" disabled={checking} onClick={() => void check()}>{checking ? 'Загружаем…' : 'Загрузить группы и склады'}</Button>
       </div>
       {error && <p role="alert">{error}</p>}
+      <div className="grid gap-2 text-sm sm:grid-cols-2" aria-label="Сохранённые склады">
+        {moySkladSourceKinds.map(kind => <div key={kind} className="rounded-md border p-3">
+          <strong>{moySkladSourceLabels[kind]}</strong>
+          <p>Группы · {saved?.[kind].groups.length || 'не выбраны'}</p>
+          <p>Склады · {saved?.[kind].storeIds.length || 'не выбраны'}</p>
+        </div>)}
+      </div>
       {result ? <>
         <div className="grid gap-6 md:grid-cols-2">
-          {(['drips', 'sets'] as const).map(kind => {
+          {moySkladSourceKinds.map(kind => {
             const source = sources[kind]
-            const title = kind === 'drips' ? 'Дрипы' : 'Готовые наборы'
+            const title = moySkladSourceLabels[kind]
             const groups = [...result.groups, ...source.groups.filter(group => !result.groups.some(row => row.id === group.id))
               .map(group => ({ id: group.id, path: `Недоступная группа · ${group.id}` }))]
             const stores = [...result.stores, ...source.storeIds.filter(id => !result.stores.some(row => row.id === id))
               .map(id => ({ id, name: `Недоступный склад · ${id}` }))]
             return <fieldset key={kind} className="grid min-w-0 gap-4">
               <legend className="font-semibold">{title}</legend>
+              <div className="grid gap-2"><h3>Склады · выбрано {source.storeIds.length}</h3>{stores.length ? stores.map(store => <label key={store.id} className="break-words">
+                <input type="checkbox" checked={source.storeIds.includes(store.id)} onChange={event => {
+                  const checked = event.target.checked
+                  editSource(kind, current => ({ ...current, storeIds: checked
+                    ? [...current.storeIds, store.id] : current.storeIds.filter(id => id !== store.id) }))
+                }} /> {store.name}
+              </label>) : <p>Складов нет</p>}</div>
               <div className="grid gap-2"><h3>Группы</h3>{groups.length ? groups.map(group => {
                 const selected = source.groups.find(row => row.id === group.id)
                 return <div key={group.id} className="grid gap-1 break-words">
                   <label><input type="checkbox" checked={Boolean(selected)} onChange={event => {
                     const checked = event.target.checked
-                    setSources(current => ({ ...current, [kind]: { ...source, groups: checked
-                      ? [...source.groups, { id: group.id, includeSubgroups: false }]
-                      : source.groups.filter(row => row.id !== group.id) } }))
+                    editSource(kind, current => ({ ...current, groups: checked
+                      ? [...current.groups, { id: group.id, includeSubgroups: false }]
+                      : current.groups.filter(row => row.id !== group.id) }))
                   }} /> {group.path}</label>
                   {selected && <label className="ml-5"><input type="checkbox" checked={selected.includeSubgroups} onChange={event => {
                     const includeSubgroups = event.target.checked
-                    setSources(current => ({ ...current, [kind]: { ...source, groups: source.groups.map(row => row.id === group.id
-                      ? { ...row, includeSubgroups } : row) } }))
+                    editSource(kind, current => ({ ...current, groups: current.groups.map(row => row.id === group.id
+                      ? { ...row, includeSubgroups } : row) }))
                   }} /> Включить подгруппы</label>}
                 </div>
               }) : <p>Групп нет</p>}</div>
-              <div className="grid gap-2"><h3>Склады</h3>{stores.length ? stores.map(store => <label key={store.id} className="break-words">
-                <input type="checkbox" checked={source.storeIds.includes(store.id)} onChange={event => {
-                  const checked = event.target.checked
-                  setSources(current => ({ ...current, [kind]: { ...source, storeIds: checked
-                    ? [...source.storeIds, store.id] : source.storeIds.filter(id => id !== store.id) } }))
-                }} /> {store.name}
-              </label>) : <p>Складов нет</p>}</div>
               <div><Button variant="secondary" disabled={previewing || checking || !source.groups.length || !source.storeIds.length}
                 onClick={() => void previewSource(kind, title)}>{previewing ? 'Загружаем…' : `Предпросмотр: ${title.toLowerCase()}`}</Button></div>
             </fieldset>
           })}
         </div>
         <div><Button onClick={() => setConfirm(true)} disabled={checking || saving}>Сохранить выбор</Button></div>
-      </> : <div className="grid gap-2 text-sm sm:grid-cols-2">
-        {(['drips', 'sets'] as const).map(kind => <div key={kind} className="rounded-md border p-3">
-          <strong>{kind === 'drips' ? 'Дрипы' : 'Готовые наборы'}</strong>
-          <p>Группы · {saved?.[kind].groups.length || 'не выбраны'}</p>
-          <p>Склады · {saved?.[kind].storeIds.length || 'не выбраны'}</p>
-        </div>)}
-      </div>}
+      </> : null}
     </section>
     {saved && <div className="grid gap-2">
       <div><Button variant="secondary" disabled={refreshingCatalog || !Object.values(saved).some(source => source.groups.length)} onClick={() => {
@@ -198,7 +207,13 @@ function MoySkladPanel({ saved, catalog, units, excludedDrips }: {
         })}</ul>}
       </section>}
     </div>}
-    {historyOpen && <Modal title="Остатки на дату и обороты" wide onClose={() => setHistoryOpen(false)}><MoySkladHistory sources={saved} /></Modal>}
+    {historyOpen && <Modal title="Остатки на дату и обороты" wide onClose={() => setHistoryOpen(false)}>
+      <MoySkladHistory sources={saved} onConfigure={() => {
+        setHistoryOpen(false)
+        document.getElementById('moysklad-sources-title')?.scrollIntoView({ block: 'center' })
+        if (!result && !checking) void check()
+      }} />
+    </Modal>}
     {preview && <Modal title={`Предпросмотр · ${preview.title}`} wide onClose={() => setPreview(undefined)}>
       {preview.rows.length ? <ul className="grid gap-3">{preview.rows.map(row => <li key={row.id} className="grid gap-1 break-words rounded-md border p-3">
         <strong>{row.name}</strong>
@@ -209,16 +224,25 @@ function MoySkladPanel({ saved, catalog, units, excludedDrips }: {
       </li>)}</ul> : <p>В выбранных группах нет активных товаров.</p>}
     </Modal>}
     {confirm && <Modal title="Сохранить источники МоегоСклада?" onClose={() => { if (!saving) setConfirm(false) }}>
-      <p>Сохранятся выбранные группы и склады для дрипов и готовых наборов.</p>
+      <ul className="grid gap-2">
+        {moySkladSourceKinds.map(kind => <li key={kind} className="break-words">
+          <strong>{moySkladSourceLabels[kind]}</strong>{' · '}
+          {sources[kind].storeIds.map(id => result?.stores.find(store => store.id === id)?.name ?? id).join(', ') || 'склады не выбраны'}
+        </li>)}
+      </ul>
+      {!moySkladSourceKinds.some(kind => sources[kind].storeIds.length) && <p className="mt-2 text-sm text-muted">Отчёт об остатках станет доступен после сохранения склада.</p>}
       <div className="modal-actions">
         <Button variant="secondary" disabled={saving} onClick={() => setConfirm(false)}>Отмена</Button>
         <Button disabled={saving} onClick={() => {
           setSaving(true)
           void updateSettings({ moySkladSources: sources }).then(() => {
             setConfirm(false)
-            toast.success('Источники МоегоСклада сохранены')
+            setDraft(undefined)
+            const storeTotal = sources.drips.storeIds.length + sources.sets.storeIds.length
+            toast.success(storeTotal ? `Склады сохранены · дрипы ${sources.drips.storeIds.length}, наборы ${sources.sets.storeIds.length}`
+              : 'Настройки сохранены. Склады не выбраны.')
             if (Object.values(sources).some(source => source.groups.length && source.storeIds.length)) {
-              const groupsChanged = (['drips', 'sets'] as const).some(kind =>
+              const groupsChanged = moySkladSourceKinds.some(kind =>
                 JSON.stringify(saved?.[kind].groups) !== JSON.stringify(sources[kind].groups))
               void (async () => {
                 if (!catalog || groupsChanged) await serverCommand('refreshMoySkladCatalog', [])
