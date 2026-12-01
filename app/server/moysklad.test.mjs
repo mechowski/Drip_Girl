@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkMoySkladConnection, createStockService, fetchMoySkladStock, HOUR, previewMoySkladSource, readMoySkladHistory, validateConfig } from './moysklad.mjs'
+import { acceptedSkuQuantity, checkMoySkladConnection, createStockService, fetchMoySkladStock, HOUR, previewMoySkladSource, readMoySkladHistory, validateConfig } from './moysklad.mjs'
 
 const store = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 const other = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
@@ -84,18 +84,30 @@ test('различает отсутствующий токен, отказ до�
 
 test('предпросмотр различает нулевой и отсутствующий остаток', async () => {
   const source = { groups: [{id: other, includeSubgroups: true}], storeIds: [store, other] }
+  const missing = 'dddddddd-dddd-dddd-dddd-dddddddddddd'
   const products = await previewMoySkladSource(source, 'test-token', async url => {
+    if (url.pathname.endsWith('/store')) return Response.json({ rows: [{ id: store, name: 'Основной' }, { id: other, name: 'Резервный' }] })
     if (url.pathname.endsWith('/assortment')) {
       assert.match(url.searchParams.get('filter'), /archived=false;withSubFolders=true/)
       return Response.json({ rows: [
-        { id: product, name: 'Нулевой остаток', code: 'Код', uom: { name: 'шт' } }, { id: other, name: 'Строки нет' },
+        { id: product, name: 'Нулевой остаток на втором складе', code: 'Код', uom: { name: 'шт' } },
+        { id: other, name: 'Строки нет на втором складе', uom: { name: 'шт.' } },
+        { id: missing, name: 'Строк нет', uom: { name: 'шт.' } },
       ] })
     }
     assert.equal(url.searchParams.get('include'), 'zeroLines')
+    assert.equal(url.searchParams.get('withRecalculate'), 'true')
     assert.equal(url.searchParams.get('filter'), `storeId=${store},${other}`)
-    return Response.json([{ assortmentId: product, storeId: store, stock: 0 }])
+    return Response.json([{ assortmentId: product, storeId: store, stock: 11 },
+      { assortmentId: product, storeId: other, stock: 0 }, { assortmentId: other, storeId: store, stock: 11 }])
   })
-  assert.deepEqual(products.map(row => [row.quantity, row.complete]), [[0, false], [null, false]])
+  assert.deepEqual(products.map(row => [row.quantity, row.complete]), [[11, true], [11, false], [null, false]])
+  assert.deepEqual(products.map(row => row.stores.map(entry => [entry.name, entry.quantity])), [
+    [['Основной', 11], ['Резервный', 0]], [['Основной', 11], ['Резервный', null]], [['Основной', null], ['Резервный', null]],
+  ])
+  assert.deepEqual(products.map(product => acceptedSkuQuantity(product)), [11, null, null])
+  assert.equal(acceptedSkuQuantity({ ...products[0], unit: 'упак.' }, 10), 110)
+  assert.equal(acceptedSkuQuantity({ ...products[0], unit: 'упак.' }), null)
   assert.equal(products[0].article, 'Код')
 })
 

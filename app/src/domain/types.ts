@@ -23,6 +23,8 @@ export interface MoySkladSource {
 
 export type MoySkladSources = Record<'drips' | 'sets', MoySkladSource>
 
+export type CatalogCategory = keyof MoySkladSources
+
 export interface MoySkladProduct {
   id: string
   name: string
@@ -34,10 +36,17 @@ export interface MoySkladProduct {
   active: boolean
 }
 
+export interface MoySkladSkuStoreStock {
+  storeId: string
+  name: string
+  quantity: number | null
+}
+
 export interface MoySkladSkuSnapshot {
   startedAt: string
   fetchedAt: string
-  rows: Array<{ id: string; quantity: number | null }>
+  scope?: string
+  rows: Array<{ id: string; quantity: number | null; unit?: string; stores?: MoySkladSkuStoreStock[] }>
 }
 
 export interface MoySkladCatalog {
@@ -62,6 +71,7 @@ export interface AppSettings {
   moySkladUnitsPerItem?: Record<string, number>
   moySkladSkuSnapshot?: MoySkladSkuSnapshot
   moySkladSnapshotId?: string
+  moySkladExcludedProducts?: string[]
 }
 
 export interface CoffeeLot {
@@ -255,6 +265,7 @@ export interface ImportedComposition {
 }
 
 export interface ManualComposition {
+  moySkladProductId?: string
   id: string
   name: string
   kind: 'x6' | 'mega6' | 'subscription' | 'limit'

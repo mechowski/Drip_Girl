@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkMoySkladConnection, createStockService, fetchMoySkladCatalog, fetchMoySkladStock, previewMoySkladSource, readMoySkladHistory, validateConfig } from './moysklad.mjs'
+import { acceptedSkuQuantity, checkMoySkladConnection, createStockService, fetchMoySkladCatalog, fetchMoySkladStock, previewMoySkladSource, readMoySkladHistory, readMoySkladStoreNames, validateConfig } from './moysklad.mjs'
 import { createPool } from './db.mjs'
 import { createRepositoryApi } from './repository-api.mjs'
 import { expectedSchemaVersion, listMigrations, schemaStatus } from './schema.mjs'
@@ -102,23 +102,36 @@ if (serverStorage) {
   const refreshSkuStock = async () => {
     const startedAt = new Date().toISOString()
     const { settings } = await repository.readAppSnapshot()
+    const sources = Object.values(settings.moySkladSources ?? {}).filter(source => source.groups.length && source.storeIds.length)
+    const storeNames = sources.length
+      ? await readMoySkladStoreNames([...new Set(sources.flatMap(source => source.storeIds))], token).catch(() => new Map())
+      : undefined
     const rowsById = new Map()
-    for (const source of Object.values(settings.moySkladSources ?? {})) {
-      if (!source.groups.length || !source.storeIds.length) continue
-      for (const row of await previewMoySkladSource(source, token)) {
-        const amount = row.complete && row.quantity !== null
-          ? row.quantity * (settings.moySkladUnitsPerItem?.[row.id] ?? (['шт', 'шт.'].includes(row.unit.toLowerCase()) ? 1 : 0))
-          : null
-        const quantity = Number.isSafeInteger(amount) && (amount !== 0 || row.quantity === 0) ? amount : null
+    for (const source of sources) {
+      for (const row of await previewMoySkladSource(source, token, fetch, storeNames)) {
+        const quantity = acceptedSkuQuantity(row, settings.moySkladUnitsPerItem?.[row.id])
         if (rowsById.has(row.id)) throw new Error('Один товар вошёл в две категории. Разведите группы дрипов и готовых наборов.')
-        rowsById.set(row.id, quantity)
+        rowsById.set(row.id, { id: row.id, quantity, unit: row.unit, stores: row.stores })
       }
     }
     if (!rowsById.size) throw new Error('В выбранных группах и складах нет товаров для снимка')
-    await repository.acceptMoySkladSkuSnapshot({
-      startedAt, fetchedAt: new Date().toISOString(), rows: [...rowsById].map(([id, quantity]) => ({ id, quantity })),
-    }, settings)
-    return repository.readMoySkladSkuStock()
+    const snapshot = {
+      startedAt, fetchedAt: new Date().toISOString(), scope: repository.moySkladStockScope(settings),
+      rows: [...rowsById.values()],
+    }
+    let refreshError
+    try {
+      await repository.acceptMoySkladSkuSnapshot(snapshot, settings)
+    } catch (error) {
+      if (!(error instanceof repository.MoySkladSnapshotRejected)) throw error
+      // Неполный или конфликтный снимок не меняет учёт: сохраняем прежние принятые
+      // остатки и отдаём наблюдаемые по-складовые значения отдельно.
+      refreshError = error.message
+    }
+    const report = await repository.readMoySkladSkuStock(refreshError
+      ? snapshot
+      : undefined)
+    return { ...report, refreshError }
   }
   repositoryApi = createRepositoryApi({
     pool, repository, store, json, operatorPassword, adminPassword, refreshMoySklad,

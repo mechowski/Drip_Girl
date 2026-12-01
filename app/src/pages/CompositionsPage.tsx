@@ -1,6 +1,7 @@
 import { SheetImportPreview, type SheetImportPreviewData } from '@/ui/SheetImportPreview'
 import { serverMode } from '@/persistence/remote'
 import { refreshPublicSheets } from '@/persistence/actions'
+import { saveCsvCompositions } from '@/persistence/actions'
 import { useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { Link2, Plus, RefreshCw, Trash2 } from 'lucide-react'
@@ -9,15 +10,16 @@ import { useAppData, type AppData } from '@/hooks/useAppData'
 import { addManualComposition, deleteComposition, linkMoySkladComposition, saveAlias, saveImportedCompositions, toggleComposition, updateImportedComposition, updateManualComposition } from '@/persistence/actions'
 import { available, compositionCapacity, exactCoffeeKey, isPrivateLabel, strictCoffeeName, uid } from '@/domain/calculations'
 import { singleLotSetName } from '@/domain/compositions'
-import { fetchSheetCsv, listPublicSheets, parseCompositionSheet, previewCompositionSheet, spreadsheetId, type PublicSheet } from '@/integrations/googleSheets'
+import { localCsvName, matchingCsvCompositions, type CsvImportChoice } from '@/domain/compositions'
+import { fetchSheetCsv, listPublicSheets, parseCompositionSheet, parseLocalCompositionCsv, previewCompositionSheet, spreadsheetId, type PublicSheet } from '@/integrations/googleSheets'
 import { currentSheetConnection, selectedPublicSheets, sheetSelection } from '@/integrations/sheetSync'
 import type { CoffeeLot, CompositionItem, FormatId, ImportedComposition, ManualComposition, MoySkladProduct, SheetConnection } from '@/domain/types'
 import { useAdmin } from '@/ui/AdminContext'
+import { ProductSelector } from '@/ui/ProductSelector'
 import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Textarea } from '@/ui/components'
 
 const formatLabels = { x16: '×16', x30: '×30', mega6: 'Мега ×6', subscription: 'Подписка', x6: 'Дрип ×6', limit: 'Лимита' }
 type Composition = ManualComposition | ImportedComposition
-const localCsvName = 'Локальный CSV'
 const errorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback
 
 function newItems(kind: ManualComposition['kind']): CompositionItem[] {
@@ -38,6 +40,8 @@ function LotOptions({ lots }: { lots: CoffeeLot[] }) {
 function CompositionForm({ composition, data, onClose }: { composition?: Composition; data: AppData; onClose: (saved?: boolean) => void }) {
   const { unlocked } = useAdmin()
   const [name, setName] = useState(composition?.name ?? '')
+  const catalog = data.settings.moySkladCatalog
+  const [productId, setProductId] = useState<string>()
   const imported = composition && 'sheetConnectionId' in composition ? composition : undefined
   const [kind, setKind] = useState<ManualComposition['kind']>(composition && !('sheetConnectionId' in composition) ? composition.kind : 'x6')
   const [items, setItems] = useState(() => composition?.items ?? newItems('x6'))
@@ -71,6 +75,7 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
     try {
       if (imported) await updateImportedComposition(imported.id, name, items)
       else if (composition) await updateManualComposition(composition.id, name, kind, items)
+      else if (productId) await addManualComposition(name, kind, items, productId)
       else await addManualComposition(name, kind, items)
       toast.success('Состав сохранён')
       onClose(true)
@@ -91,6 +96,10 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
           setItems(newItems(next))
         }}><option value="x6">Обычный дрип ×6</option><option value="mega6">Мега ×6</option><option value="subscription">Подписка (6 × 5)</option><option value="limit">Лимита</option></select></Field>}
       </div>
+      {!composition && catalog && <ProductSelector label="Готовый набор в МоёмСкладе" products={catalog.products}
+        category="sets" value={productId} onChange={(product) => setProductId(product?.id)} allowClear disabled={saving} />}
+      {!composition && !catalog && Boolean(data.settings.moySkladSources?.sets.groups.length) &&
+        <p className="text-sm text-muted">Словарь наборов не загружен. Обновите его в админпанели МоегоСклада.</p>}
       {imported && <p className="text-sm text-muted">Изменения сохранятся в Дриповщице при обновлении таблицы.</p>}
       <div className="grid gap-3">{items.map((item, index) => {
         const availableLots = data.lots.filter((lot) => stockByFormat.get(item.formatId)?.has(lot.id))
@@ -134,22 +143,27 @@ function proposedDripId(item: CompositionItem, products: MoySkladProduct[]) {
   return matches.length === 1 ? matches[0].id : undefined
 }
 
+type SheetPreview = { sheet: PublicSheet; data: SheetImportPreviewData; connection: SheetConnection; expected: SheetConnection | null }
+type ImportPreview = SheetPreview & (
+  { source: 'sheets'; csv: string; format: 'x16' | 'x30'; replaceSource: boolean } |
+  { source: 'csv'; compositions: ImportedComposition[]; candidates: Record<number, ImportedComposition[]>; choices: Record<number, CsvImportChoice> }
+)
+
 function SheetImporter({ connection, csvConnection }: { connection?: SheetConnection; csvConnection?: SheetConnection }) {
   const { unlocked } = useAdmin()
   const explicit = serverMode()
-  const products = useAppData().settings.moySkladCatalog?.products ?? []
+  const { importedCompositions, settings } = useAppData()
+  const products = settings.moySkladCatalog?.products ?? []
   const [formats, setFormats] = useState<Record<string, 'x16' | 'x30'>>(connection?.sheetFormats ?? {})
-  const [preview, setPreview] = useState<{
-    connection: SheetConnection; expected: SheetConnection | null; sheet: PublicSheet; csv: string; format: 'x16' | 'x30'
-    replaceSource: boolean; data: SheetImportPreviewData
-  }>()
+  const [preview, setPreview] = useState<ImportPreview>()
   const [draftUrl, setDraftUrl] = useState<string>()
   const [discovered, setDiscovered] = useState<{ url: string; sheets: PublicSheet[] }>()
   const [draftSelection, setDraftSelection] = useState<string[]>()
-  const [loading, setLoading] = useState<'discover' | 'refresh' | 'csv'>()
+  const [loading, setLoading] = useState<'discover' | 'refresh' | 'csv' | 'file'>()
   const [csv, setCsv] = useState('')
   const [csvName, setCsvName] = useState('×16')
   const [error, setError] = useState('')
+  const [csvError, setCsvError] = useState('')
   const url = draftUrl ?? connection?.url ?? ''
   const savedSheets = connection ? selectedPublicSheets(connection) : []
   const sheets = discovered?.url === url ? discovered.sheets : url === connection?.url ? connection.availableSheets ?? savedSheets : []
@@ -192,7 +206,7 @@ function SheetImporter({ connection, csvConnection }: { connection?: SheetConnec
   function openPreview(text: string, sheet: PublicSheet, format: 'x16' | 'x30', target: SheetConnection,
     expected: SheetConnection | null, replaceSource: boolean) {
     const parsed = previewCompositionSheet(text, sheet.name, format)
-    setPreview({ csv: text, sheet, format, connection: target, expected, replaceSource, data: {
+    setPreview({ source: 'sheets', csv: text, sheet, format, connection: target, expected, replaceSource, data: {
       ...parsed,
       releases: parsed.releases.map(release => ({ ...release, items: release.items.map(item => ({
         ...item, moySkladProductId: proposedDripId(item, products),
@@ -222,6 +236,16 @@ function SheetImporter({ connection, csvConnection }: { connection?: SheetConnec
     if (!preview || loading || preview.data.issues.length) return
     setLoading('csv')
     try {
+      if (preview.source === 'csv') {
+        const result = await saveCsvCompositions(preview.connection, preview.expected, preview.compositions.map((row, index) => ({
+          ...preview.choices[row.column],
+          composition: { ...row, requiresMoySkladLinks: explicit || undefined,
+            items: preview.data.releases[index].items },
+        })))
+        toast.success(`Добавлено: ${result.added} · Обновлено: ${result.updated} · Пропущено: ${result.skipped}`)
+        setPreview(undefined)
+        return
+      }
       const parsed = parseCompositionSheet(preview.csv, preview.sheet.name, preview.connection.id,
         preview.sheet.gid, { format: preview.format })
       if (parsed.length !== preview.data.releases.length) throw new Error('Составы изменились. Откройте предпросмотр заново.')
@@ -229,7 +253,7 @@ function SheetImporter({ connection, csvConnection }: { connection?: SheetConnec
         ...row, requiresMoySkladLinks: true,
         items: row.items.map((item, position) => ({ ...item, moySkladProductId: preview.data.releases[index].items[position]?.moySkladProductId })),
       }))
-      const selection = preview.connection.url === localCsvName ? preview.sheet.name : sheetSelection(preview.sheet)
+      const selection = sheetSelection(preview.sheet)
       await saveImportedCompositions(preview.connection.id, compositions, [selection], {
         connection: preview.connection, expected: preview.expected, replaceSource: preview.replaceSource,
         retainOtherSheets: !preview.replaceSource,
@@ -240,25 +264,34 @@ function SheetImporter({ connection, csvConnection }: { connection?: SheetConnec
     finally { setLoading(undefined) }
   }
 
-  async function importCsv() {
-    if (!unlocked) return
-    if (explicit) {
-      const local = csvConnection ?? { id: uid(), url: localCsvName, selectedSheets: [] }
-      const format = csvName === '×16' ? 'x16' : 'x30'
-      openPreview(csv, { name: csvName, gid: format === 'x16' ? '16' : '30' }, format, local, csvConnection ?? null, false)
-      return
-    }
-    setLoading('csv')
+  async function readCsvFile(file: File) {
+    setLoading('file')
+    setCsv('')
+    setCsvError('')
+    try { setCsv(new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())) }
+    catch { setCsvError('Не удалось прочитать файл CSV. Сохраните его в кодировке UTF-8') }
+    finally { setLoading(undefined) }
+  }
+
+  function importCsv() {
+    if (!unlocked || loading) return
+    setCsvError('')
     try {
       const local = csvConnection ?? { id: uid(), url: localCsvName, selectedSheets: [] }
-      const imported = parseCompositionSheet(csv, csvName, local.id)
-      await saveImportedCompositions(local.id, imported, [csvName], { connection: local, expected: csvConnection ?? null, retainOtherSheets: true })
-      toast.success(`Импортировано: ${imported.length}`)
-    } catch (cause) {
-      toast.error(errorMessage(cause, 'Ошибка CSV'))
-    } finally {
-      setLoading(undefined)
-    }
+      const format = csvName === '×16' ? 'x16' : 'x30'
+      const { compositions, duplicateBarcodes } = parseLocalCompositionCsv(csv, format, local.id)
+      const candidates: Record<number, ImportedComposition[]> = {}
+      const choices: Record<number, CsvImportChoice> = {}
+      const releases = compositions.map(composition => {
+        const { column, name, items } = composition
+        const matches = matchingCsvCompositions(composition, importedCompositions)
+        candidates[column] = matches
+        choices[column] = matches.length ? { action: 'update', targetId: matches.length === 1 ? matches[0].id : '' } : { action: 'add' }
+        return { column, name, items: items.map(item => ({ ...item, moySkladProductId: proposedDripId(item, products) })) }
+      })
+      setPreview({ source: 'csv', compositions, candidates, choices, connection: local, expected: csvConnection ?? null,
+        sheet: { name: csvName, gid: format === 'x16' ? '16' : '30' }, data: { releases, issues: [], duplicateBarcodes } })
+    } catch (cause) { setCsvError(errorMessage(cause, 'Ошибка CSV')) }
   }
 
   return <div className="grid gap-5">
@@ -298,18 +331,25 @@ function SheetImporter({ connection, csvConnection }: { connection?: SheetConnec
       </div>}
     </Card>
     <Card>
-      <h2 className="card-title">Проверка или локальный импорт CSV</h2>
-      <p className="mb-4 mt-1 text-sm text-muted">Укажите названия наборов в строке «Набор», а затем добавьте строки «Страна 1 / локация 1» и остальные лоты. Колонки соответствуют отдельным наборам.</p>
-      <div className="form-grid"><Field label="Тип / имя листа"><select className="field-control" value={csvName} onChange={(event) => setCsvName(event.target.value)}><option>×16</option><option>×30</option></select></Field></div>
-      {explicit && <Field label="Файл CSV"><Input type="file" accept=".csv,text/csv" onChange={event => {
-        const file = event.target.files?.[0]
-        if (file) void file.text().then(setCsv).catch(() => setError('Не удалось прочитать CSV'))
-      }} /></Field>}
-      <Field label="CSV-данные"><Textarea className="min-h-36 font-mono text-xs" value={csv} onChange={(event) => setCsv(event.target.value)} placeholder={'Набор,Восточная коллекция\nСтрана 1 / локация 1,Эфиопия / Гуджи\nСтрана 2 / локация 2,Колумбия / Уила\nСтрана 3 / локация 3,Бразилия / Серрадо\nСтрана 4 / локация 4,Кения / Ньери'} /></Field>
-      <Button className="mt-4" variant="secondary" disabled={!csv.trim() || Boolean(loading)} onClick={importCsv}>{loading === 'csv' ? 'Импорт…' : explicit ? 'Предпросмотр CSV' : 'Импортировать CSV'}</Button>
+      <h2 className="card-title">Импорт CSV</h2>
+      <p className="mb-4 mt-1 text-sm text-muted">Выберите файл с составами или вставьте его содержимое. Каждая колонка после заголовков соответствует одному набору.</p>
+      <div className="grid gap-3">
+        <Field label="Формат составов CSV"><select className="field-control" value={csvName} disabled={Boolean(loading)} onChange={(event) => { setCsvName(event.target.value); setCsvError('') }}><option>×16</option><option>×30</option></select></Field>
+        <Field label="Файл CSV"><Input type="file" accept=".csv,text/csv" disabled={Boolean(loading)} onChange={event => {
+          const file = event.currentTarget.files?.[0]
+          if (file) void readCsvFile(file)
+          event.currentTarget.value = ''
+        }} /></Field>
+        <Field label="CSV-данные"><Textarea className="min-h-36 font-mono text-xs" value={csv} disabled={Boolean(loading)} onChange={(event) => { setCsv(event.target.value); setCsvError('') }} placeholder={'Набор,Восточная коллекция\nСтрана 1 / локация 1,Эфиопия / Гуджи\nСтрана 2 / локация 2,Колумбия / Уила\nСтрана 3 / локация 3,Бразилия / Серрадо\nСтрана 4 / локация 4,Кения / Ньери'} /></Field>
+        {csvError && <p className="text-sm text-danger" role="alert">{csvError}</p>}
+      </div>
+      <Button className="mt-4" variant="secondary" disabled={!csv.trim() || Boolean(loading)} onClick={importCsv}>{loading === 'file' ? 'Читаем файл…' : 'Предпросмотр CSV'}</Button>
     </Card>
     {preview && <SheetImportPreview title={`Импорт · ${preview.sheet.name}`} preview={preview.data} products={products}
       saving={loading === 'csv'} onClose={() => { if (!loading) setPreview(undefined) }} onConfirm={() => void confirmPreview()}
+      csv={preview.source === 'csv' ? { candidates: preview.candidates, choices: preview.choices,
+        onChange: (column, choice) => setPreview(current => current?.source === 'csv'
+          ? { ...current, choices: { ...current.choices, [column]: choice } } : current) } : undefined}
       onSelect={(column, position, productId) => setPreview(current => current && ({
         ...current, data: { ...current.data, releases: current.data.releases.map(release => release.column !== column ? release : {
           ...release, items: release.items.map((item, index) => index === position ? { ...item, moySkladProductId: productId || undefined } : item),
@@ -327,6 +367,7 @@ export default function CompositionsPage() {
   const [compositionEdit, setCompositionEdit] = useState<Composition | 'new'>()
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [linkingProduct, setLinkingProduct] = useState(false)
   const selectedId = params.get('composition')
   const setSelectedId = (id?: string) => setParams(id ? { composition: id } : {}, { replace: true })
   const compositions = [...data.importedCompositions, ...data.manualCompositions].sort((left, right) => left.name.localeCompare(right.name, 'ru'))
@@ -351,16 +392,16 @@ export default function CompositionsPage() {
   }
   const catalog = data.settings.moySkladCatalog
   const productPicker = (category: 'drips' | 'sets', label: string, current?: string, itemId?: string) => {
-    if (!catalog || !selected || !unlocked || !('sheetConnectionId' in selected)) return null
-    return <label className="grid gap-1">{label}<select className="field-control" value={current ?? ''} onChange={event => {
-      const productId = event.target.value
-      if (productId) void linkMoySkladComposition(selected.id, productId, itemId)
+    if (!catalog || !selected || !unlocked || (itemId && !('sheetConnectionId' in selected))) return null
+    return <ProductSelector label={label} category={category} products={catalog.products} value={current}
+      disabled={linkingProduct} onChange={(product) => {
+      if (!product || product.id === current || linkingProduct) return
+      setLinkingProduct(true)
+      void linkMoySkladComposition(selected.id, product.id, itemId)
         .then(() => toast.success('Товар МоегоСклада привязан'))
         .catch(cause => toast.error(errorMessage(cause, 'Не удалось привязать товар')))
-    }}><option value="" disabled>Выберите товар</option>
-      {catalog.products.filter(row => row.id === current || (row.active && row.categories.includes(category)))
-        .map(row => <option key={row.id} value={row.id} disabled={!row.active}>{row.name}{row.article ? ` · ${row.article}` : ''}</option>)}
-    </select></label>
+        .finally(() => setLinkingProduct(false))
+      }} />
   }
   const source = (composition: (typeof compositions)[number]) => {
     if (!('sheetConnectionId' in composition)) return 'Ручной'
@@ -389,7 +430,7 @@ export default function CompositionsPage() {
     {selected && capacity && !compositionEdit && !deleteOpen && <Modal title={selected.name} onClose={() => setSelectedId(undefined)} wide>
       <div className="grid gap-4">
         <div><p className="text-sm text-muted">{formatLabels[selected.kind]} / {source(selected)}</p><p>Можно собрать <strong>{selected.enabled ? capacity.maximum : '—'} наб.</strong></p></div>
-        {productPicker('sets', 'Готовый набор в МоёмСкладе', 'moySkladProductId' in selected ? selected.moySkladProductId : undefined)}
+        {productPicker('sets', 'Готовый набор в МоёмСкладе', selected.moySkladProductId)}
         <section><h3 className="mb-2 font-semibold">Ингредиенты и сток</h3>
           <div className="grid gap-2">{capacity.matches.map((match) => {
             const item = match.item

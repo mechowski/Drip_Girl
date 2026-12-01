@@ -6,12 +6,13 @@ import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { useAppData } from '@/hooks/useAppData'
 import { db, exportBackup, importBackup, resetAppData, tableNames, validateBackup } from '@/persistence/db'
-import { clearDemoData, seedDemoData, updateSettings } from '@/persistence/actions'
+import { clearDemoData, seedDemoData, setMoySkladDripExcluded, updateSettings } from '@/persistence/actions'
 import type { BackupData, MoySkladCatalog, MoySkladSources, Warning } from '@/domain/types'
 import { formatNumber } from '@/domain/calculations'
 import { useAdmin } from '@/ui/AdminContext'
 import { Badge, Button, Card, Field, Input, Modal, PageHeader } from '@/ui/components'
 import { QuickViewLink } from '@/ui/QuickViewLink'
+import { ProductSelector } from '@/ui/ProductSelector'
 
 const tableLabels: Record<(typeof tableNames)[number], string> = {
   lots: 'Лоты', allocations: 'Распределение лотов', productionTasks: 'Задачи производства',
@@ -42,7 +43,9 @@ type MoySkladDirectory = { id: string; name: string; path: string }
 
 const emptyMoySkladSource = () => ({ groups: [], storeIds: [] })
 
-function MoySkladPanel({ saved, catalog, units }: { saved?: MoySkladSources; catalog?: MoySkladCatalog; units?: Record<string, number> }) {
+function MoySkladPanel({ saved, catalog, units, excludedDrips }: {
+  saved?: MoySkladSources; catalog?: MoySkladCatalog; units?: Record<string, number>; excludedDrips: readonly string[]
+}) {
   const [sources, setSources] = useState<MoySkladSources>(() => saved ?? {
     drips: emptyMoySkladSource(), sets: emptyMoySkladSource(),
   })
@@ -54,10 +57,23 @@ function MoySkladPanel({ saved, catalog, units }: { saved?: MoySkladSources; cat
   const [unitProduct, setUnitProduct] = useState('')
   const [unitCount, setUnitCount] = useState('')
   const [savingUnit, setSavingUnit] = useState(false)
+  const [selectedDripId, setSelectedDripId] = useState<string>()
+  const [savingDrip, setSavingDrip] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const [result, setResult] = useState<{ groups: MoySkladDirectory[]; stores: MoySkladDirectory[] }>()
   const [error, setError] = useState('')
   const [checking, setChecking] = useState(false)
+
+  async function changeDripVisibility(productId: string, excluded: boolean) {
+    setSavingDrip(true)
+    setError('')
+    try {
+      await setMoySkladDripExcluded(productId, excluded)
+      toast.success(excluded ? 'Дрип скрыт при создании лотов' : 'Дрип возвращён в поиск лотов')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Не удалось сохранить видимость дрипа')
+    } finally { setSavingDrip(false) }
+  }
 
   async function check() {
     setChecking(true)
@@ -115,6 +131,19 @@ function MoySkladPanel({ saved, catalog, units }: { saved?: MoySkladSources; cat
         <div><Button variant="secondary" disabled={!unitProduct || savingUnit}>Сохранить коэффициент</Button></div>
       </form>}
       {catalog && <p className="text-sm text-muted">Последнее обновление: {new Date(catalog.updatedAt).toLocaleString('ru-RU')}</p>}
+      {catalog && <section className="grid gap-3 border-t border-border pt-4" aria-labelledby="catalog-drips-title">
+        <h3 id="catalog-drips-title" className="font-semibold">Дрипы в новых лотах</h3>
+        <ProductSelector label="Дрип для настройки поиска" products={catalog.products} category="drips" value={selectedDripId}
+          excluded={excludedDrips} allowClear disabled={savingDrip} onChange={(product) => setSelectedDripId(product?.id)} />
+        {selectedDripId && !excludedDrips.includes(selectedDripId) && <div><Button variant="secondary" disabled={savingDrip}
+          onClick={() => void changeDripVisibility(selectedDripId, true)}>Скрыть дрип в новых лотах</Button></div>}
+        {excludedDrips.length > 0 && <ul className="grid gap-2">{excludedDrips.map(productId => {
+          const product = catalog.products.find(row => row.id === productId)
+          return <li key={productId} className="flex flex-wrap items-center gap-2"><span>{product?.name ?? productId}</span>
+            <Button variant="secondary" size="sm" disabled={savingDrip} aria-label={`Вернуть в поиск ${product?.name ?? productId}`}
+              onClick={() => void changeDripVisibility(productId, false)}>Вернуть в поиск</Button></li>
+        })}</ul>}
+      </section>}
     </div>}
     {error && <p role="alert">{error}</p>}
     {result ? <>
@@ -395,7 +424,8 @@ export default function AdminPage() {
       </div>
       {backupError && <p className="mt-3 text-danger" role="alert">{backupError}</p>}
     </Card>}
-    {section === 'moysklad' && serverMode() && <MoySkladPanel saved={data.settings.moySkladSources} catalog={data.settings.moySkladCatalog} units={data.settings.moySkladUnitsPerItem} />}
+    {section === 'moysklad' && serverMode() && <MoySkladPanel saved={data.settings.moySkladSources} catalog={data.settings.moySkladCatalog} units={data.settings.moySkladUnitsPerItem}
+      excludedDrips={data.settings.moySkladExcludedProducts ?? []} />}
     {section === 'journal' && <div className="grid gap-5">
       <Card>
         <div className="mb-3 flex items-center justify-between gap-3">

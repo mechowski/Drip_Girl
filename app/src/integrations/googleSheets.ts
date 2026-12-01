@@ -360,13 +360,30 @@ export function previewCompositionSheet(text: string, sheetName: string, format:
   return analyzeSheet(text, sheetName, format).preview
 }
 
+export function parseLocalCompositionCsv(text: string, format: SheetFormat, connectionId: string) {
+  const sheetName = SHEET_FORMATS[format].label
+  const gid = format === 'x16' ? '16' : '30'
+  // Both the published country/location layout and older combined rows are in use.
+  const separateLocations = parseCsv(text).some(row => sheetLocationLabel.test(normalizeCoffeeName(row[0] ?? '')))
+  if (!separateLocations) return { compositions: parseCompositionSheet(text, sheetName, connectionId, gid), duplicateBarcodes: [] }
+  const analysis = analyzeSheet(text, sheetName, format)
+  return {
+    compositions: compositionsFromAnalysis(analysis, sheetName, connectionId, gid, format),
+    duplicateBarcodes: analysis.preview.duplicateBarcodes,
+  }
+}
+
 function sheetIssueMessage(sheetName: string, issue: CompositionIssue): string {
   const place = [issue.column ? `колонка ${issue.column}` : '', issue.row ? `строка ${issue.row}` : ''].filter(Boolean).join(', ')
   return `Лист «${sheetName}»${place ? `, ${place}` : ''}: ${issue.message}`
 }
 
 function parseCompositionSheetByFormat(text: string, sheetName: string, connectionId: string, sheetGid: string | undefined, format: SheetFormat): ImportedComposition[] {
-  const { structure, preview } = analyzeSheet(text, sheetName, format)
+  return compositionsFromAnalysis(analyzeSheet(text, sheetName, format), sheetName, connectionId, sheetGid, format)
+}
+
+function compositionsFromAnalysis({ structure, preview }: ReturnType<typeof analyzeSheet>, sheetName: string, connectionId: string,
+  sheetGid: string | undefined, format: SheetFormat): ImportedComposition[] {
   const [issue] = preview.issues
   if (issue) throw new Error(sheetIssueMessage(sheetName, issue))
   const pairRows = new Set(structure.pairs.flatMap((pair) => [pair.countryIndex, pair.locationIndex]))

@@ -42,11 +42,12 @@ export function createRepositoryApi({ pool, repository, store, origin, operatorP
     correctAssemblyReport: [4, true],
     correctProductionEntry: [4, true],
     updateProductionCalendar: [1, true],
-    addManualComposition: [3, true],
+    addManualComposition: [4, true],
     updateManualComposition: [4, true],
     updateImportedComposition: [3, true],
     saveAlias: [3, true],
     saveImportedCompositions: [4, true],
+    saveCsvCompositions: [3, true],
     toggleComposition: [2, true],
     linkMoySkladComposition: [3, true],
     deleteComposition: [2, true],
@@ -54,6 +55,7 @@ export function createRepositoryApi({ pool, repository, store, origin, operatorP
     refreshMoySklad: [1, true],
     checkMoySklad: [0, true],
     refreshMoySkladCatalog: [0, true],
+    setMoySkladDripExcluded: [2, true],
     readMoySkladHistory: [1, true],
     readMoySkladSkuStock: [0, true],
     refreshMoySkladSkuStock: [0, true],
@@ -116,10 +118,13 @@ export function createRepositoryApi({ pool, repository, store, origin, operatorP
     const body = await readBody(req)
     const args = JSON.parse(body)
     if (!Array.isArray(args) || args.length > arity) return reply(400, { error: 'Некорректные параметры команды' })
+    if (command === 'addManualComposition' && args.length === 4 && typeof args[3] !== 'string') {
+      return reply(400, { error: 'Укажите идентификатор товара МоегоСклада' })
+    }
     if (command === 'createAssemblyPlan' && args[1] === null) args[1] = undefined
     if (command === 'updateSettings') {
       const patch = args[0]
-      if (!patch || typeof patch !== 'object' || Array.isArray(patch) || (Object.hasOwn(patch, 'adminPassword') || Object.hasOwn(patch, 'moySkladCatalog') || Object.hasOwn(patch, 'moySkladSkuSnapshot')) ||
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch) || (Object.hasOwn(patch, 'adminPassword') || Object.hasOwn(patch, 'moySkladCatalog') || Object.hasOwn(patch, 'moySkladSkuSnapshot') || Object.hasOwn(patch, 'moySkladExcludedProducts')) ||
           (!isAdmin && Object.keys(patch).some(field => field !== 'theme'))) return reply(403, { error: 'Недостаточно прав для изменения настроек' })
     }
     try {

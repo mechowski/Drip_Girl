@@ -192,19 +192,27 @@ export async function fetchMoySkladCatalog(sources, token, fetchImpl = fetch) {
   return [...catalog.values()]
 }
 
-export async function previewMoySkladSource(source, token, fetchImpl = fetch) {
+export async function readMoySkladStoreNames(storeIds, token, fetchImpl = fetch) {
+  if (!token?.trim()) throw new MoySkladConnectionError('Задайте MOYSKLAD_TOKEN в локальном .env и перезапустите приложение')
+  const rows = await readPages('store', token, fetchImpl)
+  const byId = new Map(rows.map(row => [row.id, row.name]))
+  return new Map(storeIds.map(id => [id, byId.get(id) ?? id]))
+}
+
+export async function previewMoySkladSource(source, token, fetchImpl = fetch, storeNames) {
   if (!source?.storeIds?.length) throw new MoySkladConnectionError('Выберите хотя бы один склад')
   const rows = await readCatalogGroup(source, token, fetchImpl)
   if (!rows.length) return []
   const products = new Set(rows.map(row => row.id))
   const url = new URL(endpoint)
-  url.search = new URLSearchParams({ stockType: 'stock', include: 'zeroLines', filter: `storeId=${source.storeIds.join(',')}` })
+  url.search = new URLSearchParams({ stockType: 'stock', include: 'zeroLines', withRecalculate: 'true', filter: `storeId=${source.storeIds.join(',')}` })
   const response = await readMoySklad(url, token, fetchImpl)
   const stock = await response.json().catch(() => null)
   if (!Array.isArray(stock)) throw new MoySkladConnectionError('Неизвестный формат отчёта об остатках МоегоСклада')
   const selected = new Set(source.storeIds)
   const totals = new Map()
   const seen = new Set()
+  const byStore = new Map()
   for (const row of stock) {
     if (!products.has(row?.assortmentId) || !selected.has(row.storeId)) continue
     const key = row.assortmentId + '/' + row.storeId
@@ -214,14 +222,24 @@ export async function previewMoySkladSource(source, token, fetchImpl = fetch) {
     seen.add(key)
     const current = totals.get(row.assortmentId) ?? { quantity: 0, rows: 0 }
     totals.set(row.assortmentId, { quantity: current.quantity + row.stock, rows: current.rows + 1 })
+    let stores = byStore.get(row.assortmentId)
+    if (!stores) byStore.set(row.assortmentId, stores = new Map())
+    stores.set(row.storeId, row.stock)
   }
-  return rows.map(row => {
-    const stockRow = totals.get(row.id)
-    return {
-      ...row,
-      quantity: stockRow?.quantity ?? null, complete: stockRow?.rows === selected.size,
-    }
-  })
+  const names = storeNames ?? await readMoySkladStoreNames(source.storeIds, token, fetchImpl).catch(() => new Map())
+  return rows.map(row => ({
+    ...row,
+    quantity: totals.get(row.id)?.quantity ?? null,
+    complete: totals.get(row.id)?.rows === selected.size,
+    stores: source.storeIds.map(storeId => ({ storeId, name: names.get(storeId) ?? storeId, quantity: byStore.get(row.id)?.get(storeId) ?? null })),
+  }))
+}
+
+export function acceptedSkuQuantity(row, unitsPerItem) {
+  const amount = row.complete && row.quantity !== null
+    ? row.quantity * (unitsPerItem ?? (['шт', 'шт.'].includes(row.unit.toLowerCase()) ? 1 : 0))
+    : null
+  return Number.isSafeInteger(amount) && (amount !== 0 || row.quantity === 0) ? amount : null
 }
 
 

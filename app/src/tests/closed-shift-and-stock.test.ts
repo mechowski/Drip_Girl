@@ -1,4 +1,4 @@
-import { acceptMoySkladSkuSnapshot, markMoySkladAssembly, moySkladSkuReport } from '@/persistence/moySkladSku'
+import { acceptMoySkladSkuSnapshot, markMoySkladAssembly, moySkladSkuReport, moySkladStockScope } from '@/persistence/moySkladSku'
 import { readAppSnapshot } from '@/persistence/snapshot'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminSessionKey } from '@/domain/adminSession'
@@ -159,8 +159,14 @@ it('сверяет частичную сборку по набору и дрип
   expect(await totals()).toEqual([68, 2])
   vi.setSystemTime(time(11))
   await markMoySkladAssembly('report', 1)
-  await expect(acceptMoySkladSkuSnapshot(skuSnapshot(12, null, 1), settings)).rejects.toThrow('не покрывает')
+  const observed = skuSnapshot(12, null, 1)
+  Object.assign(observed.rows[0], { unit: 'шт.', stores: [{ storeId: drip, name: 'Тестовый склад', quantity: 84 }] })
+  await expect(acceptMoySkladSkuSnapshot(observed, settings)).rejects.toThrow('не покрывает')
   expect(await totals()).toEqual([68, 2])
+  const report = moySkladSkuReport(await readAppSnapshot(), observed)
+  expect(report).toMatchObject({ snapshotAt: time(10).toISOString(), observedAt: time(12).toISOString() })
+  expect(report.rows[0]).toMatchObject({ physical: 100, local: -32, observedUnit: 'шт.', observedStores: [{ quantity: 84 }] })
+  expect(report.rows[1]).toMatchObject({ physical: 0, assembled: 2, localPhysical: null })
   const partial = skuSnapshot(13, 84, 1)
   await acceptMoySkladSkuSnapshot(partial, settings)
   await acceptMoySkladSkuSnapshot(partial, settings)
@@ -170,4 +176,40 @@ it('сверяет частичную сборку по набору и дрип
   await markMoySkladAssembly('report', 2)
   await acceptMoySkladSkuSnapshot(skuSnapshot(15, 68, 2), settings)
   expect(await totals()).toEqual([68, 2])
+})
+
+it('показывает остаток локальных партий независимо от проведённого выпуска и помечает устаревшие настройки', async () => {
+  const { lot, employee, task } = await testLot()
+  const product = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+  const store = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+  const settings = { ...DEFAULT_SETTINGS, moySkladCatalog: { updatedAt: time(9).toISOString(), products: [{
+    id: product, name: 'Дрип', article: '', group: '', unit: 'шт.', type: 'product', categories: ['drips' as const], active: true,
+  }] } }
+  await db.settings.put(settings)
+  await db.lots.update(lot.id, { moySkladProductId: product })
+  await produce(task.id, 20, employee.id)
+  const [entry] = await db.productionEntries.toArray()
+  vi.setSystemTime(time(10))
+  await updateMoySkladEntry(entry.id, true, '')
+  const accepted = { startedAt: time(11).toISOString(), fetchedAt: time(11).toISOString(), rows: [{
+    id: product, quantity: 20, unit: 'упак.', stores: [{ storeId: store, name: 'Тестовый склад', quantity: 2 }],
+  }] }
+  await acceptMoySkladSkuSnapshot(accepted, settings)
+  const before = moySkladSkuReport(await readAppSnapshot())
+  expect(before.staleSnapshot).toBe(false)
+  expect(before.rows[0]).toMatchObject({ physical: 20, local: 0, localPhysical: 20, storesUnit: 'упак.', stores: [{ quantity: 2 }] })
+
+  await db.settings.update('settings', { moySkladUnitsPerItem: { [product]: 12 } })
+  const observed = { ...accepted, startedAt: time(12).toISOString(), fetchedAt: time(12).toISOString(), scope: moySkladStockScope(settings) }
+  await expect(acceptMoySkladSkuSnapshot(observed, settings))
+    .rejects.toThrow('Источники или коэффициенты изменились')
+  const stale = moySkladSkuReport(await readAppSnapshot())
+  expect(stale.staleSnapshot).toBe(true)
+  expect(stale.rows[0]).toEqual(before.rows[0])
+  expect(moySkladSkuReport(await readAppSnapshot(), observed)).toMatchObject({ staleObserved: true, rows: [
+    { stores: accepted.rows[0].stores, observedStores: observed.rows[0].stores },
+  ] })
+
+  await db.settings.update('settings', { moySkladSkuSnapshot: { ...accepted, rows: [{ id: product, quantity: 20 }] } })
+  expect(moySkladSkuReport(await readAppSnapshot())).toMatchObject({ staleSnapshot: true, rows: [{ physical: 20, stores: undefined }] })
 })

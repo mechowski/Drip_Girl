@@ -1,4 +1,4 @@
-import { moySkladCatalogSchema, moySkladSourcesSchema, moySkladUnitsSchema } from './backupSchema'
+import { moySkladCatalogSchema, moySkladExcludedSchema, moySkladSourcesSchema, moySkladUnitsSchema } from './backupSchema'
 import { addDays, format, parseISO } from 'date-fns'
 import { db, tableNames } from './db'
 import { consumeReservedInventory, releaseExpectedReservations, reportAgainstExpected, reserveInventory, restoreExpectedDeduction, settleExpectedReservations } from './stockReservations'
@@ -26,6 +26,23 @@ export async function getSettings(): Promise<AppSettings> {
   return (await db.settings.get('settings')) ?? DEFAULT_SETTINGS
 }
 
+export async function setMoySkladDripExcluded(productId: string, excluded: boolean) {
+  if (typeof excluded !== 'boolean' || !moySkladExcludedSchema.safeParse([productId]).success) {
+    throw new Error('Укажите дрип и действие для него')
+  }
+  await db.transaction('rw', [db.settings, db.auditEvents], async () => {
+    const settings = await getSettings()
+    const product = settings.moySkladCatalog?.products.find(row => row.id === productId && row.categories.includes('drips'))
+    if (excluded && !product) throw new Error('Дрип отсутствует в словаре МоегоСклада')
+    const excludedIds = new Set(settings.moySkladExcludedProducts ?? [])
+    if (excludedIds.has(productId) === excluded) return
+    if (excluded) excludedIds.add(productId)
+    else excludedIds.delete(productId)
+    await db.settings.update('settings', { moySkladExcludedProducts: [...excludedIds], updatedAt: new Date().toISOString() })
+    await audit('update', 'settings', 'settings', `${excluded ? 'Скрыт при создании лотов' : 'Возвращён в поиск лотов'}: ${product?.name ?? productId}`)
+  })
+}
+
 export async function updateSettings(patch: Partial<AppSettings>) {
   if (patch.moySkladSources !== undefined && !moySkladSourcesSchema.safeParse(patch.moySkladSources).success) {
     throw new Error('Некорректный выбор групп или складов МоегоСклада')
@@ -35,6 +52,9 @@ export async function updateSettings(patch: Partial<AppSettings>) {
   }
   if (patch.moySkladUnitsPerItem !== undefined && !moySkladUnitsSchema.safeParse(patch.moySkladUnitsPerItem).success) {
     throw new Error('Коэффициент перевода в штуки должен быть целым положительным числом')
+  }
+  if (patch.moySkladExcludedProducts !== undefined && !moySkladExcludedSchema.safeParse(patch.moySkladExcludedProducts).success) {
+    throw new Error('Некорректный список исключённых товаров МоегоСклада')
   }
   await db.transaction('rw', [db.settings, db.auditEvents, db.expectedReservations, db.productionTasks, db.allocations, db.productionEntries], async () => {
     const current = await getSettings()
@@ -133,6 +153,7 @@ async function lotAllocations(lot: CoffeeLot, input: NewLotInput, settings: AppS
 function lotProduct(settings: AppSettings, requested?: string, previous?: CoffeeLot) {
   if (!requested || previous?.moySkladProductId === requested) return {}
   if (previous?.moySkladProductId) throw new Error('У лота уже есть привязка к товару МоегоСклада')
+  if (!previous && settings.moySkladExcludedProducts?.includes(requested)) throw new Error('Товар исключён из создания лотов в настройках МоегоСклада')
   const product = settings.moySkladCatalog?.products.find(row => row.id === requested && row.active && row.categories.includes('drips'))
   if (!product) throw new Error('Выберите активный товар-дрип из словаря МоегоСклада')
   return { moySkladProductId: product.id, moySkladProductName: product.name }
@@ -515,7 +536,7 @@ export async function createAssemblyPlan(entries: Array<{ composition: ManualCom
           (!composition.moySkladProductId || composition.items.some(item => !item.moySkladProductId))) {
         throw new Error(`Привяжите готовый набор и все дрипы состава «${composition.name}» к товарам МоегоСклада`)
       }
-      await db.assemblyTasks.add({ id: uid(), planId, compositionId: composition.id, compositionKind: composition.kind, moySkladProductId: 'sheetConnectionId' in composition ? composition.moySkladProductId : undefined, compositionSnapshot: composition.items, jointAssembly: entry.jointAssembly, name: composition.name, plannedQuantity: entry.quantity, completedQuantity: 0, status: 'pending', productionDate, comment: entry.comment?.trim(), createdAt: new Date().toISOString(), isDemo: isDemo || Boolean(composition.isDemo) })
+      await db.assemblyTasks.add({ id: uid(), planId, compositionId: composition.id, compositionKind: composition.kind, moySkladProductId: composition.moySkladProductId, compositionSnapshot: composition.items, jointAssembly: entry.jointAssembly, name: composition.name, plannedQuantity: entry.quantity, completedQuantity: 0, status: 'pending', productionDate, comment: entry.comment?.trim(), createdAt: new Date().toISOString(), isDemo: isDemo || Boolean(composition.isDemo) })
     }
     await audit(replacePlanId ? 'update' : 'create', 'assembly', planId, `План сборки: ${entries.length} заданий`, isDemo)
   })

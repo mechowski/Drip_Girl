@@ -142,8 +142,9 @@ test('производственный цикл с нуля: выпуск, FIFO,
     const importedLots = ['Эфиопия / Гуджи (экспорт)', ...lots.slice(1).map(lotLabel)]
     const csv = [`Набор,${setName},${secondSetName},${thirdSetName}`, ...importedLots.map((name, index) => `Страна ${index + 1} / локация ${index + 1},${name},${lotLabel(lots[index])},${lotLabel(lots[index])}`)].join('\n')
     await page.getByLabel('CSV-данные').fill(csv)
-    await page.getByRole('button', { name: 'Импортировать CSV' }).click()
-    await expect(page.getByText('Импортировано: 3', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Предпросмотр CSV' }).click()
+    await page.getByRole('button', { name: 'Подтвердить импорт' }).click()
+    await expect(page.getByText('Добавлено: 3 · Обновлено: 0 · Пропущено: 0', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: /Все составы/ }).click()
     await page.getByRole('button', { name: `Открыть состав ${setName}` }).click()
     const composition = page.getByRole('dialog', { name: setName })

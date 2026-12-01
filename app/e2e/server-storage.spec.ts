@@ -102,3 +102,32 @@ test('два профиля видят выпуск, а последний ос�
     await Promise.all([operator.close(), admin.close()])
   }
 })
+
+test('CSV сохраняется на сервере только администратором и с актуальным предпросмотром', async ({ browser }) => {
+  const operator = await browser.newContext({ baseURL: base })
+  const admin = await browser.newContext({ baseURL: base })
+  try {
+    await login(await operator.newPage(), 'operator', operatorPassword!)
+    await login(await admin.newPage(), 'admin', adminPassword!)
+    const connection = { id: randomUUID(), url: 'Локальный CSV', selectedSheets: [] }
+    const composition = {
+      id: randomUUID(), sheetConnectionId: connection.id, sheetName: '×16', sheetGid: '16',
+      column: 2, kind: 'x16', name: 'Тестовый набор из CSV', enabled: true, importedAt: new Date().toISOString(),
+      items: Array.from({ length: 4 }, (_, index) => ({
+        id: randomUUID(), country: 'Приёмка', coffeeName: 'Лот ' + (index + 1), formatId: 'drip', quantityPerSet: 4,
+      })),
+    }
+    const args = [connection, null, [{ action: 'add', composition }]]
+    expect((await command(operator.request, 'saveCsvCompositions', args)).status()).toBe(403)
+    const saved = await command(admin.request, 'saveCsvCompositions', args)
+    expect(saved.status()).toBe(200)
+    expect(await saved.json()).toEqual({ added: 1, updated: 0, skipped: 0 })
+    expect((await command(admin.request, 'saveCsvCompositions', args)).status()).toBe(422)
+    const snapshot = await (await admin.request.get('/api/repository/snapshot')).json()
+    const matches = snapshot.importedCompositions.filter((row: { sheetConnectionId: string }) => row.sheetConnectionId === connection.id)
+    expect(matches).toHaveLength(1)
+    expect(matches[0].items).toEqual(composition.items)
+  } finally {
+    await Promise.all([operator.close(), admin.close()])
+  }
+})

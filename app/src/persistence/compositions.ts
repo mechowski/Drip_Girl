@@ -1,6 +1,6 @@
 import { coffeeKey, exactCoffeeKey, matchComposition, strictCoffeeName, uid } from '@/domain/calculations'
-import { resolveCoffeeAlias, singleLotSetName, validateImportedComposition, validateManualComposition } from '@/domain/compositions'
-import type { CompositionItem, ImportedComposition, InventoryLot, ManualComposition, SheetConnection } from '@/domain/types'
+import { localCsvName, matchingCsvCompositions, resolveCoffeeAlias, singleLotSetName, validateImportedComposition, validateManualComposition, type CsvImportSelection } from '@/domain/compositions'
+import type { CoffeeAlias, CompositionItem, ImportedComposition, InventoryLot, ManualComposition, SheetConnection } from '@/domain/types'
 import { db } from './db'
 
 const now = () => new Date().toISOString()
@@ -14,10 +14,14 @@ async function manualFields(name: string, kind: ManualComposition['kind'], items
   return { name: title, kind, items: ingredients }
 }
 
-export async function addManualComposition(name: string, kind: ManualComposition['kind'], items: CompositionItem[], isDemo = false) {
-  await db.transaction('rw', db.lots, db.manualCompositions, async () => {
+export async function addManualComposition(name: string, kind: ManualComposition['kind'], items: CompositionItem[], demoOrProductId: boolean | string = false) {
+  const isDemo = demoOrProductId === true
+  const productId = typeof demoOrProductId === 'string' ? demoOrProductId : undefined
+  await db.transaction('rw', db.lots, db.manualCompositions, db.settings, async () => {
+    if (productId) await requireMoySkladProduct(productId, 'sets')
     const fields = await manualFields(name, kind, items)
-    await db.manualCompositions.add({ ...fields, id: uid(), enabled: true, createdAt: now(), isDemo })
+    await db.manualCompositions.add({ ...fields, id: uid(), enabled: true, createdAt: now(), isDemo,
+      ...(productId && { moySkladProductId: productId }) })
   })
 }
 
@@ -40,15 +44,23 @@ export async function updateImportedComposition(id: string, name: string, items:
   })
 }
 
+async function requireMoySkladProduct(productId: string, category: 'sets' | 'drips') {
+  const settings = await db.settings.get('settings')
+  if (!settings?.moySkladCatalog?.products.some(row => row.id === productId && row.active && row.categories.includes(category))) {
+    throw new Error('Товар отсутствует в активном словаре МоегоСклада')
+  }
+}
+
 export async function linkMoySkladComposition(id: string, productId: string, itemId?: string) {
-  await db.transaction('rw', db.importedCompositions, db.settings, async () => {
+  await db.transaction('rw', db.importedCompositions, db.manualCompositions, db.settings, async () => {
     const composition = await db.importedCompositions.get(id)
-    if (!composition || composition.removed) throw new Error('Состав не найден')
-    const settings = await db.settings.get('settings')
-    const category = itemId ? 'drips' : 'sets'
-    if (!settings?.moySkladCatalog?.products.some(row => row.id === productId && row.active && row.categories.includes(category))) {
-      throw new Error('Товар отсутствует в активном словаре МоегоСклада')
+    if (!composition && !itemId && await db.manualCompositions.get(id)) {
+      await requireMoySkladProduct(productId, 'sets')
+      await db.manualCompositions.update(id, { moySkladProductId: productId })
+      return
     }
+    if (!composition || composition.removed) throw new Error('Состав не найден')
+    await requireMoySkladProduct(productId, itemId ? 'drips' : 'sets')
     if (itemId && !composition.items.some(row => row.id === itemId)) throw new Error('Компонент состава не найден')
     await db.importedCompositions.update(id, itemId ? {
       items: composition.items.map(row => row.id === itemId ? { ...row, moySkladProductId: productId } : row),
@@ -122,6 +134,22 @@ function sameSheet(left: ImportedComposition, right: ImportedComposition) {
   return left.sheetGid && right.sheetGid ? left.sheetGid === right.sheetGid : left.sheetName === right.sheetName
 }
 
+function mergeImportedComposition(composition: ImportedComposition, previous: ImportedComposition | undefined, aliases: CoffeeAlias[], importedAt: string) {
+  const items = composition.items.map(item => {
+    const prior = previous?.items.find(entry => exactCoffeeKey(entry.country, entry.coffeeName) === exactCoffeeKey(item.country, item.coffeeName))
+    return {
+      ...item, id: prior?.id ?? item.id,
+      moySkladProductId: prior?.moySkladProductId ?? item.moySkladProductId,
+      inventoryLotId: resolveCoffeeAlias(item, aliases) ?? item.inventoryLotId,
+    }
+  })
+  return {
+    ...composition, id: previous?.id ?? composition.id, importedAt,
+    moySkladProductId: previous?.moySkladProductId ?? composition.moySkladProductId, enabled: previous?.enabled ?? composition.enabled,
+    ...(previous?.sourceName ? { sourceName: composition.name, name: previous.name, items: previous.items } : { items }),
+  }
+}
+
 export async function saveImportedCompositions(connectionId: string, compositions: ImportedComposition[], sheetNames: string[], options: SaveOptions = {}) {
   if (!compositions.length) throw new Error('Импорт не содержит корректных составов; прежние данные сохранены')
   await db.transaction('rw', [db.sheetConnections, db.importedCompositions, db.aliases, db.inventory, db.warnings], async () => {
@@ -147,19 +175,7 @@ export async function saveImportedCompositions(connectionId: string, composition
       const previous = options.replaceSource ? undefined : old.find((item) => unused.has(item.id) && sameSheet(item, composition) && strictCoffeeName(item.sourceName ?? item.name) === strictCoffeeName(composition.name))
       if (previous) unused.delete(previous.id)
       if (previous?.removed) return previous
-      const items = composition.items.map(item => {
-        const prior = previous?.items.find(entry => exactCoffeeKey(entry.country, entry.coffeeName) === exactCoffeeKey(item.country, item.coffeeName))
-        return {
-          ...item, id: prior?.id ?? item.id,
-          moySkladProductId: prior?.moySkladProductId ?? item.moySkladProductId,
-          inventoryLotId: resolveCoffeeAlias(item, aliases) ?? item.inventoryLotId,
-        }
-      })
-      return {
-        ...composition, id: previous?.id ?? composition.id, importedAt,
-        moySkladProductId: previous?.moySkladProductId ?? composition.moySkladProductId, enabled: previous?.enabled ?? composition.enabled,
-        ...(previous?.sourceName ? { sourceName: composition.name, name: previous.name, items: previous.items } : { items }),
-      }
+      return mergeImportedComposition(composition, previous, aliases, importedAt)
     })
     const removed = old.filter((item) => unused.has(item.id) && (!options.retainOtherSheets || compositions.some((composition) => sameSheet(item, composition))))
     await db.importedCompositions.bulkDelete(removed.map((item) => item.id))
@@ -176,6 +192,64 @@ export async function saveImportedCompositions(connectionId: string, composition
       : sheetNames
     await db.sheetConnections.put({ ...connection, selectedSheets, lastSuccessAt: importedAt, lastSnapshotId: uid(), lastAttemptAt: importedAt, lastError: undefined })
     await syncMatchingWarnings(merged.filter((item) => !item.removed), await db.inventory.toArray())
+  })
+}
+
+export async function saveCsvCompositions(connection: SheetConnection, expected: SheetConnection | null, selections: CsvImportSelection[]) {
+  if (!connection?.id || connection.url !== localCsvName || !Array.isArray(selections) || !selections.length) {
+    throw new Error('Откройте предпросмотр CSV заново')
+  }
+  if (selections.some(selection => !selection || !['add', 'update', 'skip'].includes(selection.action))) {
+    throw new Error('Выберите действие для каждого набора')
+  }
+  const pending = selections.filter(selection => selection.action !== 'skip')
+  const result = { added: 0, updated: 0, skipped: selections.length - pending.length }
+  if (!pending.length) return result
+
+  return db.transaction('rw', [db.sheetConnections, db.importedCompositions, db.aliases, db.inventory, db.warnings], async () => {
+    const current = await db.sheetConnections.get(connection.id)
+    if (!unchangedConnection(current, expected) || (current && current.url !== localCsvName) || (!current && await sourceAlreadyConfigured(connection))) {
+      throw new Error('Составы CSV изменились. Откройте предпросмотр заново')
+    }
+    const previous = await db.importedCompositions.where('sheetConnectionId').equals(connection.id).toArray()
+    const aliases = await db.aliases.toArray()
+    const importedAt = now()
+    const appliedNames = new Set<string>()
+    const newRows: ImportedComposition[] = []
+    const updates: ImportedComposition[] = []
+    for (const selection of pending) {
+      const { composition } = selection
+      if (!composition || composition.sheetConnectionId !== connection.id ||
+          !['x16', 'x30'].includes(composition.kind) || composition.sheetName !== (composition.kind === 'x16' ? '×16' : '×30')) {
+        throw new Error('Откройте предпросмотр CSV заново')
+      }
+      validateImportedComposition(composition.name, composition.kind, composition.items)
+      const key = `${composition.kind}:${strictCoffeeName(composition.name)}`
+      if (appliedNames.has(key)) throw new Error(`В CSV несколько наборов с названием «${composition.name}»`)
+      appliedNames.add(key)
+      const candidates = matchingCsvCompositions(composition, previous)
+      if (selection.action === 'update') {
+        const target = candidates.find(row => row.id === selection.targetId)
+        if (!target) throw new Error(`Выберите существующий набор для обновления «${composition.name}»`)
+        updates.push(mergeImportedComposition({
+          ...composition, requiresMoySkladLinks: target.requiresMoySkladLinks || composition.requiresMoySkladLinks,
+        }, target, aliases, importedAt))
+      } else {
+        if (candidates.length) throw new Error(`Набор «${composition.name}» уже импортирован из CSV. Обновите его или пропустите`)
+        newRows.push(mergeImportedComposition({ ...composition, id: uid() }, undefined, aliases, importedAt))
+      }
+    }
+
+    const applied = [...updates, ...newRows]
+    await db.importedCompositions.bulkAdd(newRows)
+    await db.importedCompositions.bulkPut(updates)
+    await db.sheetConnections.put({
+      ...connection, ...current,
+      selectedSheets: [...new Set([...(current?.selectedSheets ?? []), ...applied.map(row => row.sheetName)])],
+      lastSuccessAt: importedAt, lastSnapshotId: uid(), lastAttemptAt: importedAt, lastError: undefined,
+    })
+    await syncMatchingWarnings(applied, await db.inventory.toArray())
+    return { ...result, added: newRows.length, updated: updates.length }
   })
 }
 

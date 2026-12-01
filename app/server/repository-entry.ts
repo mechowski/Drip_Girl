@@ -4,7 +4,7 @@ export {
   addEmployee, createLot, updateLot, deleteLot, updateLotDegassing, approveSchedule,
   markBU, produce, writeOffProduction, adjustInventory, reassignInventory,
   createAssemblyPlan, confirmAssemblyPlan, reportAssembly, cancelAssemblyTask,
-  closeProductionDay, correctAssemblyReport, updateSettings,
+  closeProductionDay, correctAssemblyReport, setMoySkladDripExcluded, updateSettings,
 } from '../src/persistence/repository'
 export { correctProductionEntry } from '../src/persistence/productionCorrection'
 export { applyMoySkladSnapshot } from '../src/persistence/moySklad'
@@ -16,6 +16,7 @@ export {
   addManualComposition, deleteComposition, linkMoySkladComposition, saveAlias, saveImportedCompositions,
   toggleComposition, updateImportedComposition, updateManualComposition,
 } from '../src/persistence/compositions'
+export { saveCsvCompositions } from '../src/persistence/compositions'
 export { updateMoySkladEntry } from '../src/persistence/moySklad'
 export { exportServerBackup, importServerBackup, markWarning, previewBackup, resetServerData } from './backup'
 export { currentSheetConnection, isSheetRefreshDue, refreshPublicSheets } from '../src/integrations/sheetSync'
@@ -31,9 +32,10 @@ export async function readProductivity(options: ProductivityOptions) {
   return employeeProductivity(await readAppSnapshot(), options)
 }
 
-export { acceptMoySkladSkuSnapshot, markMoySkladAssembly } from '../src/persistence/moySkladSku'
+export { acceptMoySkladSkuSnapshot, markMoySkladAssembly, MoySkladSnapshotRejected, moySkladStockScope } from '../src/persistence/moySkladSku'
 import { moySkladSkuReport } from '../src/persistence/moySkladSku'
+import type { MoySkladSkuSnapshot } from '../src/domain/types'
 
-export async function readMoySkladSkuStock() {
-  return moySkladSkuReport(await readAppSnapshot())
+export async function readMoySkladSkuStock(observed?: MoySkladSkuSnapshot) {
+  return moySkladSkuReport(await readAppSnapshot(), observed)
 }

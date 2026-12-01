@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { compositionCapacity } from '@/domain/calculations'
-import { resolveCoffeeAlias, validateManualComposition } from '@/domain/compositions'
+import { localCsvName, resolveCoffeeAlias, validateManualComposition } from '@/domain/compositions'
 import type { AssemblyTask, CoffeeAlias, CompositionItem, InventoryLot, SheetConnection } from '@/domain/types'
 import { listPublicSheets, parseCompositionSheet, parsePublicSheetList, spreadsheetId } from '@/integrations/googleSheets'
 import { isSheetRefreshDue, refreshPublicSheets } from '@/integrations/sheetSync'
-import { addManualComposition, deleteComposition, saveAlias, toggleComposition, updateImportedComposition, updateManualComposition } from '@/persistence/compositions'
+import { addManualComposition, deleteComposition, saveAlias, saveCsvCompositions, toggleComposition, updateImportedComposition, updateManualComposition } from '@/persistence/compositions'
 import { db } from '@/persistence/db'
 
 const url = 'https://docs.google.com/spreadsheets/d/test_document/edit#gid=1'
@@ -68,6 +68,36 @@ describe('Чтение опубликованных листов и структ
 })
 
 describe('Импорт, последняя рабочая версия и локальные псевдонимы', () => {
+  it('применяет действия CSV атомарно и сохраняет связь, пропущенный набор и источник', async () => {
+    const connection = { id: 'local-csv', url: localCsvName, selectedSheets: [] }
+    const [existing, skipped] = parseCompositionSheet(csv(4), '×16', connection.id)
+    const linked = { ...existing, moySkladProductId: '00000000-0000-4000-8000-000000000001' }
+    await db.sheetConnections.add(connection)
+    await db.importedCompositions.bulkAdd([linked, skipped])
+    const [update, added] = parseCompositionSheet(csv(4, [existing.name, 'Новый'], 'Другой лот'), '×16', connection.id)
+
+    await expect(saveCsvCompositions(connection, connection, [
+      { action: 'update', targetId: existing.id, composition: update },
+      { action: 'update', targetId: 'нет цели', composition: added },
+    ])).rejects.toThrow('Выберите существующий набор')
+    expect(await db.importedCompositions.get(existing.id)).toEqual(linked)
+    expect(await db.sheetConnections.get(connection.id)).toEqual(connection)
+
+    const apply = () => saveCsvCompositions(connection, connection, [
+      { action: 'update', targetId: existing.id, composition: update },
+      { action: 'add', composition: added },
+      { action: 'skip', composition: skipped },
+    ])
+    await expect(apply()).resolves.toEqual({ added: 1, updated: 1, skipped: 1 })
+    await expect(apply()).rejects.toThrow('Откройте предпросмотр заново')
+    expect(await db.importedCompositions.get(skipped.id)).toEqual(skipped)
+    expect(await db.importedCompositions.get(existing.id)).toMatchObject({
+      moySkladProductId: linked.moySkladProductId,
+      items: [expect.objectContaining({ coffeeName: 'Другой лот' }), ...Array(3).fill(expect.any(Object))],
+    })
+    expect(await db.importedCompositions.count()).toBe(3)
+  })
+
   it('обновляет несколько листов атомарно, сохраняет выключенные составы и снимок задания', async () => {
     let first = csv(4)
     let second = csv(3)

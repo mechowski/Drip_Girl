@@ -1,5 +1,17 @@
-import { coffeeKey, exactCoffeeKey, validateCompositionItems } from './calculations'
+import { coffeeKey, exactCoffeeKey, strictCoffeeName, validateCompositionItems } from './calculations'
 import type { CoffeeAlias, CompositionItem, ImportedComposition, ManualComposition } from './types'
+
+export const localCsvName = 'Локальный CSV'
+
+export type CsvImportChoice = { action: 'add' | 'skip' } | { action: 'update'; targetId: string }
+export type CsvImportSelection = CsvImportChoice & { composition: ImportedComposition }
+
+export function matchingCsvCompositions(input: ImportedComposition, candidates: ImportedComposition[]) {
+  const name = strictCoffeeName(input.name)
+  return candidates.filter(candidate => !candidate.removed && candidate.sheetConnectionId === input.sheetConnectionId &&
+    candidate.kind === input.kind && candidate.sheetName === input.sheetName &&
+    strictCoffeeName(candidate.sourceName ?? candidate.name) === name)
+}
 
 export function resolveCoffeeAlias(item: CompositionItem, aliases: CoffeeAlias[]): string | undefined {
   const exact = exactCoffeeKey(item.country, item.coffeeName)

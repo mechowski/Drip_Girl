@@ -9,6 +9,7 @@ import { createLot, deleteLot, updateLot, updateLotDegassing } from '@/persisten
 import { distributeAllocationWeights, formatNumber, lotHasProductionActivity, matchesTaskAllocation, plannedOutput, purposesForFormat, validateAllocations } from '@/domain/calculations'
 import type { FormatId } from '@/domain/types'
 import { useAdmin } from '@/ui/AdminContext'
+import { ProductSelector } from '@/ui/ProductSelector'
 import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Textarea } from '@/ui/components'
 import { QuickViewLink } from '@/ui/QuickViewLink'
 
@@ -21,8 +22,8 @@ interface AllocationDraft {
   manualWeight?: string
 }
 
-const blankAllocation = (weightKg = '5'): AllocationDraft => ({ formatId: 'drip', purpose: '×16', weightKg, degassingDays: '', comment: '' })
-const blankForm = () => ({ country: '', name: '', moySkladProductId: '', roastDate: format(new Date(), 'yyyy-MM-dd'), weightKg: '5', degassingDays: 3, responsibleId: '', comment: '' })
+const blankAllocation = (weightKg = '12.5'): AllocationDraft => ({ formatId: 'drip', purpose: '×16', weightKg, degassingDays: '', comment: '' })
+const blankForm = () => ({ country: '', name: '', moySkladProductId: '', roastDate: format(new Date(), 'yyyy-MM-dd'), weightKg: '12.5', degassingDays: 3, responsibleId: '', comment: '' })
 const errorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback
 
 function rebalance(weight: string, items: AllocationDraft[]) {
@@ -68,11 +69,8 @@ export default function LotsPage({ quickLot, onQuickClose }: {
   const [purpose, setPurpose] = useState('Все')
   const [sort, setSort] = useState('newest')
   const [form, setForm] = useState(blankForm)
-  const [productSearch, setProductSearch] = useState('')
   const catalog = data.settings.moySkladCatalog
-  const search = productSearch.trim().toLocaleLowerCase('ru')
-  const products = (catalog?.products ?? []).filter(row => row.categories.includes('drips') &&
-    (row.id === form.moySkladProductId || (row.active && [row.name, row.article].some(value => value.toLocaleLowerCase('ru').includes(search)))))
+  const excludedProducts = data.settings.moySkladExcludedProducts ?? []
 
   const [allocations, setAllocations] = useState([blankAllocation()])
   const [scheduleForm, setScheduleForm] = useState<{ days: number; byAllocation: Record<string, string> } | null>(null)
@@ -118,9 +116,8 @@ export default function LotsPage({ quickLot, onQuickClose }: {
       } else {
         await createLot(input)
         toast.success('Лот и задачи изготовления созданы')
-        setForm({ ...form, country: '', name: '', moySkladProductId: '', comment: '' })
-        setProductSearch('')
-        setAllocations([blankAllocation(form.weightKg)])
+        setForm({ ...form, country: '', name: '', moySkladProductId: '', comment: '', weightKg: '12.5' })
+        setAllocations([blankAllocation('12.5')])
       }
       closeForm()
     } catch (error) {
@@ -200,16 +197,24 @@ export default function LotsPage({ quickLot, onQuickClose }: {
       <form onSubmit={submit} className="grid gap-5">
         {metadataOnly && <p className="notice">У лота есть производственные операции. Можно исправить страну, название и комментарий.</p>}
         <div className="form-grid">
-          {catalog && (!editing || !selectedLot?.moySkladProductId) && <>
-            <Field label="Поиск товара"><Input value={productSearch} onChange={event => setProductSearch(event.target.value)} placeholder="Название или артикул" /></Field>
-            <Field label="Товар МоегоСклада"><select className="field-control" required={!editing} value={form.moySkladProductId} onChange={event => {
-              const product = products.find(row => row.id === event.target.value)
-              setForm(current => ({
-                ...current, moySkladProductId: product?.id ?? '',
-                ...(!editing && { country: product ? 'МойСклад' : '', name: product?.name ?? '' }),
-              }))
-            }}><option value="">Выберите товар</option>{products.map(row => <option key={row.id} value={row.id}>{row.name}{row.article ? ` · ${row.article}` : ''}</option>)}</select></Field>
-          </>}
+          {editing && selectedLot?.moySkladProductId && <Field label="Товар МоегоСклада">
+            <Input readOnly value={selectedLot.moySkladProductName ?? catalog?.products.find(product => product.id === selectedLot.moySkladProductId)?.name ?? selectedLot.moySkladProductId} />
+          </Field>}
+          {catalog && (!editing || !selectedLot?.moySkladProductId) && <ProductSelector
+            label="Товар МоегоСклада"
+            products={catalog.products}
+            category="drips"
+            value={form.moySkladProductId || undefined}
+            excluded={editing ? undefined : excludedProducts}
+            allowClear
+            onChange={(product) => setForm(current => ({
+              ...current,
+              moySkladProductId: product?.id ?? '',
+              ...(!editing && { country: product ? 'МойСклад' : '', name: product?.name ?? '' }),
+            }))}
+          />}
+          {!catalog && Boolean(data.settings.moySkladSources?.drips.groups.length) &&
+            <p className="text-sm text-muted">Словарь дрипов не загружен. Обновите его в админпанели МоегоСклада.</p>}
           {(!catalog || editing) && <>
           <Field label="Страна"><Input required value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} placeholder="Эфиопия" /></Field>
           <Field label="Название лота"><Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Гуджи" /></Field>
@@ -250,7 +255,7 @@ export default function LotsPage({ quickLot, onQuickClose }: {
         </div>}
         <div className="modal-actions">
           <Button type="button" variant="ghost" disabled={busy} onClick={closeForm}>Отмена</Button>
-          <Button disabled={busy || (!metadataOnly && Boolean(weightError))}>{busy ? 'Сохраняем…' : editing ? 'Сохранить изменения' : 'Создать лот и задачи'}</Button>
+          <Button disabled={busy || (!metadataOnly && Boolean(weightError)) || (!editing && Boolean(catalog) && !form.moySkladProductId)}>{busy ? 'Сохраняем…' : editing ? 'Сохранить изменения' : 'Создать лот и задачи'}</Button>
         </div>
       </form>
     </Modal>}

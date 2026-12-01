@@ -142,7 +142,7 @@ export default function InventoryPage() {
     {unlocked && skuMode && <MoySkladSkuStock data={data} />}
     {refreshError && <p className="notice mb-3" role="alert">{refreshError}</p>}
     {taskId && <div className="notice release-result mb-5"><p>Партии выбранной производственной задачи</p><Link className="button button-secondary button-sm" to="/inventory">Весь сток</Link></div>}
-    <div className="stats-strip"><div><span>Доступно</span><strong>{formatNumber(total - totalReserved)} шт.</strong></div><div><span>Физический остаток</span><strong>{formatNumber(total)} шт.</strong></div><div><span>В резерве</span><strong>{formatNumber(totalReserved)} шт.</strong></div><div><span>Показано партий</span><strong>{filtered.length}</strong></div></div>
+    <div className="stats-strip"><div><span>Доступно</span><strong>{formatNumber(total - totalReserved)} шт.</strong></div><div><span>{skuMode ? 'Физический остаток партий' : 'Физический остаток'}</span><strong>{formatNumber(total)} шт.</strong></div><div><span>В резерве</span><strong>{formatNumber(totalReserved)} шт.</strong></div><div><span>Показано партий</span><strong>{filtered.length}</strong></div></div>
     {(forecast.length > 0 || expectedReserved > 0) && <Card className="mb-5">
       <details>
         <summary className="cursor-pointer font-semibold">Ожидаемый выпуск на сегодня</summary>

@@ -9,6 +9,7 @@ import { readAppSnapshot } from './snapshot'
 
 type Snapshot = Awaited<ReturnType<typeof readAppSnapshot>>
 type Movement = { productId: string; factor: number }
+export class MoySkladSnapshotRejected extends Error {}
 
 function assemblyMovements(task: AssemblyTask | undefined): Movement[] {
   if (!task?.moySkladProductId || task.compositionSnapshot.some(item => !item.moySkladProductId)) return []
@@ -39,9 +40,12 @@ export async function markMoySkladAssembly(reportId: string, quantity: number, l
   })
 }
 
-function changedSources(previous: AppSettings, current: AppSettings) {
-  return ['moySkladSources', 'moySkladUnitsPerItem'].some(key =>
-    JSON.stringify(previous[key as keyof AppSettings]) !== JSON.stringify(current[key as keyof AppSettings]))
+export function moySkladStockScope(settings: AppSettings) {
+  const sources = (['drips', 'sets'] as const).map(category => {
+    const source = settings.moySkladSources?.[category]
+    return [source?.groups.map(group => [group.id, group.includeSubgroups]).sort() ?? [], source?.storeIds.slice().sort() ?? []]
+  })
+  return JSON.stringify([sources, Object.entries(settings.moySkladUnitsPerItem ?? {}).sort()])
 }
 
 export async function acceptMoySkladSkuSnapshot(input: MoySkladSkuSnapshot, previousSettings: AppSettings) {
@@ -50,7 +54,8 @@ export async function acceptMoySkladSkuSnapshot(input: MoySkladSkuSnapshot, prev
   if (quantities.size !== snapshot.rows.length || snapshot.startedAt > snapshot.fetchedAt) throw new Error('Некорректный снимок остатков')
   await db.transaction('rw', db.tables, async () => {
     const data = await readAppSnapshot()
-    if (changedSources(previousSettings, data.settings)) throw new Error('Источники или коэффициенты изменились. Обновите остатки ещё раз.')
+    const scope = moySkladStockScope(data.settings)
+    if (moySkladStockScope(previousSettings) !== scope) throw new MoySkladSnapshotRejected('Источники или коэффициенты изменились. Обновите остатки ещё раз.')
     if (data.settings.moySkladSkuSnapshot && snapshot.startedAt <= data.settings.moySkladSkuSnapshot.startedAt) return
     const lots = new Map(data.lots.map(row => [row.id, row]))
     const tasks = new Map(data.assemblyTasks.map(row => [row.id, row]))
@@ -60,7 +65,7 @@ export async function acceptMoySkladSkuSnapshot(input: MoySkladSkuSnapshot, prev
       if (!productId || entry.isDemo || !entry.moySkladPostedAt || entry.moySkladPostedAt >= snapshot.startedAt) continue
       const marked = moySkladPostedQuantity(entry)
       if (marked === moySkladAppliedQuantity(entry)) continue
-      if (!covers([productId])) throw new Error('Снимок не покрывает отмеченный выпуск дрипов')
+      if (!covers([productId])) throw new MoySkladSnapshotRejected('Снимок не покрывает отмеченный выпуск дрипов')
       await db.productionEntries.update(entry.id, { moySkladAppliedQuantity: marked, moySkladApplied: marked === entry.quantity })
     }
     for (const report of data.assemblyReports) {
@@ -68,19 +73,23 @@ export async function acceptMoySkladSkuSnapshot(input: MoySkladSkuSnapshot, prev
       const marked = report.moySkladPostedQuantity ?? 0
       if (marked === (report.moySkladAppliedQuantity ?? 0)) continue
       const moves = assemblyMovements(tasks.get(report.taskId))
-      if (!moves.length || !covers(moves.map(row => row.productId))) throw new Error('Снимок не покрывает готовый набор и все его дрипы')
+      if (!moves.length || !covers(moves.map(row => row.productId))) throw new MoySkladSnapshotRejected('Снимок не покрывает готовый набор и все его дрипы')
       await db.assemblyReports.update(report.id, { moySkladAppliedQuantity: marked })
     }
-    await db.settings.put({ ...data.settings, moySkladSkuSnapshot: snapshot, updatedAt: nowIso() })
+    await db.settings.put({ ...data.settings, moySkladSkuSnapshot: { ...snapshot, scope }, updatedAt: nowIso() })
   })
 }
 
-export function moySkladSkuReport(data: Snapshot) {
+export function moySkladSkuReport(data: Snapshot, observed?: MoySkladSkuSnapshot) {
   const lots = new Map(data.lots.map(row => [row.id, row]))
   const tasks = new Map(data.assemblyTasks.map(row => [row.id, row]))
   const snapshot = data.settings.moySkladSkuSnapshot
-  const physical = new Map(snapshot?.rows.map(row => [row.id, row.quantity]))
+  const scope = moySkladStockScope(data.settings)
+  const physical = new Map(snapshot?.rows.map(row => [row.id, row]))
+  const observedStock = new Map(observed?.rows.map(row => [row.id, row]))
   const local = new Map<string, number>()
+  const localPhysical = new Map<string, number>()
+  const assembled = new Map<string, number>()
   const reserved = new Map<string, number>()
   const add = (counts: Map<string, number>, id: string, value: number) => counts.set(id, (counts.get(id) ?? 0) + value)
   const releases = data.productionEntries.flatMap(entry => {
@@ -92,13 +101,17 @@ export function moySkladSkuReport(data: Snapshot) {
   const assemblies = data.assemblyReports.flatMap(report => {
     const task = tasks.get(report.taskId)
     if (report.isDemo || task?.isDemo) return []
+    if (task?.moySkladProductId) add(assembled, task.moySkladProductId, report.quantity)
     const movements = assemblyMovements(task)
     for (const move of movements) add(local, move.productId, move.factor * (report.quantity - (report.moySkladAppliedQuantity ?? 0)))
     return movements.length ? [{ productId: task!.moySkladProductId!, report }] : []
   })
   for (const lot of data.inventory) {
-    const productId = lots.get(lot.sourceLotId)?.moySkladProductId
-    if (!lot.isDemo && productId) add(reserved, productId, lot.reserved)
+    if (lot.isDemo) continue
+    const lotProductId = lots.get(lot.sourceLotId)?.moySkladProductId
+    const productId = lot.moySkladProductId ?? lotProductId
+    if (productId) add(localPhysical, productId, lot.quantity)
+    if (lotProductId) add(reserved, lotProductId, lot.reserved)
   }
   // Manual stock movements have no technical operation to mark and stay local.
   const batches = new Map(data.inventory.map(row => [row.id, row]))
@@ -110,17 +123,26 @@ export function moySkladSkuReport(data: Snapshot) {
     const productId = batch && lots.get(batch.sourceLotId)?.moySkladProductId
     if (productId && !batch.isDemo) add(local, productId, operation.quantity)
   }
-  const rows = (data.settings.moySkladCatalog?.products ?? []).filter(row => row.active || local.has(row.id)).map(product => {
-    const quantity = physical.get(product.id) ?? null
+  const rows = (data.settings.moySkladCatalog?.products ?? []).filter(row => row.active || local.has(row.id) ||
+    localPhysical.has(row.id) || assembled.has(row.id)).map(product => {
+    const accepted = physical.get(product.id)
+    const seen = observedStock.get(product.id)
+    const quantity = accepted?.quantity ?? null
     const adjustment = local.get(product.id) ?? 0
     const reserve = reserved.get(product.id) ?? 0
     return { ...product, physical: quantity, local: adjustment, reserved: reserve,
+      localPhysical: localPhysical.get(product.id) ?? null, assembled: assembled.get(product.id) ?? null,
+      stores: accepted?.stores, storesUnit: accepted?.unit, observedStores: seen?.stores, observedUnit: seen?.unit,
       total: quantity === null ? null : quantity + adjustment, available: quantity === null ? null : quantity + adjustment - reserve }
   })
   return {
-    rows, snapshotAt: snapshot?.fetchedAt, releases, assemblies,
+    rows, snapshotAt: snapshot?.fetchedAt, observedAt: observed?.fetchedAt,
+    staleSnapshot: Boolean(snapshot && snapshot.scope !== scope),
+    staleObserved: Boolean(observed?.scope && observed.scope !== scope), releases, assemblies,
     unlinkedReleases: data.productionEntries.filter(row => !row.isDemo && !lots.get(row.lotId)?.moySkladProductId).length,
     unlinkedAssemblies: data.assemblyReports.filter(row => !row.isDemo && !tasks.get(row.taskId)?.isDemo &&
       !assemblyMovements(tasks.get(row.taskId)).length).length,
   }
 }
+
+export type MoySkladSkuReport = ReturnType<typeof moySkladSkuReport>
