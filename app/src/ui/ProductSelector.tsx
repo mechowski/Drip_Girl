@@ -51,6 +51,7 @@ export function ProductSelector({ label, products, category, value, onChange, ex
         aria-activedescendant={shown && !loading && !error && options[active] ? `${listId}-${options[active].id}` : undefined}
         aria-label={`${label}, поиск`}
         placeholder="Название или артикул"
+        title={!shown && selected ? productOptionLabel(selected) : undefined}
         disabled={disabled || loading}
         value={shown ? query : selected ? productOptionLabel(selected) : ''}
         onChange={(event) => {
@@ -83,7 +84,7 @@ export function ProductSelector({ label, products, category, value, onChange, ex
           }
         }}
       />
-      <ChevronDown size={16} aria-hidden="true" className="product-selector-caret" />
+      {(!selected || shown || !allowClear) && <ChevronDown size={16} aria-hidden="true" className="product-selector-caret" />}
       {selected && !shown && allowClear && !disabled && <button type="button" className="product-selector-clear" aria-label={`Снять выбор: ${productOptionLabel(selected)}`} onClick={() => onChange(undefined)}><X size={15} /></button>}
       {loading && <p className="text-xs text-muted" role="status">Загружаем словарь товаров…</p>}
       {!loading && error && <p className="text-xs text-danger" role="alert">{error}</p>}
@@ -97,7 +98,6 @@ export function ProductSelector({ label, products, category, value, onChange, ex
         </li>)}
         {!options.length && <li role="status" className="product-selector-empty">Ничего не найдено. Уточните название или артикул.</li>}
       </ul>}
-      {!loading && !error && !shown && selected && <p className="text-xs text-muted">Выбран товар из словаря МоегоСклада.</p>}
     </div>
   </Field>
 }

@@ -1,4 +1,5 @@
 import { MoySkladSkuStock } from '@/ui/MoySkladSkuStock'
+import { MoySkladPostingTasks } from '@/ui/MoySkladPostingTasks'
 import { serverCommand, serverMode } from '@/persistence/remote'
 import { MoySkladEntry } from '@/ui/MoySkladEntry'
 import { productionEntryForBatch } from '@/persistence/actions'
@@ -42,8 +43,10 @@ function groupLots<T>(lots: T[], groupKey: (lot: T) => string) {
 export default function InventoryPage() {
   const data = useAppData()
   const { unlocked } = useAdmin()
-  const skuMode = serverMode() && Boolean(data.settings.moySkladCatalog)
-  const [params] = useSearchParams()
+  const skuMode = serverMode() && Boolean(data.settings.moySkladCatalog || data.settings.moySkladSources)
+  const [params, setParams] = useSearchParams()
+  const showTaskTab = unlocked && serverMode()
+  const posting = showTaskTab && params.get('tab') === 'tasks'
   const taskId = params.get('task')
   const [query, setQuery] = useState('')
   const [country, setCountry] = useState('')
@@ -133,9 +136,19 @@ export default function InventoryPage() {
     } finally { setBusy(false) }
   }
 
-  return <>
+  const heading = <>
     <PageHeader title="Сток" description="Физические остатки, активные резервы и история партий"
       action={unlocked && !skuMode && <Button variant="secondary" disabled={refreshing} onClick={() => void refreshStock()}>{refreshing ? 'Обновляем…' : 'Обновить сток'}</Button>} />
+    {showTaskTab && <nav className="tabs mb-4" aria-label="Разделы стока">
+      <button type="button" className={!posting ? 'active' : ''} aria-pressed={!posting} onClick={() => setParams({})}>Остатки</button>
+      <button type="button" className={posting ? 'active' : ''} aria-pressed={posting} onClick={() => { if (!posting) setParams({ tab: 'tasks' }) }}>Задачи</button>
+    </nav>}
+  </>
+  if (posting) return <>{heading}<MoySkladPostingTasks data={data} history={params.get('status') === 'history'}
+    onHistory={history => setParams(history ? { tab: 'tasks', status: 'history' } : { tab: 'tasks' })} /></>
+
+  return <>
+    {heading}
     {!skuMode && (unlocked || data.settings.moySkladSyncedAt) && <p className="mb-3 text-sm text-muted">
       {data.settings.moySkladSyncedAt ? `Последнее обновление МоегоСклада ${dateLabel(data.settings.moySkladSyncedAt)}` : 'Остатки из МоегоСклада ещё не загружены.'}
     </p>}

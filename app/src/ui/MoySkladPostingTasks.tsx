@@ -1,0 +1,116 @@
+import { useState } from 'react'
+import { Link } from 'react-router'
+import { assemblyParticipantIds } from '@/domain/assemblyReports'
+import { formatNumber } from '@/domain/calculations'
+import { moySkladAppliedQuantity, moySkladPostedQuantity } from '@/domain/moySkladPosting'
+import type { AssemblyReport, ProductionEntry } from '@/domain/types'
+import type { AppData } from '@/hooks/useAppData'
+import { serverCommand } from '@/persistence/remote'
+import { MoySkladEntry } from './MoySkladEntry'
+import { Button, Card, Field, Input } from './components'
+
+const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Moscow' })
+
+function AssemblyPosting({ report, linked }: { report: AssemblyReport; linked: boolean }) {
+  const marked = report.moySkladPostedQuantity ?? 0
+  const [edit, setEdit] = useState<'quantity' | 'link'>()
+  const [draft, setDraft] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function save(quantity: number, link: string) {
+    setBusy(true)
+    setError('')
+    try {
+      await serverCommand('markMoySkladAssembly', [report.id, quantity, link])
+      setEdit(undefined)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Не удалось сохранить отметку') }
+    finally { setBusy(false) }
+  }
+
+  const href = report.moySkladLink ?? ''
+  return <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+    <label className="check-filter min-h-9">
+      <input type="checkbox" disabled={busy || !linked} checked={marked === report.quantity}
+        onChange={event => void save(event.target.checked ? report.quantity : 0, href)} /> Проведено в МС
+    </label>
+    {linked && <Button variant="ghost" size="sm" onClick={() => { setEdit('quantity'); setDraft(String(marked)) }}>Указать проведённое количество</Button>}
+    {href && <a className="text-sm underline" href={href} target="_blank" rel="noreferrer">Техоперация в МоемСкладе</a>}
+    <Button variant="ghost" size="sm" onClick={() => { setEdit('link'); setDraft(href) }}>{href ? 'Изменить ссылку' : 'Добавить ссылку на техоперацию'}</Button>
+    {edit && <form className="grid basis-full gap-2" onSubmit={event => {
+      event.preventDefault()
+      void (edit === 'link' ? save(marked, draft) : save(Number(draft), href))
+    }}>
+      {edit === 'link'
+        ? <Field label="Ссылка на техоперацию"><Input type="url" value={draft} onChange={event => setDraft(event.target.value)} /></Field>
+        : <Field label="Проведено, наб."><Input type="number" min={0} max={report.quantity} step={1} required value={draft} onChange={event => setDraft(event.target.value)} /></Field>}
+      <div className="flex gap-2"><Button disabled={busy}>Сохранить</Button><Button type="button" variant="ghost" disabled={busy} onClick={() => setEdit(undefined)}>Отмена</Button></div>
+    </form>}
+    {error && <p className="basis-full text-danger" role="alert">{error}</p>}
+  </div>
+}
+
+type PostingRow = {
+  title: string; posted: number; applied: number; people: string; linked: boolean;
+} & ({ kind: 'release'; record: ProductionEntry } | { kind: 'assembly'; record: AssemblyReport })
+
+export function MoySkladPostingTasks({ data, history, onHistory }: { data: AppData; history: boolean; onHistory: (value: boolean) => void }) {
+  const [search, setSearch] = useState('')
+  const lots = new Map(data.lots.map(lot => [lot.id, lot]))
+  const tasks = new Map(data.assemblyTasks.map(task => [task.id, task]))
+  const employees = new Map(data.employees.map(employee => [employee.id, `${employee.lastName} ${employee.firstName}`]))
+  const releases: PostingRow[] = data.productionEntries.flatMap(entry => {
+    const lot = lots.get(entry.lotId)
+    return entry.isDemo || lot?.isDemo || entry.quantity <= 0 ? [] : [{
+      record: entry, kind: 'release', title: lot?.name ?? 'Выпуск дрипов', people: employees.get(entry.responsibleId) ?? '',
+      linked: Boolean(lot?.moySkladProductId), posted: moySkladPostedQuantity(entry), applied: moySkladAppliedQuantity(entry),
+    }]
+  })
+  const assemblies: PostingRow[] = data.assemblyReports.flatMap(report => {
+    const task = tasks.get(report.taskId)
+    return report.isDemo || task?.isDemo || report.quantity <= 0 ? [] : [{
+      record: report, kind: 'assembly', title: task?.name ?? 'Сборка набора',
+      people: assemblyParticipantIds(report).flatMap(id => employees.get(id) ?? []).join(', '),
+      linked: Boolean(task?.moySkladProductId && task.compositionSnapshot.every(item => item.moySkladProductId)),
+      posted: report.moySkladPostedQuantity ?? 0, applied: report.moySkladAppliedQuantity ?? 0,
+    }]
+  })
+  const operations = [...releases, ...assemblies]
+  const pending = operations.filter(row => row.posted < row.record.quantity)
+  const completed = operations.filter(row => row.posted >= row.record.quantity)
+  const query = search.trim().toLocaleLowerCase('ru')
+  const visible = (history ? completed : pending)
+    .filter(row => `${row.title} ${row.people}`.toLocaleLowerCase('ru').includes(query))
+    .sort((left, right) => (history ? right.record.moySkladPostedAt ?? right.record.createdAt : right.record.createdAt)
+      .localeCompare(history ? left.record.moySkladPostedAt ?? left.record.createdAt : left.record.createdAt))
+
+  return <Card className="grid gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="tabs" aria-label="Состояние задач">
+        <button type="button" className={!history ? 'active' : ''} aria-pressed={!history} onClick={() => onHistory(false)}>К проведению <span>{pending.length}</span></button>
+        <button type="button" className={history ? 'active' : ''} aria-pressed={history} onClick={() => onHistory(true)}>История <span>{completed.length}</span></button>
+      </div>
+      <div className="w-full sm:w-64"><Input className="field-control compact" aria-label="Поиск по задачам" placeholder="Товар или сотрудник" value={search} onChange={event => setSearch(event.target.value)} /></div>
+    </div>
+    {visible.length ? <ul className="divide-y divide-border">{visible.map(row => {
+      const { record } = row
+      const unit = row.kind === 'release' ? 'шт.' : 'наб.'
+      const timestamp = history ? record.moySkladPostedAt ?? record.createdAt : record.createdAt
+      return <li key={row.kind + record.id} className="grid min-w-0 gap-1 py-2 [overflow-wrap:anywhere]">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <strong>{row.title}</strong>
+          <span className="text-sm tabular-nums">{formatNumber(row.posted)} из {formatNumber(record.quantity)} {unit}</span>
+        </div>
+        <p className="text-sm text-muted">{row.kind === 'release' ? 'Выпуск' : 'Сборка'} · <time dateTime={timestamp}>{date.format(new Date(timestamp))}</time>{row.people && ` · ${row.people}`}
+          {row.linked && row.posted !== row.applied && ' · Ожидает обновления остатков'}</p>
+        {row.kind === 'release' ? <>
+          {!row.linked && <Link className="text-sm underline" to={`/?lot=${encodeURIComponent(row.record.lotId)}`}>Привязать товар к лоту</Link>}
+          <MoySkladEntry entry={row.record} compact />
+        </> : <>
+          {!row.linked && <p className="text-sm text-muted">Для проведения нужны привязки набора и его дрипов в задании.</p>}
+          <AssemblyPosting report={row.record} linked={row.linked} />
+        </>}
+      </li>
+    })}</ul> : <p className="py-2 text-sm text-muted">{query ? 'По запросу ничего не найдено.' : history ? 'Проведённых операций пока нет.' : 'Все операции проведены.'}</p>}
+  </Card>
+}

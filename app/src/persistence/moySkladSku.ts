@@ -28,15 +28,17 @@ export async function markMoySkladAssembly(reportId: string, quantity: number, l
     if (!report || report.isDemo || !Number.isSafeInteger(quantity) || quantity < 0 || quantity > report.quantity) {
       throw new Error('Укажите проведённое число наборов от 0 до факта сборки')
     }
-    if (!assemblyMovements(await db.assemblyTasks.get(report.taskId)).length) throw new Error('В задании должны быть привязаны набор и все его дрипы')
     const changed = quantity !== (report.moySkladPostedQuantity ?? 0)
     if (!changed && href === (report.moySkladLink ?? '')) return
+    if (changed && !assemblyMovements(await db.assemblyTasks.get(report.taskId)).length) {
+      throw new Error('В задании должны быть привязаны набор и все его дрипы')
+    }
     const at = nowIso()
     await db.assemblyReports.update(reportId, {
       moySkladPostedQuantity: quantity, moySkladPostedAt: changed ? at : report.moySkladPostedAt, moySkladLink: href || undefined,
     })
     await db.auditEvents.add({ id: uid(), action: 'update', entityType: 'assembly', entityId: reportId,
-      description: `Проведено в МоемСкладе: ${quantity} из ${report.quantity} наб.`, createdAt: at })
+      description: changed ? `Проведено в МоемСкладе: ${quantity} из ${report.quantity} наб.` : 'Обновлена ссылка на техоперацию МоегоСклада', createdAt: at })
   })
 }
 

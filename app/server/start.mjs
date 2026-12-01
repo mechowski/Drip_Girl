@@ -76,11 +76,7 @@ if (serverStorage) {
   const report = error => console.error('Интеграции:', error.message)
   const sync = () => { void refreshSheets().catch(report) }
   const sheetTimer = setInterval(sync, 60_000).unref()
-  const updateStock = () => { void refreshMoySklad().catch(report) }
-  const stockTimer = stock ? setInterval(updateStock, 3_600_000).unref() : undefined
   sync()
-  if (stock) updateStock()
-  stopServerIntegrations = () => { clearInterval(sheetTimer); clearInterval(stockTimer) }
   const refreshCatalog = async () => {
     const startedAt = new Date().toISOString()
     const { settings } = await repository.readAppSnapshot()
@@ -99,13 +95,12 @@ if (serverStorage) {
       return products.length
     })
   }
-  const refreshSkuStock = async () => {
+  const loadSkuStock = async () => {
     const startedAt = new Date().toISOString()
     const { settings } = await repository.readAppSnapshot()
     const sources = Object.values(settings.moySkladSources ?? {}).filter(source => source.groups.length && source.storeIds.length)
-    const storeNames = sources.length
-      ? await readMoySkladStoreNames([...new Set(sources.flatMap(source => source.storeIds))], token).catch(() => new Map())
-      : undefined
+    if (!sources.length) throw new Error('Выберите склады для дрипов или наборов в настройках МоегоСклада')
+    const storeNames = await readMoySkladStoreNames([...new Set(sources.flatMap(source => source.storeIds))], token).catch(() => new Map())
     const rowsById = new Map()
     for (const source of sources) {
       for (const row of await previewMoySkladSource(source, token, fetch, storeNames)) {
@@ -133,6 +128,23 @@ if (serverStorage) {
       : undefined)
     return { ...report, refreshError }
   }
+  let stockRequest
+  const refreshSkuStock = () => {
+    stockRequest ??= loadSkuStock().finally(() => { stockRequest = undefined })
+    return stockRequest
+  }
+  const updateStock = async () => {
+    const { settings } = await repository.readAppSnapshot()
+    const sources = Object.values(settings.moySkladSources ?? {})
+    if (token && sources.some(source => source.groups.length && source.storeIds.length)) {
+      const { refreshError } = await refreshSkuStock()
+      if (refreshError) throw new Error(refreshError)
+    } else if (stock) await refreshMoySklad()
+  }
+  const syncStock = () => { void updateStock().catch(report) }
+  const stockTimer = token ? setInterval(syncStock, 3_600_000).unref() : undefined
+  if (token) syncStock()
+  stopServerIntegrations = () => { clearInterval(sheetTimer); clearInterval(stockTimer) }
   repositoryApi = createRepositoryApi({
     pool, repository, store, json, operatorPassword, adminPassword, refreshMoySklad,
     refreshCatalog, refreshSkuStock,

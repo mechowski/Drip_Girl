@@ -103,7 +103,60 @@ function MoySkladPanel({ saved, catalog, units, excludedDrips }: {
 
   return <Card className="grid gap-4">
     <h2>МойСклад</h2>
-    <div><Button disabled={checking} onClick={() => void check()}>{checking ? 'Проверяем…' : 'Проверить подключение'}</Button></div>
+    <section className="grid gap-3" aria-labelledby="moysklad-sources-title">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="moysklad-sources-title" className="font-semibold">Группы и склады для остатков</h3>
+        <Button size="sm" variant="secondary" disabled={checking} onClick={() => void check()}>{checking ? 'Загружаем…' : 'Загрузить группы и склады'}</Button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {result ? <>
+        <div className="grid gap-6 md:grid-cols-2">
+          {(['drips', 'sets'] as const).map(kind => {
+            const source = sources[kind]
+            const title = kind === 'drips' ? 'Дрипы' : 'Готовые наборы'
+            const groups = [...result.groups, ...source.groups.filter(group => !result.groups.some(row => row.id === group.id))
+              .map(group => ({ id: group.id, path: `Недоступная группа · ${group.id}` }))]
+            const stores = [...result.stores, ...source.storeIds.filter(id => !result.stores.some(row => row.id === id))
+              .map(id => ({ id, name: `Недоступный склад · ${id}` }))]
+            return <fieldset key={kind} className="grid min-w-0 gap-4">
+              <legend className="font-semibold">{title}</legend>
+              <div className="grid gap-2"><h3>Группы</h3>{groups.length ? groups.map(group => {
+                const selected = source.groups.find(row => row.id === group.id)
+                return <div key={group.id} className="grid gap-1 break-words">
+                  <label><input type="checkbox" checked={Boolean(selected)} onChange={event => {
+                    const checked = event.target.checked
+                    setSources(current => ({ ...current, [kind]: { ...source, groups: checked
+                      ? [...source.groups, { id: group.id, includeSubgroups: false }]
+                      : source.groups.filter(row => row.id !== group.id) } }))
+                  }} /> {group.path}</label>
+                  {selected && <label className="ml-5"><input type="checkbox" checked={selected.includeSubgroups} onChange={event => {
+                    const includeSubgroups = event.target.checked
+                    setSources(current => ({ ...current, [kind]: { ...source, groups: source.groups.map(row => row.id === group.id
+                      ? { ...row, includeSubgroups } : row) } }))
+                  }} /> Включить подгруппы</label>}
+                </div>
+              }) : <p>Групп нет</p>}</div>
+              <div className="grid gap-2"><h3>Склады</h3>{stores.length ? stores.map(store => <label key={store.id} className="break-words">
+                <input type="checkbox" checked={source.storeIds.includes(store.id)} onChange={event => {
+                  const checked = event.target.checked
+                  setSources(current => ({ ...current, [kind]: { ...source, storeIds: checked
+                    ? [...source.storeIds, store.id] : source.storeIds.filter(id => id !== store.id) } }))
+                }} /> {store.name}
+              </label>) : <p>Складов нет</p>}</div>
+              <div><Button variant="secondary" disabled={previewing || checking || !source.groups.length || !source.storeIds.length}
+                onClick={() => void previewSource(kind, title)}>{previewing ? 'Загружаем…' : `Предпросмотр: ${title.toLowerCase()}`}</Button></div>
+            </fieldset>
+          })}
+        </div>
+        <div><Button onClick={() => setConfirm(true)} disabled={checking || saving}>Сохранить выбор</Button></div>
+      </> : <div className="grid gap-2 text-sm sm:grid-cols-2">
+        {(['drips', 'sets'] as const).map(kind => <div key={kind} className="rounded-md border p-3">
+          <strong>{kind === 'drips' ? 'Дрипы' : 'Готовые наборы'}</strong>
+          <p>Группы · {saved?.[kind].groups.length || 'не выбраны'}</p>
+          <p>Склады · {saved?.[kind].storeIds.length || 'не выбраны'}</p>
+        </div>)}
+      </div>}
+    </section>
     {saved && <div className="grid gap-2">
       <div><Button variant="secondary" disabled={refreshingCatalog || !Object.values(saved).some(source => source.groups.length)} onClick={() => {
         setRefreshingCatalog(true)
@@ -145,48 +198,6 @@ function MoySkladPanel({ saved, catalog, units, excludedDrips }: {
         })}</ul>}
       </section>}
     </div>}
-    {error && <p role="alert">{error}</p>}
-    {result ? <>
-      <div className="grid gap-6 md:grid-cols-2">
-        {(['drips', 'sets'] as const).map(kind => {
-          const source = sources[kind]
-          const title = kind === 'drips' ? 'Дрипы' : 'Готовые наборы'
-          const groups = [...result.groups, ...source.groups.filter(group => !result.groups.some(row => row.id === group.id))
-            .map(group => ({ id: group.id, path: `Недоступная группа · ${group.id}` }))]
-          const stores = [...result.stores, ...source.storeIds.filter(id => !result.stores.some(row => row.id === id))
-            .map(id => ({ id, name: `Недоступный склад · ${id}` }))]
-          return <fieldset key={kind} className="grid min-w-0 gap-4">
-            <legend className="font-semibold">{title}</legend>
-            <div className="grid gap-2"><h3>Группы</h3>{groups.length ? groups.map(group => {
-              const selected = source.groups.find(row => row.id === group.id)
-              return <div key={group.id} className="grid gap-1 break-words">
-                <label><input type="checkbox" checked={Boolean(selected)} onChange={event => {
-                  const checked = event.target.checked
-                  setSources(current => ({ ...current, [kind]: { ...source, groups: checked
-                    ? [...source.groups, { id: group.id, includeSubgroups: false }]
-                    : source.groups.filter(row => row.id !== group.id) } }))
-                }} /> {group.path}</label>
-                {selected && <label className="ml-5"><input type="checkbox" checked={selected.includeSubgroups} onChange={event => {
-                  const includeSubgroups = event.target.checked
-                  setSources(current => ({ ...current, [kind]: { ...source, groups: source.groups.map(row => row.id === group.id
-                    ? { ...row, includeSubgroups } : row) } }))
-                }} /> Включить подгруппы</label>}
-              </div>
-            }) : <p>Групп нет</p>}</div>
-            <div className="grid gap-2"><h3>Склады</h3>{stores.length ? stores.map(store => <label key={store.id} className="break-words">
-              <input type="checkbox" checked={source.storeIds.includes(store.id)} onChange={event => {
-                const checked = event.target.checked
-                setSources(current => ({ ...current, [kind]: { ...source, storeIds: checked
-                  ? [...source.storeIds, store.id] : source.storeIds.filter(id => id !== store.id) } }))
-              }} /> {store.name}
-            </label>) : <p>Складов нет</p>}</div>
-            <div><Button variant="secondary" disabled={previewing || checking || !source.groups.length || !source.storeIds.length}
-              onClick={() => void previewSource(kind, title)}>{previewing ? 'Загружаем…' : `Предпросмотр: ${title.toLowerCase()}`}</Button></div>
-          </fieldset>
-        })}
-      </div>
-      <div><Button onClick={() => setConfirm(true)} disabled={checking || saving}>Сохранить выбор</Button></div>
-    </> : saved && <p>Выбор сохранён. Проверьте подключение, чтобы изменить группы и склады.</p>}
     {historyOpen && <Modal title="Остатки на дату и обороты" wide onClose={() => setHistoryOpen(false)}><MoySkladHistory sources={saved} /></Modal>}
     {preview && <Modal title={`Предпросмотр · ${preview.title}`} wide onClose={() => setPreview(undefined)}>
       {preview.rows.length ? <ul className="grid gap-3">{preview.rows.map(row => <li key={row.id} className="grid gap-1 break-words rounded-md border p-3">
@@ -206,6 +217,16 @@ function MoySkladPanel({ saved, catalog, units, excludedDrips }: {
           void updateSettings({ moySkladSources: sources }).then(() => {
             setConfirm(false)
             toast.success('Источники МоегоСклада сохранены')
+            if (Object.values(sources).some(source => source.groups.length && source.storeIds.length)) {
+              const groupsChanged = (['drips', 'sets'] as const).some(kind =>
+                JSON.stringify(saved?.[kind].groups) !== JSON.stringify(sources[kind].groups))
+              void (async () => {
+                if (!catalog || groupsChanged) await serverCommand('refreshMoySkladCatalog', [])
+                const { refreshError } = await serverCommand<{ refreshError?: string }>('refreshMoySkladSkuStock', [])
+                if (refreshError) setError(refreshError)
+                else toast.success('Остатки МоегоСклада загружены')
+              })().catch(reason => setError(reason instanceof Error ? reason.message : 'Не удалось загрузить остатки'))
+            }
           }).catch(reason => toast.error(reason instanceof Error ? reason.message : 'Не удалось сохранить выбор'))
             .finally(() => setSaving(false))
         }}>Подтвердить</Button>
