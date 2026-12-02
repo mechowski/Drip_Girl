@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { hasAdminSession } from '@/domain/adminSession'
 import { nowIso, uid } from '@/domain/calculations'
+import { assemblyStock, moySkladStockScope } from '@/domain/moySkladAssemblyStock'
 import { moySkladAppliedQuantity, moySkladPostedQuantity } from '@/domain/moySkladPosting'
 import type { AppSettings, AssemblyTask, MoySkladSkuSnapshot } from '@/domain/types'
 import { db } from './db'
@@ -42,13 +43,7 @@ export async function markMoySkladAssembly(reportId: string, quantity: number, l
   })
 }
 
-export function moySkladStockScope(settings: AppSettings) {
-  const sources = (['drips', 'sets'] as const).map(category => {
-    const source = settings.moySkladSources?.[category]
-    return [source?.groups.map(group => [group.id, group.includeSubgroups]).sort() ?? [], source?.storeIds.slice().sort() ?? []]
-  })
-  return JSON.stringify([sources, Object.entries(settings.moySkladUnitsPerItem ?? {}).sort()])
-}
+export { moySkladStockScope } from '@/domain/moySkladAssemblyStock'
 
 export async function acceptMoySkladSkuSnapshot(input: MoySkladSkuSnapshot, previousSettings: AppSettings) {
   const snapshot = moySkladSkuSnapshotSchema.parse(input)
@@ -68,7 +63,9 @@ export async function acceptMoySkladSkuSnapshot(input: MoySkladSkuSnapshot, prev
       const marked = moySkladPostedQuantity(entry)
       if (marked === moySkladAppliedQuantity(entry)) continue
       if (!covers([productId])) throw new MoySkladSnapshotRejected('Снимок не покрывает отмеченный выпуск дрипов')
-      await db.productionEntries.update(entry.id, { moySkladAppliedQuantity: marked, moySkladApplied: marked === entry.quantity })
+      const applied = { moySkladAppliedQuantity: marked, moySkladApplied: marked === entry.quantity }
+      await db.productionEntries.update(entry.id, applied)
+      Object.assign(entry, applied)
     }
     for (const report of data.assemblyReports) {
       if (report.isDemo || !report.moySkladPostedAt || report.moySkladPostedAt >= snapshot.startedAt) continue
@@ -77,8 +74,19 @@ export async function acceptMoySkladSkuSnapshot(input: MoySkladSkuSnapshot, prev
       const moves = assemblyMovements(tasks.get(report.taskId))
       if (!moves.length || !covers(moves.map(row => row.productId))) throw new MoySkladSnapshotRejected('Снимок не покрывает готовый набор и все его дрипы')
       await db.assemblyReports.update(report.id, { moySkladAppliedQuantity: marked })
+      report.moySkladAppliedQuantity = marked
     }
-    await db.settings.put({ ...data.settings, moySkladSkuSnapshot: { ...snapshot, scope }, updatedAt: nowIso() })
+    const settings = { ...data.settings, moySkladSkuSnapshot: { ...snapshot, scope }, updatedAt: nowIso() }
+    const previousPools = data.inventory.filter(lot => lot.moySkladSkuPool)
+    if (previousPools.length) {
+      const next = new Map(assemblyStock({ ...data, settings }).filter(lot => lot.moySkladSkuPool).map(lot => [lot.id, lot]))
+      for (const lot of previousPools) {
+        const quantity = next.get(lot.id)?.quantity ?? 0
+        if (quantity < lot.reserved) throw new MoySkladSnapshotRejected('Снимок МоегоСклада не покрывает активный резерв сборки')
+        if (quantity !== lot.quantity) await db.inventory.update(lot.id, { quantity })
+      }
+    }
+    await db.settings.put(settings)
   })
 }
 
@@ -112,8 +120,8 @@ export function moySkladSkuReport(data: Snapshot, observed?: MoySkladSkuSnapshot
     if (lot.isDemo) continue
     const lotProductId = lots.get(lot.sourceLotId)?.moySkladProductId
     const productId = lot.moySkladProductId ?? lotProductId
-    if (productId) add(localPhysical, productId, lot.quantity)
-    if (lotProductId) add(reserved, lotProductId, lot.reserved)
+    if (productId && !lot.moySkladSkuPool) add(localPhysical, productId, lot.quantity)
+    if (productId) add(reserved, productId, lot.reserved)
   }
   // Manual stock movements have no technical operation to mark and stay local.
   const batches = new Map(data.inventory.map(row => [row.id, row]))

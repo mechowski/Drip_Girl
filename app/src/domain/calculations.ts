@@ -196,7 +196,9 @@ export interface StockMatch {
 
 export function matchComposition(items: CompositionItem[], inventory: InventoryLot[]): StockMatch[] {
   return items.map((item) => {
-    const compatible = inventory.filter((lot) => lot.formatId === item.formatId && !isPrivateLabel(lot.purpose))
+    const compatible = inventory.filter((lot) => lot.moySkladSkuPool
+      ? !item.inventoryLotId && Boolean(item.moySkladProductId)
+      : lot.formatId === item.formatId && !isPrivateLabel(lot.purpose))
     const identified = item.moySkladProductId ? compatible.filter(lot => lot.moySkladProductId === item.moySkladProductId) : compatible
     const candidates = item.inventoryLotId
       ? identified.filter((lot) => lot.sourceLotId === item.inventoryLotId)
@@ -214,7 +216,8 @@ const assemblyPurposes: Record<string, string> = { x6: '×6', mega6: 'Мега',
 const isAssemblyFormat = (formatId: FormatId) => formatId === 'drip' || formatId === 'mega'
 
 export function compareStockFifo(a: InventoryLot, b: InventoryLot): number {
-  return Date.parse(a.manufacturedAt) - Date.parse(b.manufacturedAt)
+  return Number(Boolean(a.moySkladSkuPool)) - Number(Boolean(b.moySkladSkuPool))
+    || Date.parse(a.manufacturedAt) - Date.parse(b.manufacturedAt)
     || Date.parse(a.createdAt) - Date.parse(b.createdAt)
     || a.id.localeCompare(b.id)
 }

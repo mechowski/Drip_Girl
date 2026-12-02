@@ -54,6 +54,7 @@ export default function InventoryPage() {
   const [purpose, setPurpose] = useState('')
   const [reservedOnly, setReservedOnly] = useState(false)
   const [buOnly, setBuOnly] = useState(false)
+  const [hideEmpty, setHideEmpty] = useState(false)
   const [sort, setSort] = useState('name')
   const [selectedId, setSelectedId] = useState<string>()
   const [operation, setOperation] = useState<keyof typeof editLabels>()
@@ -77,11 +78,12 @@ export default function InventoryPage() {
   }
   const selected = data.inventory.find((lot) => lot.id === selectedId)
   const entry = selected && productionEntryForBatch(selected, data.productionEntries)
-  const filtered = useMemo(() => data.inventory.filter((lot) =>
-    (!taskId || lot.productionTaskId === taskId) &&
+  const localInventory = useMemo(() => data.inventory.filter(lot => !lot.moySkladSkuPool), [data.inventory])
+  const filtered = useMemo(() => localInventory.filter((lot) =>
+    (!hideEmpty || lot.quantity !== 0) && (!taskId || lot.productionTaskId === taskId) &&
     (!query || normalizeCoffeeName(coffeeLabel(lot)).includes(normalizeCoffeeName(query))) &&
     (!country || lot.country === country) && (!formatId || lot.formatId === formatId) && (!purpose || lot.purpose === purpose) &&
-    (!reservedOnly || lot.reserved > 0) && (!buOnly || lot.inBU)), [data.inventory, taskId, query, country, formatId, purpose, reservedOnly, buOnly])
+    (!reservedOnly || lot.reserved > 0) && (!buOnly || lot.inBU)), [localInventory, hideEmpty, taskId, query, country, formatId, purpose, reservedOnly, buOnly])
   const groups = useMemo(() => {
     return groupLots(filtered, stockKey).map(([id, lots]) => ({ id, lots: lots.sort((a, b) =>
       (sort === 'quantity' ? b.quantity - a.quantity : 0) || alphabetical(a.formatId, b.formatId) || alphabetical(a.purpose, b.purpose) || compareStockFifo(a, b)) }))
@@ -94,8 +96,8 @@ export default function InventoryPage() {
     const sourceTotal = (sourceGroups: typeof groups) => sourceGroups.reduce((total, { lots }) => total + stockTotal(lots), 0)
     groupsBySource.sort(([, a], [, b]) => sourceTotal(b) - sourceTotal(a))
   }
-  const countries = [...new Set(data.inventory.map(({ country: value }) => value))].sort(alphabetical)
-  const purposes = [...new Set([...data.settings.purposes, ...data.inventory.map((lot) => lot.purpose)])]
+  const countries = [...new Set(localInventory.map(({ country: value }) => value))].sort(alphabetical)
+  const purposes = [...new Set([...data.settings.purposes, ...localInventory.map((lot) => lot.purpose)])]
   const formatName = (value: string) => data.settings.formats.find(({ id }) => id === value)?.name ?? value
   const total = stockTotal(filtered)
   const totalReserved = reservedTotal(filtered)
@@ -175,9 +177,10 @@ export default function InventoryPage() {
       <select className="field-control" aria-label="Назначение" value={purpose} onChange={(event) => setPurpose(event.target.value)}><option value="">Все назначения</option>{purposes.map((item) => <option key={item}>{item}</option>)}</select>
       <select className="field-control" aria-label="Сортировка партий" value={sort} onChange={(event) => setSort(event.target.value)}><option value="name">По алфавиту</option><option value="quantity">По количеству</option><option value="country">По стране</option></select>
       <label className="check-filter"><input type="checkbox" checked={reservedOnly} onChange={(event) => setReservedOnly(event.target.checked)} />С резервом</label>
+      <label className="check-filter"><input type="checkbox" checked={hideEmpty} onChange={(event) => setHideEmpty(event.target.checked)} />Скрыть пустые партии</label>
       <label className="check-filter"><input type="checkbox" checked={buOnly} onChange={(event) => setBuOnly(event.target.checked)} />Б/у</label>
     </div></Card>
-    {!filtered.length ? <Empty title={data.inventory.length ? 'Партии не найдены' : 'На стоке пусто'} text={data.inventory.length ? 'Измените фильтры, чтобы увидеть другие партии.' : 'Здесь появится продукция после первого выпуска.'} /> :
+    {!filtered.length ? <Empty title={localInventory.length ? 'Партии не найдены' : 'На стоке пусто'} text={localInventory.length ? 'Измените фильтры, чтобы увидеть другие партии.' : 'Здесь появится продукция после первого выпуска.'} /> :
       <section className="lot-panel-list" aria-label="Партии на стоке">
         {groupsBySource.map(([sourceId, sourceGroups]) => <LotCard key={sourceId} lotId={data.lots.some((lot) => lot.id === sourceId) ? sourceId : undefined}
           title={coffeeLabel(sourceGroups[0].lots[0])}>

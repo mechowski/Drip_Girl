@@ -68,7 +68,7 @@ export const rowSchemas = {
   }),
   productionEntries: productionEntry,
   inventory: z.looseObject({
-    ...created, moySkladProductId: moySkladId.optional(), sourceLotId: id, productionTaskId: id.optional(), productionEntryId: id.optional(), moySkladKey: text.optional(), moySkladBase: z.number().int().optional(), shared: z.boolean().optional(), country: label, coffeeName: label, formatId, purpose: label,
+    ...created, moySkladProductId: moySkladId.optional(), sourceLotId: id, productionTaskId: id.optional(), productionEntryId: id.optional(), moySkladKey: text.optional(), moySkladBase: z.number().int().optional(), moySkladSkuPool: z.boolean().optional(), shared: z.boolean().optional(), country: label, coffeeName: label, formatId, purpose: label,
     quantity: count, reserved: count, manufacturedAt: timestamp, inBU: z.boolean(),
   }).refine((row) => row.reserved <= row.quantity, { path: ['reserved'], message: 'Резерв превышает физический остаток' }),
   inventoryTransactions: z.looseObject({

@@ -8,7 +8,11 @@ const now = () => new Date().toISOString()
 async function manualFields(name: string, kind: ManualComposition['kind'], items: CompositionItem[]) {
   const sourceId = items[0]?.inventoryLotId
   const source = singleLotSetName(kind, items[0]) !== undefined && sourceId ? await db.lots.get(sourceId) : undefined
-  const ingredients = source ? [{ ...items[0], country: source.country, coffeeName: source.name }, ...items.slice(1)] : items
+  const ingredients = await Promise.all(items.map(async (item, index) => {
+    const lot = index === 0 && source ? source : item.inventoryLotId ? await db.lots.get(item.inventoryLotId) : undefined
+    if (lot) return { ...item, country: lot.country, coffeeName: lot.name, moySkladProductId: lot.moySkladProductId ?? item.moySkladProductId }
+    return item
+  }))
   const title = singleLotSetName(kind, ingredients[0]) ?? name.trim()
   validateManualComposition(title, kind, ingredients)
   return { name: title, kind, items: ingredients }

@@ -8,6 +8,7 @@ import { format, parseISO } from 'date-fns'
 import { useAppData } from '@/hooks/useAppData'
 import { cancelAssemblyTask, confirmAssemblyPlan, correctAssemblyReport, createAssemblyPlan, warnAdmin } from '@/persistence/actions'
 import { allocateStock, compositionCapacity, describeShortage, formatNumber, matchDemands, taskDemands } from '@/domain/calculations'
+import { assemblyStock } from '@/domain/moySkladAssemblyStock'
 import { previewAssemblyReservation } from '@/domain/expectedOutput'
 import { QuickViewLink } from '@/ui/QuickViewLink'
 import type { AssemblyReport, AssemblyTask, ImportedComposition, ManualComposition } from '@/domain/types'
@@ -46,6 +47,7 @@ export default function AssemblyPage() {
   const [correctionQuantity, setCorrectionQuantity] = useState(0)
   const [correctionComment, setCorrectionComment] = useState('')
 
+  const inventory = assemblyStock(data)
   const today = format(new Date(), 'yyyy-MM-dd')
   const dayClosed = data.productionDays.some(({ date, status }) => date === today && status === 'closed')
   const loading = data.loading
@@ -125,13 +127,13 @@ export default function AssemblyPage() {
             const selected = plan.some((entry) => entry.composition.id === composition.id)
             const otherDemands = planEntries.filter((entry) => entry.composition.id !== composition.id && isPlanQuantity(entry.quantity))
               .flatMap((entry) => matchDemands(entry.composition.items, entry.quantity, entry.composition.kind))
-            const physical = compositionCapacity(composition.items, data.inventory.map((lot) => ({ ...lot, reserved: 0 })))
-            const capacity = compositionCapacity(composition.items, data.inventory, otherDemands, composition.kind)
+            const physical = compositionCapacity(composition.items, inventory.map((lot) => ({ ...lot, reserved: 0 })))
+            const capacity = compositionCapacity(composition.items, inventory, otherDemands, composition.kind)
             const rawQuantity = quantities[composition.id] ?? '1'
             const quantity = Number(rawQuantity)
             const validQuantity = isPlanQuantity(quantity)
             const short = validQuantity && quantity > capacity.maximum
-            const requested = validQuantity && !short ? allocateStock([...otherDemands, ...matchDemands(composition.items, quantity, composition.kind)], data.inventory) : undefined
+            const requested = validQuantity && !short ? allocateStock([...otherDemands, ...matchDemands(composition.items, quantity, composition.kind)], inventory) : undefined
             return <Card key={composition.id}>
               <p className="eyebrow">{kindLabels[composition.kind]}</p>
               <h3 className="card-title">{composition.name}</h3>
@@ -185,11 +187,11 @@ export default function AssemblyPage() {
         if (!pendingTasks.length) return null
         const demands = taskDemands(pendingTasks)
         const closed = data.productionDays.find(({ date, status }) => date === item.date && status === 'closed')
-        const preview = previewAssemblyReservation(pendingTasks, data, closed?.nextWorkingDate ?? item.date, today)
+        const preview = previewAssemblyReservation(pendingTasks, { ...data, inventory }, closed?.nextWorkingDate ?? item.date, today)
         return <div key={item.id} className="my-4" id={`plan-${item.id}`} tabIndex={-1}><Card>
           <h3 className="card-title">План на {format(parseISO(item.date), 'dd.MM.yyyy')}</h3>
           <ul className="my-3 grid gap-1 text-sm">{pendingTasks.map((task) => {
-            const maximum = preview.physical.shortages.length ? compositionCapacity(task.compositionSnapshot, data.inventory,
+            const maximum = preview.physical.shortages.length ? compositionCapacity(task.compositionSnapshot, inventory,
               demands.filter(({ taskId }) => taskId !== task.id), task.compositionKind).maximum : task.plannedQuantity
             return <li key={task.id}>
               {task.name} · {formatNumber(task.plannedQuantity)} наб.{task.jointAssembly && <p className="text-muted">Совместная сборка</p>}

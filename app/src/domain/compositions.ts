@@ -45,7 +45,7 @@ export function validateManualComposition(name: string, kind: ManualComposition[
 export function singleLotSetName(kind: ManualComposition['kind'], item?: Pick<CompositionItem, 'country' | 'coffeeName'>): string | undefined {
   if (kind !== 'x6' && kind !== 'mega6') return undefined
   if (!item?.country.trim() || !item.coffeeName.trim()) return ''
-  return `${item.country.trim()} ${item.coffeeName.trim()} х6`
+  return [item.country === 'МойСклад' ? '' : item.country.trim(), item.coffeeName.trim(), 'х6'].filter(Boolean).join(' ')
 }
 
 export function validateImportedComposition(name: string, kind: ImportedComposition['kind'], items: CompositionItem[]): void {

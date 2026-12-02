@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { format, parseISO } from 'date-fns'
 import { toast } from 'sonner'
 import type { ShiftCloseDecision } from '@/domain/assemblyReports'
+import { assemblyStock } from '@/domain/moySkladAssemblyStock'
 import { nextShiftDate } from '@/domain/calendar'
 import { allocateStock, describeShortage, formatNumber, taskDemands } from '@/domain/calculations'
 import type { AppData } from '@/hooks/useAppData'
@@ -26,9 +27,10 @@ export function ShiftCloseDialog({ date, data, onClose }: { date: string; data: 
   const reported = new Set(reports.map(({ taskId }) => taskId))
   const notes = reports.filter(({ comment }) => comment?.trim())
   const warnings = data.warnings.filter(({ read }) => !read)
+  const inventory = assemblyStock(data)
   const draftIssues = data.assemblyPlans.filter(({ status, date: planDate }) => status === 'draft' && planDate <= date).flatMap((plan) => {
     const pending = data.assemblyTasks.filter(({ planId, status }) => planId === plan.id && status === 'pending')
-    const preview = allocateStock(taskDemands(pending), data.inventory)
+    const preview = allocateStock(taskDemands(pending), inventory)
     return [
       ...preview.shortages.map(describeShortage),
       ...preview.moves.map(({ lot, demand, quantity }) => `${lot.country} / ${lot.coffeeName} · ${lot.purpose} → ${demand.purpose} · ${formatNumber(quantity)} шт.`),

@@ -152,6 +152,7 @@ export interface InventoryLot {
   productionEntryId?: string
   moySkladKey?: string
   moySkladBase?: number
+  moySkladSkuPool?: boolean
   shared?: boolean
   country: string
   coffeeName: string

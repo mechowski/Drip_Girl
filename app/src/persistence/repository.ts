@@ -2,6 +2,8 @@ import { moySkladCatalogSchema, moySkladExcludedSchema, moySkladSourcesSchema, m
 import { addDays, format, parseISO } from 'date-fns'
 import { db, tableNames } from './db'
 import { consumeReservedInventory, releaseExpectedReservations, reportAgainstExpected, reserveInventory, restoreExpectedDeduction, settleExpectedReservations } from './stockReservations'
+import { assemblyStock } from '@/domain/moySkladAssemblyStock'
+import { readAppSnapshot } from './snapshot'
 import { fitsExpectedReservations, previewAssemblyReservation } from '@/domain/expectedOutput'
 import { hasAdminSession } from '@/domain/adminSession'
 import { assemblyParticipantIds, assemblyParticipantNames, type ShiftCloseDecision } from '@/domain/assemblyReports'
@@ -458,7 +460,7 @@ export async function adjustInventory(inventoryLotId: string, newQuantity: numbe
   if (!Number.isSafeInteger(newQuantity) || newQuantity < 0 || !reason.trim()) throw new Error('Укажите неотрицательное целое количество и причину')
   await db.transaction('rw', allTables(), async () => {
     const lot = await db.inventory.get(inventoryLotId)
-    if (!lot) throw new Error('Позиция стока не найдена')
+    if (!lot || lot.moySkladSkuPool) throw new Error('Позиция локального стока не найдена')
     if (expectedQuantity !== undefined && lot.quantity !== expectedQuantity) throw new Error('Остаток изменился. Проверьте текущее количество перед корректировкой')
     if (newQuantity < lot.reserved) throw new Error('Количество меньше активного резерва')
     if (newQuantity === lot.quantity) throw new Error('Количество не изменилось')
@@ -478,7 +480,7 @@ export async function reassignInventory(inventoryLotId: string, purpose: string,
     if (!lot || quantity > available(lot)) throw new Error('Недостаточно доступного остатка')
     const settings = await getSettings()
     if (!purposesForFormat(lot.formatId, settings.purposes).includes(purpose.trim())) throw new Error('Назначение недоступно для этого формата')
-    if (lot.moySkladKey) throw new Error('Назначение внешнего остатка меняется в настройках сопоставления')
+    if (lot.moySkladKey || lot.moySkladSkuPool) throw new Error('Назначение внешнего остатка меняется в настройках сопоставления')
     if (isPrivateLabel(lot.purpose)) throw new Error('Сток СТМ хранится отдельно и не переназначается')
     if (lot.purpose === purpose.trim()) throw new Error('Назначение не изменилось')
     await recordReassignment(lot, purpose.trim(), quantity)
@@ -578,13 +580,11 @@ export async function confirmAssemblyPlan(planId: string, approvedMoves?: string
       }
       const taskIndex = new Map(tasks.map((task) => [task.id, task]))
       const day = today()
-      const [lots, allocations, productionTasks, productionEntries, expectedReservations, productionDays, inventory, settings] = await Promise.all([
-        db.lots.toArray(), db.allocations.toArray(), db.productionTasks.toArray(), db.productionEntries.toArray(),
-        db.expectedReservations.toArray(), db.productionDays.toArray(), db.inventory.toArray(), getSettings(),
-      ])
-      const closed = productionDays.find(({ date, status }) => date === plan.date && status === 'closed')
+      const data = await readAppSnapshot()
+      const inventory = assemblyStock(data)
+      const closed = data.productionDays.find(({ date, status }) => date === plan.date && status === 'closed')
       const date = closed?.nextWorkingDate ?? plan.date
-      const preview = previewAssemblyReservation(tasks, { lots, allocations, productionTasks, productionEntries, expectedReservations, productionDays, inventory, settings }, date, day)
+      const preview = previewAssemblyReservation(tasks, { ...data, inventory }, date, day)
       const issue = preview.shortages[0]
       if (issue) throw new ReservationPlanError(issue.reason === 'unmatched' || issue.reason === 'ambiguous' ? 'unmatched' : 'shortage', describeShortage(issue), issue.demand.taskId)
       if (preview.expected.length) {
@@ -595,6 +595,16 @@ export async function confirmAssemblyPlan(planId: string, approvedMoves?: string
         throw new ReservationPlanError('reassign', 'Проверьте и подтвердите использование остатков другого назначения', preview.physical.moves[0].demand.taskId)
       }
       const createdAt = new Date().toISOString()
+      const pools = new Map(preview.physical.allocations.filter(({ lot }) => lot.moySkladSkuPool).map(({ lot }) => [lot.id, lot]))
+      for (const { demand, lot } of preview.physical.allocations) {
+        if (!lot.moySkladSkuPool) continue
+        const task = demand.taskId ? taskIndex.get(demand.taskId) : undefined
+        if (task?.isDemo) throw new Error('В тестовой сборке нельзя резервировать рабочий остаток МоегоСклада')
+        if (!task?.moySkladProductId || task.compositionSnapshot.some(item => !item.moySkladProductId)) {
+          throw new Error(`Для сборки со стока МоегоСклада привяжите набор и все дрипы состава «${demand.name}»`)
+        }
+      }
+      if (pools.size) await db.inventory.bulkPut([...pools.values()])
       for (const { demand, lot, quantity } of preview.physical.allocations) {
         const task = demand.taskId && taskIndex.get(demand.taskId)
         const current = await db.inventory.get(lot.id)
@@ -626,7 +636,7 @@ export async function confirmAssemblyPlan(planId: string, approvedMoves?: string
 }
 
 function stockIdentity(item: CompositionItem) {
-  return [item.id, item.country, item.coffeeName, item.formatId, item.quantityPerSet, item.inventoryLotId]
+  return [item.id, item.country, item.coffeeName, item.formatId, item.quantityPerSet, item.inventoryLotId, item.moySkladProductId]
 }
 
 async function consumeReport(task: AssemblyTask, quantity: number, report: Parameters<typeof consumeReservedInventory>[2]) {

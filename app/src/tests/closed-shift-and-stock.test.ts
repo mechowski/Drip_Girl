@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS, type ManualComposition } from '@/domain/types'
 import { db, exportBackup, importBackup } from '@/persistence/db'
 import { applyMoySkladSnapshot, updateMoySkladEntry } from '@/persistence/moySklad'
 import { correctProductionEntry, ProductionCorrectionConflict } from '@/persistence/productionCorrection'
-import { addEmployee, cancelAssemblyTask, closeProductionDay, confirmAssemblyPlan, correctAssemblyReport, createAssemblyPlan, createLot, produce, reportAssembly } from '@/persistence/repository'
+import { addEmployee, addManualComposition, cancelAssemblyTask, closeProductionDay, confirmAssemblyPlan, correctAssemblyReport, createAssemblyPlan, createLot, produce, reportAssembly } from '@/persistence/repository'
 
 const day = '2025-10-09'
 const time = (hour: number) => new Date(`${day}T${String(hour).padStart(2, '0')}:00:00Z`)
@@ -212,4 +212,68 @@ it('показывает остаток локальных партий неза
 
   await db.settings.update('settings', { moySkladSkuSnapshot: { ...accepted, rows: [{ id: product, quantity: 20 }] } })
   expect(moySkladSkuReport(await readAppSnapshot())).toMatchObject({ staleSnapshot: true, rows: [{ physical: 20, stores: undefined }] })
+})
+
+it('резервирует и списывает складские дрипы без локального выпуска и без двойного списания после проведения', async () => {
+  const drip = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+  const set = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+  const storeId = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
+  const group = { id: 'dddddddd-dddd-dddd-dddd-dddddddddddd', includeSubgroups: false }
+  const settings = { ...DEFAULT_SETTINGS,
+    moySkladSources: { drips: { groups: [group], storeIds: [storeId] }, sets: { groups: [group], storeIds: [storeId] } },
+    moySkladCatalog: { updatedAt: time(9).toISOString(), products: (['drips', 'sets'] as const).map((category, index) => ({
+      id: index ? set : drip, name: category, article: '', group: '', unit: 'шт', type: 'product', categories: [category], active: true,
+    })) },
+  }
+  await db.settings.put(settings)
+  const employee = await addEmployee('Анна', 'Лотова')
+  const skuSnapshot = (hour: number, drips: number, sets: number) => ({
+    startedAt: time(hour).toISOString(), fetchedAt: time(hour).toISOString(), rows: [{ id: drip, quantity: drips }, { id: set, quantity: sets }],
+  })
+  await acceptMoySkladSkuSnapshot(skuSnapshot(10, 20, 0), settings)
+  await addManualComposition('Складской набор', 'limit', [
+    { id: 'part', country: 'МойСклад', coffeeName: 'Дрип', formatId: 'drip', moySkladProductId: drip, quantityPerSet: 3 },
+  ], set)
+  const [composition] = await db.manualCompositions.toArray()
+  const first = await createAssemblyPlan([{ composition, quantity: 5 }], day)
+  const second = await createAssemblyPlan([{ composition, quantity: 5 }], day)
+  const confirmations = await Promise.allSettled([confirmAssemblyPlan(first), confirmAssemblyPlan(second)])
+  expect(confirmations.map(result => result.status).sort()).toEqual(['fulfilled', 'rejected'])
+  const task = (await db.assemblyTasks.toArray()).find(row => row.status === 'confirmed')!
+  const readDrip = async () => moySkladSkuReport(await readAppSnapshot()).rows.find(row => row.id === drip)
+  expect(await readDrip()).toMatchObject({ localPhysical: null, physical: 20, available: 5, reserved: 15 })
+  await expect(acceptMoySkladSkuSnapshot(skuSnapshot(11, 10, 0), settings)).rejects.toThrow('активный резерв')
+  await reportAssembly(task.id, employee.id, 2)
+  const [report] = await db.assemblyReports.toArray()
+  expect(report.deductions).toMatchObject([{ inventoryLotId: 'moysklad-sku:' + drip, quantity: 6 }])
+  expect(await readDrip()).toMatchObject({ physical: 20, available: 5, reserved: 9, local: -6 })
+
+  vi.setSystemTime(time(12))
+  await markMoySkladAssembly(report.id, 2)
+  expect(await readDrip()).toMatchObject({ physical: 20, available: 5, local: -6 })
+  await acceptMoySkladSkuSnapshot(skuSnapshot(13, 14, 2), settings)
+  expect(await readDrip()).toMatchObject({ physical: 14, available: 5, reserved: 9, local: 0 })
+  expect(await db.inventory.get('moysklad-sku:' + drip)).toMatchObject({ quantity: 14, reserved: 9 })
+  await cancelAssemblyTask(task.id, 'Остаток отменён')
+  expect(await readDrip()).toMatchObject({ available: 14, reserved: 0 })
+
+  vi.setSystemTime(time(14))
+  const lot = await createLot({ country: 'Эфиопия', name: 'Гуджи', moySkladProductId: drip,
+    roastDate: '2025-10-06', degassingDays: 3, weightKg: 0.484,
+    allocations: [{ formatId: 'drip', purpose: '×16', weightKg: 0.484 }],
+  })
+  const production = (await db.productionTasks.where('lotId').equals(lot.id).first())!
+  await produce(production.id, 6, employee.id)
+  const [entry] = await db.productionEntries.toArray()
+  await updateMoySkladEntry(entry.id, true, '')
+  await acceptMoySkladSkuSnapshot(skuSnapshot(15, 20, 2), settings)
+  expect(await readDrip()).toMatchObject({ available: 20, localPhysical: 6 })
+  const tooLarge = await createAssemblyPlan([{ composition, quantity: 7 }], '2025-10-10')
+  await expect(confirmAssemblyPlan(tooLarge)).rejects.toThrow('не хватает 1 шт.')
+  const mixed = await createAssemblyPlan([{ composition, quantity: 3 }], day)
+  await confirmAssemblyPlan(mixed)
+  const mixedTask = (await db.assemblyTasks.where('planId').equals(mixed).first())!
+  await reportAssembly(mixedTask.id, employee.id, 3)
+  const [mixedReport] = await db.assemblyReports.where('taskId').equals(mixedTask.id).toArray()
+  expect(mixedReport.deductions.map(item => item.quantity)).toEqual([6, 3])
 })

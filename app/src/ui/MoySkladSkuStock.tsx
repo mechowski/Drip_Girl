@@ -26,6 +26,9 @@ export function MoySkladSkuStock({ data }: { data: AppData }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
+  const [hideZero, setHideZero] = useState(true)
+  const [warehouse, setWarehouse] = useState('')
+  const [sort, setSort] = useState('name')
   const request = useRef(0)
   const { moySkladSources, moySkladUnitsPerItem, moySkladSkuSnapshot } = data.settings
   const settingsRevision = JSON.stringify([moySkladSources, moySkladUnitsPerItem, moySkladSkuSnapshot?.startedAt])
@@ -47,7 +50,24 @@ export function MoySkladSkuStock({ data }: { data: AppData }) {
   }, [])
   useEffect(() => { void load() }, [load, settingsRevision])
   const query = search.trim().toLocaleLowerCase('ru')
-  const rows = result?.rows.filter(row => !query || [row.name, row.article].some(value => value.toLocaleLowerCase('ru').includes(query)))
+  const warehouses = new Map(result?.rows.flatMap(row => (row.stores ?? []).map(store => [store.storeId, store.name] as const)))
+  const selectedWarehouse = warehouses.has(warehouse) ? warehouse : ''
+  const rows = result?.rows.map(row => ({
+    row,
+    local: row.localPhysical ?? 0,
+    external: selectedWarehouse ? row.stores?.find(store => store.storeId === selectedWarehouse)?.quantity ?? null : row.physical,
+  })).filter(({ row, local, external }) =>
+    (!hideZero || local !== 0 || external !== 0) &&
+    (!query || [row.name, row.article].some(value => value.toLocaleLowerCase('ru').includes(query))))
+  rows?.sort((a, b) => {
+    const left = sort.startsWith('local') ? a.local : a.external
+    const right = sort.startsWith('local') ? b.local : b.external
+    const byName = a.row.name.localeCompare(b.row.name, 'ru') || a.row.article.localeCompare(b.row.article, 'ru')
+    if (sort === 'name' || left === right) return byName
+    if (left === null) return 1
+    if (right === null) return -1
+    return sort.endsWith('Asc') ? left - right : right - left
+  })
 
   return <Card className="grid gap-3 mb-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -63,21 +83,41 @@ export function MoySkladSkuStock({ data }: { data: AppData }) {
     {configured.length > 0 && !result?.snapshotAt && !busy && <p className="text-sm text-muted">Снимок остатков ещё не загружен.</p>}
     {(error || result?.refreshError) && <p role="alert">{error || result?.refreshError}</p>}
     {result?.observedAt && <p className="text-sm text-muted">Получено {moment(result.observedAt)}{result.staleObserved && ' при прежних настройках'} · ожидает принятия в учёт.</p>}
-    <div className="w-full sm:w-80"><Input className="field-control compact" aria-label="Поиск товара" placeholder="Название или артикул" value={search} onChange={event => setSearch(event.target.value)} /></div>
+    <div className="flex flex-wrap items-end gap-3">
+      <label className="grid min-w-0 flex-1 basis-48 gap-1 text-sm">Товар
+        <Input className="field-control compact" aria-label="Поиск товара" placeholder="Название или артикул" value={search} onChange={event => setSearch(event.target.value)} />
+      </label>
+      {warehouses.size > 0 && <label className="grid min-w-0 flex-1 basis-48 gap-1 text-sm">Склад МоегоСклада
+        <select className="field-control compact" value={selectedWarehouse} onChange={event => setWarehouse(event.target.value)}>
+          <option value="">Все выбранные склады</option>
+          {[...warehouses].map(([id, name]) => <option key={id} value={id}>{name === id ? `Склад ${id}` : name}</option>)}
+        </select>
+      </label>}
+      <label className="grid min-w-0 flex-1 basis-48 gap-1 text-sm">Сортировка товаров
+        <select className="field-control compact" value={sort} onChange={event => setSort(event.target.value)}>
+          <option value="name">По названию</option>
+          <option value="localDesc">Дриповщица · сначала больше</option>
+          <option value="localAsc">Дриповщица · сначала меньше</option>
+          <option value="externalDesc">МойСклад · сначала больше</option>
+          <option value="externalAsc">МойСклад · сначала меньше</option>
+        </select>
+      </label>
+      <label className="check-filter min-h-9"><input type="checkbox" checked={hideZero} onChange={event => setHideZero(event.target.checked)} />Скрыть нулевые остатки</label>
+    </div>
     {rows?.length ? <div>
       <div className="sku-stock-heading text-sm text-muted"><span>Товар</span><span>Дриповщица</span><span>МойСклад</span></div>
-      <ul className="divide-y divide-border">{rows.map(row => {
+      <ul className="divide-y divide-border" aria-label="Остатки по товарам">{rows.map(({ row, local, external }) => {
         const unit = row.categories.includes('sets') ? 'наб.' : 'шт.'
-        const stores = row.observedStores ?? row.stores
-        const hasStoreData = stores?.some(store => store.quantity !== null)
+        const externalUnit = selectedWarehouse ? row.storesUnit || 'ед.' : unit
         return <li key={row.id} className="min-w-0 [overflow-wrap:anywhere]">
           <details>
             <summary className="sku-stock-summary">
               <span><strong>{row.name}</strong>{row.article && <span className="ml-2 text-sm text-muted">{row.article}</span>}</span>
-              <span><span className="sku-stock-mobile-label">Дриповщица</span>{display(row.localPhysical, unit)}</span>
-              <span><span className="sku-stock-mobile-label">МойСклад</span>{hasStoreData && (row.observedStores || row.physical === null)
-                ? (stores?.length === 1 ? display(stores[0].quantity, (row.observedUnit ?? row.storesUnit) || 'ед.') : `По складам (${stores?.length})`)
-                : display(row.physical, unit)} <span className="text-muted" aria-hidden="true">⌄</span></span>
+              <span className="sku-stock-number"><span className="sku-stock-mobile-label">Дриповщица</span>{display(local, unit)}</span>
+              <span className="sku-stock-number"><span className="sku-stock-mobile-label">МойСклад</span>{display(external, externalUnit)} <span className="text-muted" aria-hidden="true">⌄</span>
+                {!selectedWarehouse && row.available !== null && (row.local !== 0 || row.reserved !== 0) &&
+                  <span className="block text-sm font-normal text-muted">Доступно в учёте {display(row.available, unit)}</span>}
+              </span>
             </summary>
             <div className="grid gap-2 px-2 pb-3 text-sm">
               {row.stores?.length ? <div><p className="font-semibold">МойСклад · принятые остатки</p><WarehouseStock stores={row.stores} unit={row.storesUnit} /></div>

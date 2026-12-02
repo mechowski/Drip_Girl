@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { toast } from 'sonner'
 import { assemblyParticipantIds } from '@/domain/assemblyReports'
 import { formatNumber } from '@/domain/calculations'
 import { moySkladAppliedQuantity, moySkladPostedQuantity } from '@/domain/moySkladPosting'
 import type { AssemblyReport, ProductionEntry } from '@/domain/types'
 import type { AppData } from '@/hooks/useAppData'
+import type { MoySkladSkuReport } from '@/persistence/moySkladSku'
 import { serverCommand } from '@/persistence/remote'
 import { MoySkladEntry } from './MoySkladEntry'
 import { Button, Card, Field, Input } from './components'
@@ -24,7 +26,18 @@ function AssemblyPosting({ report, linked }: { report: AssemblyReport; linked: b
     try {
       await serverCommand('markMoySkladAssembly', [report.id, quantity, link])
       setEdit(undefined)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Не удалось сохранить отметку') }
+      if (quantity !== marked) {
+        try {
+          const refresh = () => serverCommand<MoySkladSkuReport & { refreshError?: string }>('refreshMoySkladSkuStock', [])
+          let stock = await refresh()
+          const applied = stock.assemblies.find(item => item.report.id === report.id)?.report.moySkladAppliedQuantity ?? 0
+          if (!stock.refreshError && applied !== quantity) stock = await refresh()
+          if (stock.refreshError) throw new Error(stock.refreshError)
+        } catch (reason) {
+          toast.error('Отметка сохранена. Остатки ещё не сверены.', { description: reason instanceof Error ? reason.message : undefined })
+        }
+      }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Не удалось завершить операцию') }
     finally { setBusy(false) }
   }
 
