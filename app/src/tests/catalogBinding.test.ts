@@ -1,9 +1,10 @@
 import { beforeEach, expect, it } from 'vitest'
 import { catalogOptions } from '@/domain/catalog'
 import { DEFAULT_SETTINGS, type MoySkladProduct } from '@/domain/types'
-import { addManualComposition, linkMoySkladComposition } from '@/persistence/compositions'
+import { addManualComposition, linkMoySkladComposition, updateManualComposition } from '@/persistence/compositions'
 import { db } from '@/persistence/db'
 import { createAssemblyPlan, createLot, setMoySkladDripExcluded, updateLot, updateSettings } from '@/persistence/repository'
+import { readAppSnapshot } from '@/persistence/snapshot'
 
 const timestamp = '2026-11-12T10:00:00.000Z'
 const product = (number: number, name: string, category: 'drips' | 'sets'): MoySkladProduct => ({
@@ -68,4 +69,31 @@ it('сохраняет идентификатор набора при созда
   expect((await db.assemblyTasks.toArray()).find(task => task.planId === planId)).toMatchObject({
     moySkladProductId: set.id, name: existing.name, compositionSnapshot: items,
   })
+})
+
+it.each([
+  { kind: 'x6', formatId: 'drip' },
+  { kind: 'mega6', formatId: 'mega' },
+] as const)('берёт название $kind из товара готового набора при создании, привязке, редактировании и обновлении словаря', async ({ kind, formatId }) => {
+  await updateSettings({ moySkladCatalog: { updatedAt: timestamp, products } })
+  const items = [{ id: 'item', country: 'Эфиопия', coffeeName: 'Гуджи', formatId, quantityPerSet: 6 }]
+  await expect(addManualComposition('Своё имя', kind, items)).rejects.toThrow('Выберите готовый набор')
+  await addManualComposition('Своё имя', kind, items, set.id)
+  const [created] = await db.manualCompositions.toArray()
+  expect(created.name).toBe(set.name)
+
+  await db.manualCompositions.put({ ...created, name: 'Старое локальное имя' })
+  expect((await readAppSnapshot()).manualCompositions[0].name).toBe(set.name)
+  await updateManualComposition(created.id, 'Имя из формы', kind, items)
+  expect((await db.manualCompositions.get(created.id))?.name).toBe(set.name)
+
+  const otherSet = product(4, 'Гуджи, 6 пакетов', 'sets')
+  await updateSettings({ moySkladCatalog: { updatedAt: timestamp, products: [...products, otherSet] } })
+  await linkMoySkladComposition(created.id, otherSet.id)
+  expect(await db.manualCompositions.get(created.id)).toMatchObject({ name: otherSet.name, moySkladProductId: otherSet.id })
+  const renamed = { ...otherSet, name: 'Новый артикул · Гуджи (6 шт.)' }
+  await updateSettings({ moySkladCatalog: { updatedAt: timestamp, products: [...products, renamed] } })
+  expect((await db.manualCompositions.get(created.id))?.name).toBe(renamed.name)
+  await createAssemblyPlan([{ composition: created, quantity: 1 }], '2026-11-12')
+  expect((await db.assemblyTasks.toArray())[0].name).toBe(renamed.name)
 })

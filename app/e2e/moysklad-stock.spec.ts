@@ -26,7 +26,12 @@ test('показывает остатки по складу и позволяе�
     settings: { ...settings, moySkladSkuSnapshot: {
       startedAt: timestamp, fetchedAt: timestamp, scope: moySkladStockScope(settings), rows: stock,
     } },
-    lots: [], inventory: [], importedCompositions: [],
+    lots: [{ id: 'mega-lot', country: 'Эфиопия', name: 'Мега Гуджи', roastDate: '2026-12-01',
+      weightKg: 12.5, degassingDays: 3, createdAt: timestamp }],
+    inventory: [{ id: 'mega-batch', sourceLotId: 'mega-lot', productionTaskId: 'mega-task',
+      country: 'Эфиопия', coffeeName: 'Мега Гуджи', formatId: 'mega', purpose: 'Мега ×6',
+      quantity: 24, reserved: 0, manufacturedAt: timestamp, createdAt: timestamp, inBU: false }],
+    importedCompositions: [],
   }
   await page.route('**/inventory', async route => {
     const response = await route.fetch()
@@ -57,7 +62,19 @@ test('показывает остатки по складу и позволяе�
   await page.getByRole('button', { name: 'Ручной состав' }).click()
   const ingredients = page.getByLabel('Лот состава 1')
   await ingredients.selectOption('moysklad-sku:' + products[0].id)
-  await expect(page.getByLabel('Название', { exact: true })).toHaveValue('Бразилия х6')
+  await expect(page.getByRole('button', { name: 'Сохранить состав' })).toBeDisabled()
+  await page.getByRole('combobox', { name: 'Готовый набор в МоёмСкладе, поиск' }).fill('A-4')
+  await page.getByRole('option', { name: /Набор/ }).click()
+  await expect(page.getByLabel('Название', { exact: true })).toHaveValue(products[3].name)
+  await expect(page.getByRole('button', { name: 'Сохранить состав' })).toBeEnabled()
+  await page.getByRole('combobox', { name: 'Тип', exact: true }).selectOption('mega6')
+  await page.getByRole('button', { name: /Снять выбор: Набор/ }).click()
+  await ingredients.selectOption('mega-lot')
+  await expect(page.getByRole('button', { name: 'Сохранить состав' })).toBeDisabled()
+  await page.getByRole('combobox', { name: 'Готовый набор в МоёмСкладе, поиск' }).fill('A-4')
+  await page.getByRole('option', { name: /Набор/ }).click()
+  await expect(page.getByLabel('Название', { exact: true })).toHaveValue(products[3].name)
+  await expect(page.getByRole('button', { name: 'Сохранить состав' })).toBeEnabled()
   await page.setViewportSize({ width: 375, height: 812 })
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
 })

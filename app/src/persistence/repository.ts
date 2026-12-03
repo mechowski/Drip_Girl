@@ -9,7 +9,7 @@ import { hasAdminSession } from '@/domain/adminSession'
 import { assemblyParticipantIds, assemblyParticipantNames, type ShiftCloseDecision } from '@/domain/assemblyReports'
 export { addManualComposition, saveAlias, saveImportedCompositions, toggleComposition, updateManualComposition } from './compositions'
 import { available, buildProductionTasks, coffeeDiscrepancy, coffeeKey, compareStockFifo, describeShortage, isPrivateLabel, lotHasProductionActivity, matchesTaskAllocation, needsStockReassignment, normalizeCoffeeName, plannedOutput, plannedTaskSchedule, productionScheduleWarning, productionTaskKey, purposesForFormat, remainingCoffee, sameSchedule, splitProductionReceipt, uid, validateAllocations } from '@/domain/calculations'
-import { singleLotSetName } from '@/domain/compositions'
+import { isSingleLotSet, moySkladSetName, singleLotSetName } from '@/domain/compositions'
 import { assertDegassingDays, isCalendarDate, nextShiftDate, parseCalendarSource, scheduleDegassing } from '@/domain/calendar'
 import { DEFAULT_SETTINGS, SCHEMA_VERSION, type AppSettings, type AssemblyTask, type CalendarSource, type CoffeeLot, type DailyReport, type AssemblyReport, type CompositionItem, type Employee, type FormatId, type ImportedComposition, type InventoryLot, type LotAllocation, type ManualComposition, type ProductionEntry, type ProductionTask } from '@/domain/types'
 
@@ -58,7 +58,7 @@ export async function updateSettings(patch: Partial<AppSettings>) {
   if (patch.moySkladExcludedProducts !== undefined && !moySkladExcludedSchema.safeParse(patch.moySkladExcludedProducts).success) {
     throw new Error('Некорректный список исключённых товаров МоегоСклада')
   }
-  await db.transaction('rw', [db.settings, db.auditEvents, db.expectedReservations, db.productionTasks, db.allocations, db.productionEntries], async () => {
+  await db.transaction('rw', [db.settings, db.auditEvents, db.expectedReservations, db.productionTasks, db.allocations, db.productionEntries, db.manualCompositions], async () => {
     const current = await getSettings()
     if (patch.moySkladUnitsPerItem && Object.keys(patch.moySkladUnitsPerItem).some(id =>
       !current.moySkladCatalog?.products.some(row => row.id === id))) throw new Error('Товар отсутствует в словаре МоегоСклада')
@@ -87,6 +87,13 @@ export async function updateSettings(patch: Partial<AppSettings>) {
           }
         }
       }
+    }
+    if (patch.moySkladCatalog) {
+      await db.manualCompositions.filter(composition => isSingleLotSet(composition.kind) && Boolean(composition.moySkladProductId)).modify(composition => {
+        composition.name = moySkladSetName(composition, patch.moySkladCatalog)
+          ?? moySkladSetName(composition, current.moySkladCatalog)
+          ?? composition.name
+      })
     }
     await db.settings.put(next)
     await audit('update', 'settings', 'settings', 'Настройки обновлены')
@@ -196,7 +203,9 @@ async function updateLotLabels(lot: CoffeeLot, inventory: InventoryLot[]) {
   const manual = await db.manualCompositions.filter(({ items }) => items.some((item) => item.inventoryLotId === lot.id)).toArray()
   await db.manualCompositions.bulkPut(manual.map((composition) => {
     const items = composition.items.map((item) => item.inventoryLotId === lot.id ? { ...item, ...labels } : item)
-    return { ...composition, items, name: singleLotSetName(composition.kind, items[0]) ?? composition.name }
+    const name = isSingleLotSet(composition.kind) && composition.moySkladProductId
+      ? composition.name : singleLotSetName(composition.kind, items[0]) ?? composition.name
+    return { ...composition, items, name }
   }))
 }
 
@@ -530,6 +539,7 @@ export async function createAssemblyPlan(entries: Array<{ composition: ManualCom
     } else {
       await db.assemblyPlans.add({ id: planId, date: productionDate, status: 'draft', createdAt: new Date().toISOString(), isDemo })
     }
+    const { moySkladCatalog } = await getSettings()
     for (const entry of entries) {
       const table = 'sheetConnectionId' in entry.composition ? db.importedCompositions : db.manualCompositions
       const composition = await table.get(entry.composition.id)
@@ -538,7 +548,8 @@ export async function createAssemblyPlan(entries: Array<{ composition: ManualCom
           (!composition.moySkladProductId || composition.items.some(item => !item.moySkladProductId))) {
         throw new Error(`Привяжите готовый набор и все дрипы состава «${composition.name}» к товарам МоегоСклада`)
       }
-      await db.assemblyTasks.add({ id: uid(), planId, compositionId: composition.id, compositionKind: composition.kind, moySkladProductId: composition.moySkladProductId, compositionSnapshot: composition.items, jointAssembly: entry.jointAssembly, name: composition.name, plannedQuantity: entry.quantity, completedQuantity: 0, status: 'pending', productionDate, comment: entry.comment?.trim(), createdAt: new Date().toISOString(), isDemo: isDemo || Boolean(composition.isDemo) })
+      const name = moySkladSetName(composition, moySkladCatalog) ?? composition.name
+      await db.assemblyTasks.add({ id: uid(), planId, compositionId: composition.id, compositionKind: composition.kind, moySkladProductId: composition.moySkladProductId, compositionSnapshot: composition.items, jointAssembly: entry.jointAssembly, name, plannedQuantity: entry.quantity, completedQuantity: 0, status: 'pending', productionDate, comment: entry.comment?.trim(), createdAt: new Date().toISOString(), isDemo: isDemo || Boolean(composition.isDemo) })
     }
     await audit(replacePlanId ? 'update' : 'create', 'assembly', planId, `План сборки: ${entries.length} заданий`, isDemo)
   })
@@ -569,11 +580,13 @@ export async function confirmAssemblyPlan(planId: string, approvedMoves?: string
       const plan = await db.assemblyPlans.get(planId)
       const tasks = await db.assemblyTasks.where('planId').equals(planId).filter(({ status }) => status !== 'cancelled').toArray()
       if (!plan || plan.status !== 'draft' || !tasks.length || tasks.some(({ status, compositionSnapshot }) => status !== 'pending' || !compositionSnapshot.length)) throw new Error('План уже подтверждён или пуст')
+      const { moySkladCatalog } = await getSettings()
       for (const task of tasks) {
         const composition = task.compositionKind === 'x16' || task.compositionKind === 'x30'
           ? await db.importedCompositions.get(task.compositionId)
           : await db.manualCompositions.get(task.compositionId)
-        if (!composition?.enabled || ('removed' in composition && composition.removed) || composition.kind !== task.compositionKind || composition.name !== task.name ||
+        if (!composition?.enabled || ('removed' in composition && composition.removed) || composition.kind !== task.compositionKind ||
+          (moySkladSetName(composition, moySkladCatalog) ?? composition.name) !== task.name ||
           JSON.stringify(composition.items.map(stockIdentity)) !== JSON.stringify(task.compositionSnapshot.map(stockIdentity))) {
           throw new Error(`Состав «${task.name}» изменился или отключён. Пересчитайте план`)
         }

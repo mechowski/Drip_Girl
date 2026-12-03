@@ -222,10 +222,10 @@ describe('Ручные составы', () => {
     expect(() => validateManualComposition('СМОЛ', 'limit', [coffee('СМОЛ', 1, 'smol30')])).toThrow('обычные дрипы и Мега')
   })
 
-  it('сохраняет точное название исходного лота для ×6 и Мега ×6', async () => {
+  it('сохраняет название исходного лота для демонстрационных ×6 и Мега ×6', async () => {
     const source = { ...coffee('Перископ Мармелада', 6), country: 'Бразилия', inventoryLotId: undefined }
-    await addManualComposition('Ручное имя', 'x6', [source])
-    await addManualComposition('Ручное имя Мега', 'mega6', [{ ...source, formatId: 'mega' }])
+    await addManualComposition('Ручное имя', 'x6', [source], true)
+    await addManualComposition('Ручное имя Мега', 'mega6', [{ ...source, formatId: 'mega' }], true)
     const compositions = await db.manualCompositions.toArray()
     expect(compositions.map(({ name }) => name)).toEqual(['Бразилия Перископ Мармелада х6', 'Бразилия Перископ Мармелада х6'])
     await deleteComposition(compositions[0].id, false)

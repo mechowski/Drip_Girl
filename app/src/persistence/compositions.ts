@@ -1,19 +1,18 @@
 import { coffeeKey, exactCoffeeKey, matchComposition, strictCoffeeName, uid } from '@/domain/calculations'
-import { localCsvName, matchingCsvCompositions, resolveCoffeeAlias, singleLotSetName, validateImportedComposition, validateManualComposition, type CsvImportSelection } from '@/domain/compositions'
+import { isSingleLotSet, localCsvName, matchingCsvCompositions, moySkladSetName, resolveCoffeeAlias, singleLotSetName, validateImportedComposition, validateManualComposition, type CsvImportSelection } from '@/domain/compositions'
 import type { CoffeeAlias, CompositionItem, ImportedComposition, InventoryLot, ManualComposition, SheetConnection } from '@/domain/types'
 import { db } from './db'
 
 const now = () => new Date().toISOString()
+const missingSet = 'Выберите готовый набор в МоёмСкладе'
 
-async function manualFields(name: string, kind: ManualComposition['kind'], items: CompositionItem[]) {
-  const sourceId = items[0]?.inventoryLotId
-  const source = singleLotSetName(kind, items[0]) !== undefined && sourceId ? await db.lots.get(sourceId) : undefined
-  const ingredients = await Promise.all(items.map(async (item, index) => {
-    const lot = index === 0 && source ? source : item.inventoryLotId ? await db.lots.get(item.inventoryLotId) : undefined
+async function manualFields(name: string, kind: ManualComposition['kind'], items: CompositionItem[], catalogName?: string) {
+  const ingredients = await Promise.all(items.map(async (item) => {
+    const lot = item.inventoryLotId ? await db.lots.get(item.inventoryLotId) : undefined
     if (lot) return { ...item, country: lot.country, coffeeName: lot.name, moySkladProductId: lot.moySkladProductId ?? item.moySkladProductId }
     return item
   }))
-  const title = singleLotSetName(kind, ingredients[0]) ?? name.trim()
+  const title = catalogName ?? singleLotSetName(kind, ingredients[0]) ?? name.trim()
   validateManualComposition(title, kind, ingredients)
   return { name: title, kind, items: ingredients }
 }
@@ -22,18 +21,24 @@ export async function addManualComposition(name: string, kind: ManualComposition
   const isDemo = demoOrProductId === true
   const productId = typeof demoOrProductId === 'string' ? demoOrProductId : undefined
   await db.transaction('rw', db.lots, db.manualCompositions, db.settings, async () => {
-    if (productId) await requireMoySkladProduct(productId, 'sets')
-    const fields = await manualFields(name, kind, items)
+    if (isSingleLotSet(kind) && !isDemo && !productId) throw new Error(missingSet)
+    const product = productId ? await requireMoySkladProduct(productId, 'sets') : undefined
+    const fields = await manualFields(name, kind, items, isSingleLotSet(kind) ? product?.name : undefined)
     await db.manualCompositions.add({ ...fields, id: uid(), enabled: true, createdAt: now(), isDemo,
       ...(productId && { moySkladProductId: productId }) })
   })
 }
 
 export async function updateManualComposition(id: string, name: string, kind: ManualComposition['kind'], items: CompositionItem[]) {
-  await db.transaction('rw', db.lots, db.manualCompositions, async () => {
-    const fields = await manualFields(name, kind, items)
-    const updated = await db.manualCompositions.update(id, fields)
-    if (!updated) throw new Error('Состав не найден')
+  await db.transaction('rw', db.lots, db.manualCompositions, db.settings, async () => {
+    const current = await db.manualCompositions.get(id)
+    if (!current) throw new Error('Состав не найден')
+    const settings = await db.settings.get('settings')
+    const catalogName = moySkladSetName({ ...current, kind }, settings?.moySkladCatalog)
+      ?? (isSingleLotSet(kind) && isSingleLotSet(current.kind) && current.moySkladProductId ? current.name : undefined)
+    if (isSingleLotSet(kind) && !current.isDemo && !catalogName) throw new Error(missingSet)
+    const fields = await manualFields(name, kind, items, catalogName)
+    await db.manualCompositions.update(id, fields)
   })
 }
 
@@ -50,18 +55,21 @@ export async function updateImportedComposition(id: string, name: string, items:
 
 async function requireMoySkladProduct(productId: string, category: 'sets' | 'drips') {
   const settings = await db.settings.get('settings')
-  if (!settings?.moySkladCatalog?.products.some(row => row.id === productId && row.active && row.categories.includes(category))) {
-    throw new Error('Товар отсутствует в активном словаре МоегоСклада')
-  }
+  const product = settings?.moySkladCatalog?.products.find(row => row.id === productId && row.active && row.categories.includes(category))
+  if (!product) throw new Error('Товар отсутствует в активном словаре МоегоСклада')
+  return product
 }
 
 export async function linkMoySkladComposition(id: string, productId: string, itemId?: string) {
   await db.transaction('rw', db.importedCompositions, db.manualCompositions, db.settings, async () => {
     const composition = await db.importedCompositions.get(id)
-    if (!composition && !itemId && await db.manualCompositions.get(id)) {
-      await requireMoySkladProduct(productId, 'sets')
-      await db.manualCompositions.update(id, { moySkladProductId: productId })
-      return
+    if (!composition && !itemId) {
+      const manual = await db.manualCompositions.get(id)
+      if (manual) {
+        const product = await requireMoySkladProduct(productId, 'sets')
+        await db.manualCompositions.update(id, { moySkladProductId: productId, ...(isSingleLotSet(manual.kind) && { name: product.name }) })
+        return
+      }
     }
     if (!composition || composition.removed) throw new Error('Состав не найден')
     await requireMoySkladProduct(productId, itemId ? 'drips' : 'sets')

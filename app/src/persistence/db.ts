@@ -2,7 +2,7 @@ import Dexie, { type Table } from 'dexie'
 import { differenceInCalendarDays, parseISO } from 'date-fns'
 import { dayKey, nextWorkingDay, scheduleDegassing } from '@/domain/calendar'
 import { buildProductionTasks, isPrivateLabel, lotHasProductionActivity, matchesTaskAllocation, nowIso, productionScheduleWarning, sameSchedule, uid } from '@/domain/calculations'
-import { singleLotSetName } from '@/domain/compositions'
+import { isSingleLotSet, moySkladSetName, singleLotSetName } from '@/domain/compositions'
 import { backupEnvelope, rowSchemas } from './backupSchema'
 import { DEFAULT_SETTINGS, SCHEMA_VERSION, type AdminAdjustment, type AppSettings, type AssemblyPlan, type AssemblyReport, type AssemblyTask, type AuditEvent, type BackupData, type CoffeeAlias, type CoffeeLot, type DailyReport, type Employee, type ExpectedReservation, type ImportedComposition, type InventoryLot, type InventoryTransaction, type LotAllocation, type ManualComposition, type ProductionDay, type ProductionEntry, type ProductionTask, type SheetConnection, type StockReservation, type Warning } from '@/domain/types'
 
@@ -98,6 +98,7 @@ export const db = new DripGirlDB()
 export const tableNames = ['lots', 'allocations', 'productionTasks', 'productionEntries', 'inventory', 'inventoryTransactions', 'reservations', 'expectedReservations', 'aliases', 'sheetConnections', 'importedCompositions', 'manualCompositions', 'assemblyPlans', 'assemblyTasks', 'assemblyReports', 'employees', 'productionDays', 'dailyReports', 'warnings', 'adjustments', 'auditEvents', 'settings'] as const
 
 function withSingleLotName(composition: ManualComposition): ManualComposition {
+  if (isSingleLotSet(composition.kind) && composition.moySkladProductId) return composition
   return { ...composition, name: singleLotSetName(composition.kind, composition.items[0]) || composition.name }
 }
 
@@ -271,7 +272,10 @@ export function prepareBackup(input: unknown): BackupData['data'] {
     data.warnings = migrated.warnings
     data.inventory = (data.inventory as InventoryLot[]).map(withSharedStock)
   }
-  data.manualCompositions = (data.manualCompositions as ManualComposition[]).map(withSingleLotName)
+  data.manualCompositions = (data.manualCompositions as ManualComposition[]).map(composition => {
+    const name = moySkladSetName(composition, settings.moySkladCatalog)
+    return name === undefined ? withSingleLotName(composition) : { ...composition, name }
+  })
   data.settings = [settings]
 
   return data

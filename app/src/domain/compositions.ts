@@ -1,7 +1,11 @@
 import { coffeeKey, exactCoffeeKey, strictCoffeeName, validateCompositionItems } from './calculations'
-import type { CoffeeAlias, CompositionItem, ImportedComposition, ManualComposition } from './types'
+import type { CoffeeAlias, CompositionItem, ImportedComposition, ManualComposition, MoySkladCatalog } from './types'
 
 export const localCsvName = 'Локальный CSV'
+
+export function isSingleLotSet(kind: ManualComposition['kind'] | ImportedComposition['kind']): boolean {
+  return kind === 'x6' || kind === 'mega6'
+}
 
 export type CsvImportChoice = { action: 'add' | 'skip' } | { action: 'update'; targetId: string }
 export type CsvImportSelection = CsvImportChoice & { composition: ImportedComposition }
@@ -35,7 +39,7 @@ export function validateManualComposition(name: string, kind: ManualComposition[
     if (items.length !== 6 || identities.size !== 6 || items.some((item) => item.quantityPerSet !== 5 || item.formatId !== 'drip')) {
       throw new Error('Подписка: шесть разных лотов по пять обычных дрипов')
     }
-  } else if (kind === 'x6' || kind === 'mega6') {
+  } else if (isSingleLotSet(kind)) {
     if (items.length !== 1 || items[0].quantityPerSet !== 6 || items[0].formatId !== (kind === 'x6' ? 'drip' : 'mega')) {
       throw new Error(kind === 'x6' ? 'Выберите один лот по шесть обычных дрипов' : 'Выберите один лот по шесть пакетов Мега')
     }
@@ -43,9 +47,14 @@ export function validateManualComposition(name: string, kind: ManualComposition[
 }
 
 export function singleLotSetName(kind: ManualComposition['kind'], item?: Pick<CompositionItem, 'country' | 'coffeeName'>): string | undefined {
-  if (kind !== 'x6' && kind !== 'mega6') return undefined
+  if (!isSingleLotSet(kind)) return undefined
   if (!item?.country.trim() || !item.coffeeName.trim()) return ''
   return [item.country === 'МойСклад' ? '' : item.country.trim(), item.coffeeName.trim(), 'х6'].filter(Boolean).join(' ')
+}
+
+export function moySkladSetName(composition: Pick<ManualComposition | ImportedComposition, 'kind' | 'moySkladProductId'>, catalog?: MoySkladCatalog): string | undefined {
+  if (!isSingleLotSet(composition.kind) || !composition.moySkladProductId) return undefined
+  return catalog?.products.find(product => product.id === composition.moySkladProductId && product.categories.includes('sets'))?.name
 }
 
 export function validateImportedComposition(name: string, kind: ImportedComposition['kind'], items: CompositionItem[]): void {

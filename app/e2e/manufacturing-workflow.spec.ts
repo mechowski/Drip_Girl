@@ -38,9 +38,9 @@ async function addEmployee(page: Page, employee: (typeof employees)[number]) {
   await expect(page.getByRole('rowheader', { name: employeeLabel(employee) })).toBeVisible()
 }
 
-async function produce(page: Page, lot: (typeof lots)[number], quantity: number) {
+async function produce(page: Page, lot: (typeof lots)[number], quantity: number, purpose = '×16') {
   const task = page.locator('.lot-panel').filter({ has: page.getByRole('heading', { name: lotLabel(lot), exact: true }) }).locator('.production-task')
-    .filter({ has: page.getByRole('heading', { name: '×16', exact: true, level: 4 }) })
+    .filter({ has: page.getByRole('heading', { name: purpose, exact: true, level: 4 }) })
   await task.getByRole('button', { name: 'Внести выпуск' }).click()
   const dialog = page.getByRole('dialog', { name: 'Внести выпуск' })
   await dialog.getByLabel('Фактическое количество, шт.').fill(String(quantity))
@@ -417,13 +417,17 @@ test('согласует выпуск для резерва и закрывае�
   await newLot.getByLabel('Название лота').fill(lot.name)
   await newLot.getByLabel('Дата обжарки').fill(roastDate)
   await newLot.getByLabel('Вес после обжарки, кг').fill('0.2904')
+  await newLot.getByLabel('Назначение 1').selectOption({ label: 'Лимита' })
   await newLot.getByRole('button', { name: 'Создать лот и задачи' }).click()
   await expect(newLot).toHaveCount(0)
   await goTo(page, 'Производство')
-  await produce(page, lot, 4)
+  await produce(page, lot, 4, 'Лимита')
   await goTo(page, 'Составы')
   await page.getByRole('button', { name: 'Ручной состав' }).click()
+  await page.getByRole('combobox', { name: 'Тип', exact: true }).selectOption('limit')
+  await page.getByLabel('Название', { exact: true }).fill(lot.name)
   await page.getByLabel('Лот состава 1', { exact: true }).selectOption({ label: lotLabel(lot) })
+  await page.getByLabel('Пакетов в наборе 1', { exact: true }).fill('6')
   await page.getByRole('button', { name: 'Сохранить состав' }).click()
   await expect(page.getByText('Состав сохранён')).toBeVisible()
 
@@ -475,7 +479,7 @@ test('согласует выпуск для резерва и закрывае�
 
   await unlock(page)
   await goTo(page, 'Производство')
-  await produce(page, lot, 20)
+  await produce(page, lot, 20, 'Лимита')
   await goTo(page, 'Сток')
   await expectStock(page, 12, 0)
   await goTo(page, 'Сборка')

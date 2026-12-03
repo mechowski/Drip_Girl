@@ -10,8 +10,7 @@ import { useAppData, type AppData } from '@/hooks/useAppData'
 import { addManualComposition, deleteComposition, linkMoySkladComposition, saveAlias, saveImportedCompositions, toggleComposition, updateImportedComposition, updateManualComposition } from '@/persistence/actions'
 import { assemblyStock } from '@/domain/moySkladAssemblyStock'
 import { available, compositionCapacity, exactCoffeeKey, formatNumber, isPrivateLabel, strictCoffeeName, uid } from '@/domain/calculations'
-import { singleLotSetName } from '@/domain/compositions'
-import { localCsvName, matchingCsvCompositions, type CsvImportChoice } from '@/domain/compositions'
+import { isSingleLotSet, localCsvName, matchingCsvCompositions, moySkladSetName, singleLotSetName, type CsvImportChoice } from '@/domain/compositions'
 import { fetchSheetCsv, listPublicSheets, parseCompositionSheet, parseLocalCompositionCsv, previewCompositionSheet, spreadsheetId, type PublicSheet } from '@/integrations/googleSheets'
 import { currentSheetConnection, selectedPublicSheets, sheetSelection } from '@/integrations/sheetSync'
 import type { CoffeeLot, CompositionItem, FormatId, ImportedComposition, ManualComposition, MoySkladProduct, SheetConnection } from '@/domain/types'
@@ -48,7 +47,13 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
   const [items, setItems] = useState(() => composition?.items ?? newItems('x6'))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const automaticName = imported ? undefined : singleLotSetName(kind, items[0])
+  const needsMoySkladName = !imported && isSingleLotSet(kind) && !composition?.isDemo
+  const setNameFromCatalog = moySkladSetName({ kind, moySkladProductId: composition?.moySkladProductId ?? productId }, catalog)
+  const savedSetName = composition?.moySkladProductId && isSingleLotSet(composition.kind) ? composition.name : ''
+  const automaticName = imported ? undefined : setNameFromCatalog
+    ?? (needsMoySkladName ? savedSetName : singleLotSetName(kind, items[0]))
+  const namePlaceholder = needsMoySkladName ? 'Выберите готовый набор в МоёмСкладе'
+    : automaticName !== undefined ? 'Сначала выберите лот' : 'Набор выходного дня'
   const variableItems = !imported && kind === 'limit'
 
   const stockByFormat = new Map<FormatId, Set<string>>()
@@ -74,7 +79,7 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!unlocked || saving || !canSaveItems) return
+    if (!unlocked || saving || !canSaveItems || automaticName === '') return
     setSaving(true)
     setError('')
     try {
@@ -94,7 +99,7 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
   return <Modal title={composition ? 'Редактирование состава' : 'Новый ручной состав'} onClose={() => { if (!saving) onClose() }} wide>
     <form onSubmit={submit} className="grid gap-4">
       <div className="form-grid">
-        <Field label="Название"><Input value={automaticName ?? name} readOnly={automaticName !== undefined} onChange={(event) => setName(event.target.value)} placeholder={automaticName !== undefined ? "Сначала выберите лот" : "Набор выходного дня"} required /></Field>
+        <Field label="Название"><Input value={automaticName ?? name} readOnly={automaticName !== undefined} onChange={(event) => setName(event.target.value)} placeholder={namePlaceholder} required /></Field>
         {imported ? <Field label="Тип"><Input readOnly value={formatLabels[imported.kind]} /></Field> : <Field label="Тип"><select className="field-control" value={kind} onChange={(event) => {
           const next = event.target.value as ManualComposition['kind']
           setKind(next)
@@ -103,8 +108,10 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
       </div>
       {!composition && catalog && <ProductSelector label="Готовый набор в МоёмСкладе" products={catalog.products}
         category="sets" value={productId} onChange={(product) => setProductId(product?.id)} allowClear disabled={saving} />}
-      {!composition && !catalog && Boolean(data.settings.moySkladSources?.sets.groups.length) &&
+      {!composition && !catalog && (needsMoySkladName || Boolean(data.settings.moySkladSources?.sets.groups.length)) &&
         <p className="text-sm text-muted">Словарь наборов не загружен. Обновите его в админпанели МоегоСклада.</p>}
+      {composition && needsMoySkladName && !automaticName &&
+        <p className="text-sm text-muted">Чтобы сохранить состав, привяжите готовый набор в его карточке.</p>}
       {items.some(item => item.country === 'МойСклад' && !item.inventoryLotId) && !(productId || composition?.moySkladProductId) &&
         <p className="text-sm text-muted">Для сборки со стока МоегоСклада привяжите готовый набор.</p>}
       {imported && <p className="text-sm text-muted">Изменения сохранятся в Дриповщице при обновлении таблицы.</p>}
