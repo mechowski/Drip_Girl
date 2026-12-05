@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { catalogProduct, chooseCatalogProduct } from './catalog-fixture'
 
 const base = process.env.DRIP_SERVER_TEST_URL
 const operatorPassword = process.env.DRIP_OPERATOR_PASSWORD
@@ -35,8 +36,10 @@ test('два профиля видят выпуск, а последний ос�
     await expect(second.getByRole('heading', { name: 'Группы и склады для остатков' })).toBeVisible()
     await second.getByRole('link', { name: 'Лоты', exact: true }).click()
     const employeeName = randomUUID().slice(0, 10)
+    const set = catalogProduct('Проверка ' + employeeName, 'sets')
     const empty = await (await command(admin.request, 'exportServerBackup')).json()
     expect(empty.schemaVersion).toBe(8)
+    empty.data.settings[0].moySkladCatalog = { updatedAt: new Date().toISOString(), products: [catalogProduct(employeeName, 'drips'), set] }
     expect((await command(operator.request, 'importServerBackup', [empty])).status()).toBe(403)
     expect((await command(admin.request, 'importServerBackup', [{ ...empty, data: {} }])).status()).toBe(422)
     const importKey = randomUUID()
@@ -53,14 +56,13 @@ test('два профиля видят выпуск, а последний ос�
 
     await first.getByRole('button', { name: 'Новый лот' }).click()
     const dialog = first.getByRole('dialog', { name: 'Новый лот' })
-    await dialog.getByLabel('Страна', { exact: true }).fill('Приёмка')
-    await dialog.getByLabel('Название лота').fill(employeeName)
+    await chooseCatalogProduct(dialog, 'Товар МоегоСклада', employeeName)
     await dialog.getByLabel('Дата обжарки').fill('2025-10-06')
     await dialog.getByLabel('Вес после обжарки, кг').fill('0.121')
     await dialog.getByLabel('Назначение 1', { exact: true }).selectOption({ label: '×16' })
     await dialog.getByRole('button', { name: 'Создать лот и задачи' }).click()
     await expect(dialog).toHaveCount(0)
-    await expect(second.getByRole('rowheader', { name: 'Приёмка / ' + employeeName })).toBeVisible({ timeout: 12000 })
+    await expect(second.getByRole('rowheader', { name: 'МойСклад / ' + employeeName })).toBeVisible({ timeout: 12000 })
 
     const snapshot = await (await admin.request.get('/api/repository/snapshot')).json()
     const lot = snapshot.lots.find((row: { name: string }) => row.name === employeeName)
@@ -77,7 +79,7 @@ test('два профиля видят выпуск, а последний ос�
     await expect(second.getByText(employeeName, { exact: false }).first()).toBeVisible({ timeout: 12000 })
 
     const input = { id: randomUUID(), country: lot.country, coffeeName: lot.name, inventoryLotId: lot.id, formatId: 'drip', quantityPerSet: 1 }
-    expect((await command(admin.request, 'addManualComposition', ['Проверка ' + employeeName, 'limit', [input]])).status()).toBe(200)
+    expect((await command(admin.request, 'addManualComposition', ['', 'limit', [input], set.id])).status()).toBe(200)
     const work = await (await admin.request.get('/api/repository/snapshot')).json()
     const composition = work.manualCompositions.find((row: { items: Array<{ inventoryLotId: string }> }) => row.items.some(item => item.inventoryLotId === lot.id))
     const firstPlan = await command(admin.request, 'createAssemblyPlan', [[{ composition, quantity: 10 }]])

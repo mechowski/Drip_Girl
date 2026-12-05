@@ -1,7 +1,8 @@
+import { createTestLot as createLot, createTestAssemblyPlan as createAssemblyPlan, testCatalogProduct } from './catalogFixture'
 import { adminSessionKey } from '@/domain/adminSession'
 import { vi, beforeEach, describe, expect, it } from 'vitest'
 import { db, exportBackup, importBackup } from '@/persistence/db'
-import { addEmployee, addManualComposition, confirmAssemblyPlan, correctAssemblyReport, createAssemblyPlan, createLot, produce, reportAssembly, writeOffProduction } from '@/persistence/repository'
+import { addEmployee, addManualComposition, confirmAssemblyPlan, correctAssemblyReport, produce, reportAssembly, writeOffProduction } from '@/persistence/repository'
 import { DEFAULT_SETTINGS, SCHEMA_VERSION } from '@/domain/types'
 import { uid } from '@/domain/calculations'
 
@@ -22,7 +23,7 @@ describe('атомарный производственный контур', () 
     }
     expect(await db.inventory.count()).toBe(4)
     const items = names.map((name) => ({ id: uid(), country: 'Страна', coffeeName: name, formatId: 'drip' as const, quantityPerSet: 4 }))
-    await addManualComposition('Тест ×16', 'limit', items)
+    await addManualComposition('Тест ×16', 'limit', items, await testCatalogProduct('Тест ×16', 'sets'))
     const composition = (await db.manualCompositions.toArray())[0]
     const planId = await createAssemblyPlan([{ composition, quantity: 5 }])
     await confirmAssemblyPlan(planId)

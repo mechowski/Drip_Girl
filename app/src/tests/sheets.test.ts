@@ -1,3 +1,4 @@
+import { testCatalogProduct } from './catalogFixture'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { compositionCapacity } from '@/domain/calculations'
 import { localCsvName, resolveCoffeeAlias, validateManualComposition } from '@/domain/compositions'
@@ -141,7 +142,7 @@ describe('Импорт, последняя рабочая версия и лок
     await deleteComposition(removed.id, true)
     const expected = (await db.sheetConnections.get(connection.id))!
     await refreshPublicSheets(expected, expected)
-    expect(await db.importedCompositions.get(edited.id)).toMatchObject({ name: 'Правильный состав', items })
+    expect(await db.importedCompositions.get(edited.id)).toMatchObject({ name: edited.name, items })
     expect(await db.importedCompositions.get(removed.id)).toMatchObject({ removed: true, enabled: false })
     expect(await db.importedCompositions.count()).toBe(2)
   })
@@ -233,10 +234,10 @@ describe('Ручные составы', () => {
   })
 
   it('сохраняет ID и состояние при редактировании ручной лимитки', async () => {
-    await addManualComposition('Лимита', 'limit', [coffee('Лот', 1)])
+    await addManualComposition('Лимита', 'limit', [coffee('Лот', 1)], await testCatalogProduct('Лимита', 'sets'))
     const [initial] = await db.manualCompositions.toArray()
     await toggleComposition(initial.id, false)
     await updateManualComposition(initial.id, 'Новая лимита', 'limit', [coffee('Лот', 2)])
-    expect(await db.manualCompositions.toArray()).toEqual([{ ...initial, name: 'Новая лимита', enabled: false, items: [coffee('Лот', 2)] }])
+    expect(await db.manualCompositions.toArray()).toEqual([{ ...initial, enabled: false, items: [coffee('Лот', 2)] }])
   })
 })

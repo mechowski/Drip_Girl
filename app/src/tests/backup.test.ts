@@ -1,7 +1,8 @@
 import Dexie from 'dexie'
 import { afterEach, describe, expect, it } from 'vitest'
 import { db, exportBackup, importBackup, tableNames, validateBackup } from '@/persistence/db'
-import { addEmployee, clearDemoData, createLot, seedDemoData } from '@/persistence/repository'
+import { addEmployee, clearDemoData, seedDemoData } from '@/persistence/repository'
+import { createTestLot as createLot } from './catalogFixture'
 import { DEFAULT_SETTINGS, SCHEMA_VERSION, type CoffeeLot, type ProductionTask } from '@/domain/types'
 
 const stamp = '2026-01-07T14:00:00.000Z'

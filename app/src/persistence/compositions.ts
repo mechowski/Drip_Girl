@@ -1,18 +1,18 @@
 import { coffeeKey, exactCoffeeKey, matchComposition, strictCoffeeName, uid } from '@/domain/calculations'
-import { isSingleLotSet, localCsvName, matchingCsvCompositions, moySkladSetName, resolveCoffeeAlias, singleLotSetName, validateImportedComposition, validateManualComposition, type CsvImportSelection } from '@/domain/compositions'
+import { localCsvName, matchingCsvCompositions, moySkladSetName, resolveCoffeeAlias, singleLotSetName, validateImportedComposition, validateManualComposition, type CsvImportSelection } from '@/domain/compositions'
 import type { CoffeeAlias, CompositionItem, ImportedComposition, InventoryLot, ManualComposition, SheetConnection } from '@/domain/types'
 import { db } from './db'
 
 const now = () => new Date().toISOString()
 const missingSet = 'Выберите готовый набор в МоёмСкладе'
 
-async function manualFields(name: string, kind: ManualComposition['kind'], items: CompositionItem[], catalogName?: string) {
+async function manualFields(name: string, kind: ManualComposition['kind'], items: CompositionItem[], catalogName?: string, isDemo = false) {
   const ingredients = await Promise.all(items.map(async (item) => {
     const lot = item.inventoryLotId ? await db.lots.get(item.inventoryLotId) : undefined
     if (lot) return { ...item, country: lot.country, coffeeName: lot.name, moySkladProductId: lot.moySkladProductId ?? item.moySkladProductId }
     return item
   }))
-  const title = catalogName ?? singleLotSetName(kind, ingredients[0]) ?? name.trim()
+  const title = catalogName ?? (isDemo ? singleLotSetName(kind, ingredients[0]) : undefined) ?? name.trim()
   validateManualComposition(title, kind, ingredients)
   return { name: title, kind, items: ingredients }
 }
@@ -21,9 +21,9 @@ export async function addManualComposition(name: string, kind: ManualComposition
   const isDemo = demoOrProductId === true
   const productId = typeof demoOrProductId === 'string' ? demoOrProductId : undefined
   await db.transaction('rw', db.lots, db.manualCompositions, db.settings, async () => {
-    if (isSingleLotSet(kind) && !isDemo && !productId) throw new Error(missingSet)
+    if (!isDemo && !productId) throw new Error(missingSet)
     const product = productId ? await requireMoySkladProduct(productId, 'sets') : undefined
-    const fields = await manualFields(name, kind, items, isSingleLotSet(kind) ? product?.name : undefined)
+    const fields = await manualFields(name, kind, items, product?.name, isDemo)
     await db.manualCompositions.add({ ...fields, id: uid(), enabled: true, createdAt: now(), isDemo,
       ...(productId && { moySkladProductId: productId }) })
   })
@@ -34,10 +34,8 @@ export async function updateManualComposition(id: string, name: string, kind: Ma
     const current = await db.manualCompositions.get(id)
     if (!current) throw new Error('Состав не найден')
     const settings = await db.settings.get('settings')
-    const catalogName = moySkladSetName({ ...current, kind }, settings?.moySkladCatalog)
-      ?? (isSingleLotSet(kind) && isSingleLotSet(current.kind) && current.moySkladProductId ? current.name : undefined)
-    if (isSingleLotSet(kind) && !current.isDemo && !catalogName) throw new Error(missingSet)
-    const fields = await manualFields(name, kind, items, catalogName)
+    const catalogName = moySkladSetName(current, settings?.moySkladCatalog)
+    const fields = await manualFields(current.isDemo ? name : current.name, kind, items, catalogName, current.isDemo)
     await db.manualCompositions.update(id, fields)
   })
 }
@@ -46,8 +44,9 @@ export async function updateImportedComposition(id: string, name: string, items:
   await db.transaction('rw', [db.importedCompositions, db.warnings, db.inventory], async () => {
     const composition = await db.importedCompositions.get(id)
     if (!composition || composition.removed) throw new Error('Состав не найден')
-    validateImportedComposition(name, composition.kind, items)
-    const updated = { ...composition, sourceName: composition.sourceName ?? composition.name, name: name.trim(), items }
+    const title = composition.isDemo ? name.trim() : composition.name
+    validateImportedComposition(title, composition.kind, items)
+    const updated = { ...composition, sourceName: composition.sourceName ?? composition.name, name: title, items }
     await db.importedCompositions.put(updated)
     await syncMatchingWarnings([updated], await db.inventory.toArray())
   })
@@ -67,7 +66,7 @@ export async function linkMoySkladComposition(id: string, productId: string, ite
       const manual = await db.manualCompositions.get(id)
       if (manual) {
         const product = await requireMoySkladProduct(productId, 'sets')
-        await db.manualCompositions.update(id, { moySkladProductId: productId, ...(isSingleLotSet(manual.kind) && { name: product.name }) })
+        await db.manualCompositions.update(id, { moySkladProductId: productId, name: product.name })
         return
       }
     }

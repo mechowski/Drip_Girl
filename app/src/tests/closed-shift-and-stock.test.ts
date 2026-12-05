@@ -1,3 +1,4 @@
+import { createTestLot as createLot, createTestAssemblyPlan as createAssemblyPlan } from './catalogFixture'
 import { acceptMoySkladSkuSnapshot, markMoySkladAssembly, moySkladSkuReport, moySkladStockScope } from '@/persistence/moySkladSku'
 import { readAppSnapshot } from '@/persistence/snapshot'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -6,7 +7,7 @@ import { DEFAULT_SETTINGS, type ManualComposition } from '@/domain/types'
 import { db, exportBackup, importBackup } from '@/persistence/db'
 import { applyMoySkladSnapshot, updateMoySkladEntry } from '@/persistence/moySklad'
 import { correctProductionEntry, ProductionCorrectionConflict } from '@/persistence/productionCorrection'
-import { addEmployee, addManualComposition, cancelAssemblyTask, closeProductionDay, confirmAssemblyPlan, correctAssemblyReport, createAssemblyPlan, createLot, produce, reportAssembly } from '@/persistence/repository'
+import { addEmployee, addManualComposition, cancelAssemblyTask, closeProductionDay, confirmAssemblyPlan, correctAssemblyReport, produce, reportAssembly } from '@/persistence/repository'
 
 const day = '2025-10-09'
 const time = (hour: number) => new Date(`${day}T${String(hour).padStart(2, '0')}:00:00Z`)

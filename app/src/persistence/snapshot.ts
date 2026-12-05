@@ -11,6 +11,10 @@ export function readAppSnapshot() {
       const name = moySkladSetName(composition, settings?.moySkladCatalog)
       return name === undefined ? composition : { ...composition, name }
     })
-    return { lots, allocations, productionTasks, productionEntries, inventory, inventoryTransactions, reservations, expectedReservations, aliases, sheetConnections, importedCompositions, manualCompositions: namedCompositions, assemblyPlans, assemblyTasks, assemblyReports, employees, productionDays, dailyReports, warnings, adjustments, auditEvents, settings: settings ?? DEFAULT_SETTINGS }
+    const namedImports = importedCompositions.map(composition => {
+      const name = moySkladSetName(composition, settings?.moySkladCatalog)
+      return name === undefined ? composition : { ...composition, sourceName: composition.sourceName ?? composition.name, name }
+    })
+    return { lots, allocations, productionTasks, productionEntries, inventory, inventoryTransactions, reservations, expectedReservations, aliases, sheetConnections, importedCompositions: namedImports, manualCompositions: namedCompositions, assemblyPlans, assemblyTasks, assemblyReports, employees, productionDays, dailyReports, warnings, adjustments, auditEvents, settings: settings ?? DEFAULT_SETTINGS }
   })
 }

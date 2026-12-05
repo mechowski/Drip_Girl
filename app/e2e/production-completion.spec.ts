@@ -1,10 +1,12 @@
 import { test, expect } from '@playwright/test'
+import { chooseCatalogProduct, seedCatalog } from './catalog-fixture'
 
 test('после изготовления предлагается списание и задача завершается', async ({ page }) => {
   const errors: string[] = []
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
   await page.clock.setFixedTime(new Date('2025-10-09T10:00:00'))
   await page.goto('/')
+  await seedCatalog(page, ['Финальная партия'])
   await page.getByRole('button', { name: 'Режим администратора' }).click()
 
   await page.getByRole('link', { name: 'Админпанель' }).click()
@@ -13,8 +15,7 @@ test('после изготовления предлагается списан�
 
   await page.getByRole('link', { name: 'Лоты', exact: true }).click()
   await page.getByRole('button', { name: 'Новый лот' }).click()
-  await page.getByLabel('Страна').fill('Тестовая')
-  await page.getByLabel('Название лота').fill('Финальная партия')
+  await chooseCatalogProduct(page, 'Товар МоегоСклада', 'Финальная партия')
   await page.getByLabel('Дата обжарки').fill('2025-10-06')
   await page.getByLabel('Вес после обжарки, кг').fill('1.21')
   await page.getByLabel('Вес 1').fill('1.21')

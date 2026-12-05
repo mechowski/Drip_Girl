@@ -1,3 +1,4 @@
+import { createTestAssemblyPlan as createAssemblyPlan } from './catalogFixture'
 import { addDays, format } from 'date-fns'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminSessionKey } from '@/domain/adminSession'
@@ -6,7 +7,7 @@ import { assemblyDripShares } from '@/domain/assemblyReports'
 import { allocateStock, compositionCapacity, matchDemands, taskDemands } from '@/domain/calculations'
 import { DEFAULT_SETTINGS, type CompositionItem, type InventoryLot, type ImportedComposition, type ManualComposition } from '@/domain/types'
 import { db, exportBackup, importBackup } from '@/persistence/db'
-import { addEmployee, adjustInventory, cancelAssemblyTask, closeProductionDay, confirmAssemblyPlan, correctAssemblyReport, createAssemblyPlan, reassignInventory, reportAssembly } from '@/persistence/repository'
+import { addEmployee, adjustInventory, cancelAssemblyTask, closeProductionDay, confirmAssemblyPlan, correctAssemblyReport, reassignInventory, reportAssembly } from '@/persistence/repository'
 
 const date = '2026-11-18T10:00:00.000Z'
 const item = (id = 'a', overrides: Partial<CompositionItem> = {}): CompositionItem => ({ id, country: 'Эфиопия', coffeeName: 'Гуджи', formatId: 'drip', quantityPerSet: 6, ...overrides })

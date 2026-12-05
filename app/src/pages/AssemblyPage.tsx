@@ -2,13 +2,14 @@ import { assemblyParticipantNames } from '@/domain/assemblyReports'
 import { canReportAssembly } from '@/ui/assemblyReportAvailability'
 import { useEffect, useState, type FormEvent } from 'react'
 import { AlertTriangle, ClipboardCheck, Minus, Plus } from 'lucide-react'
-import { useLocation, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { format, parseISO } from 'date-fns'
 import { useAppData } from '@/hooks/useAppData'
 import { cancelAssemblyTask, confirmAssemblyPlan, createAssemblyPlan, warnAdmin } from '@/persistence/actions'
 import { allocateStock, compositionCapacity, describeShortage, formatNumber, matchDemands, taskDemands } from '@/domain/calculations'
 import { assemblyStock } from '@/domain/moySkladAssemblyStock'
+import { moySkladSetName } from '@/domain/compositions'
 import { previewAssemblyReservation } from '@/domain/expectedOutput'
 import { QuickViewLink } from '@/ui/QuickViewLink'
 import type { AssemblyTask, ImportedComposition, ManualComposition } from '@/domain/types'
@@ -124,6 +125,7 @@ export default function AssemblyPage() {
         {!compositions.length ? <Empty title="Нет активных составов" text="Создайте или включите состав в одноимённом разделе." /> :
           <div className="card-grid">{compositions.map((composition) => {
             const selected = plan.some((entry) => entry.composition.id === composition.id)
+            const needsProduct = !composition.isDemo && !moySkladSetName(composition, data.settings.moySkladCatalog)
             const otherDemands = planEntries.filter((entry) => entry.composition.id !== composition.id && isPlanQuantity(entry.quantity))
               .flatMap((entry) => matchDemands(entry.composition.items, entry.quantity, entry.composition.kind))
             const physical = compositionCapacity(composition.items, inventory.map((lot) => ({ ...lot, reserved: 0 })))
@@ -153,13 +155,14 @@ export default function AssemblyPage() {
                     }} />
                   </Field>
                 </div>
-                <Button variant="secondary" disabled={!selected && !validQuantity} onClick={() => setPlan((current) => selected
+                <Button variant="secondary" disabled={!selected && (!validQuantity || needsProduct)} onClick={() => setPlan((current) => selected
                   ? current.filter((entry) => entry.composition.id !== composition.id)
                   : [...current, { composition }])}>
                   {selected ? <Minus size={17} aria-hidden="true" /> : <Plus size={17} aria-hidden="true" />}
                   {selected ? 'Убрать из плана' : 'В план'}
                 </Button>
               </div>
+              {needsProduct && <Link className="mt-2 inline-block text-sm underline" to={`/compositions?composition=${encodeURIComponent(composition.id)}`}>Привязать готовый набор в МоёмСкладе</Link>}
               <div role="status" className="mt-2 text-sm text-danger empty:hidden">
                 {!validQuantity ? 'Введите целое положительное количество' : short ? shortageLabel(capacity.maximum, quantity) : null}
               </div>

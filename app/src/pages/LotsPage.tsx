@@ -98,7 +98,7 @@ export default function LotsPage({ quickLot, onQuickClose }: {
   }
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    if (!unlocked || busy) return
+    if (!unlocked || busy || (!editing && !form.moySkladProductId)) return
     setBusy(true)
     try {
       const input = {
@@ -197,10 +197,10 @@ export default function LotsPage({ quickLot, onQuickClose }: {
     </>}
     {unlocked && (open || fromDashboard || editing) && <Modal title={editing ? "Редактировать лот" : "Новый лот"} onClose={() => { if (!busy) closeForm() }} wide>
       <form onSubmit={submit} className="grid gap-5">
-        {metadataOnly && <p className="notice">У лота есть производственные операции. Можно исправить страну, название и комментарий.</p>}
+        {metadataOnly && <p className="notice">По лоту уже есть производственные операции. Можно изменить комментарий или привязать товар МоегоСклада.</p>}
         <div className="form-grid">
           {editing && selectedLot?.moySkladProductId && <Field label="Товар МоегоСклада">
-            <Input readOnly value={selectedLot.moySkladProductName ?? catalog?.products.find(product => product.id === selectedLot.moySkladProductId)?.name ?? selectedLot.moySkladProductId} />
+            <Input readOnly value={catalog?.products.find(product => product.id === selectedLot.moySkladProductId)?.name ?? selectedLot.moySkladProductName ?? selectedLot.name} />
           </Field>}
           {catalog && (!editing || !selectedLot?.moySkladProductId) && <ProductSelector
             label="Товар МоегоСклада"
@@ -215,12 +215,8 @@ export default function LotsPage({ quickLot, onQuickClose }: {
               ...(!editing && { country: product ? 'МойСклад' : '', name: product?.name ?? '' }),
             }))}
           />}
-          {!catalog && Boolean(data.settings.moySkladSources?.drips.groups.length) &&
+          {!catalog && !selectedLot?.moySkladProductId &&
             <p className="text-sm text-muted">Словарь дрипов не загружен. Обновите его в админпанели МоегоСклада.</p>}
-          {(!catalog || editing) && <>
-          <Field label="Страна"><Input required value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} placeholder="Эфиопия" /></Field>
-          <Field label="Название лота"><Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Гуджи" /></Field>
-          </>}
 
           {!metadataOnly && <>
           <Field label="Дата обжарки"><Input type="date" required value={form.roastDate} onChange={(e) => setForm({ ...form, roastDate: e.target.value })} /></Field>
@@ -257,7 +253,7 @@ export default function LotsPage({ quickLot, onQuickClose }: {
         </div>}
         <div className="modal-actions">
           <Button type="button" variant="ghost" disabled={busy} onClick={closeForm}>Отмена</Button>
-          <Button disabled={busy || (!metadataOnly && Boolean(weightError)) || (!editing && Boolean(catalog) && !form.moySkladProductId)}>{busy ? 'Сохраняем…' : editing ? 'Сохранить изменения' : 'Создать лот и задачи'}</Button>
+          <Button disabled={busy || (!metadataOnly && Boolean(weightError)) || (!editing && !form.moySkladProductId)}>{busy ? 'Сохраняем…' : editing ? 'Сохранить изменения' : 'Создать лот и задачи'}</Button>
         </div>
       </form>
     </Modal>}

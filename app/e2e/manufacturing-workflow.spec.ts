@@ -1,3 +1,4 @@
+import { chooseCatalogProduct, seedCatalog } from './catalog-fixture'
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import type { AssemblyReport, AssemblyTask, BackupData, Employee, InventoryLot, InventoryTransaction, StockReservation } from '../src/domain/types'
@@ -10,16 +11,16 @@ const setName = 'Дегустационный набор'
 const secondSetName = 'Второй дегустационный набор'
 const thirdSetName = 'Третий дегустационный набор'
 const lots = [
-  { country: 'Эфиопия', name: 'Гуджи', weight: '0.5324' },
-  { country: 'Колумбия', name: 'Уила', weight: '0.5808' },
-  { country: 'Бразилия', name: 'Серрадо', weight: '0.5808' },
-  { country: 'Кения', name: 'Ньери', weight: '0.5808' },
+  { name: 'Гуджи', weight: '0.5324' },
+  { name: 'Уила', weight: '0.5808' },
+  { name: 'Серрадо', weight: '0.5808' },
+  { name: 'Ньери', weight: '0.5808' },
 ]
 const employees = [
   { last: 'Иванова', first: 'Анна' },
   { last: 'Петров', first: 'Максим' },
 ]
-const lotLabel = ({ country, name }: (typeof lots)[number]) => `${country} / ${name}`
+const lotLabel = ({ name }: (typeof lots)[number]) => `МойСклад / ${name}`
 const employeeLabel = ({ last, first }: (typeof employees)[number]) => `${last} ${first}`
 const goTo = (page: Page, name: string) => page.getByRole('link', { name, exact: true }).click()
 
@@ -75,6 +76,7 @@ test('производственный цикл с нуля: выпуск, FIFO,
   page.on('pageerror', (error) => errors.push(error.message))
   await page.clock.setFixedTime(new Date(`${shiftDate}T10:00:00`))
   await page.goto('/')
+  await seedCatalog(page, lots.map(lot => lot.name), [setName, secondSetName, thirdSetName])
 
   await test.step('Включить режим администратора и завести двух сотрудников', async () => {
     await unlock(page)
@@ -87,8 +89,7 @@ test('производственный цикл с нуля: выпуск, FIFO,
     for (const [index, lot] of lots.entries()) {
       await page.getByRole('button', { name: 'Новый лот' }).click()
       const dialog = page.getByRole('dialog', { name: 'Новый лот' })
-      await dialog.getByLabel('Страна', { exact: true }).fill(lot.country)
-      await dialog.getByLabel('Название лота').fill(lot.name)
+      await chooseCatalogProduct(dialog, 'Товар МоегоСклада', lot.name)
       await dialog.getByLabel('Дата обжарки').fill(roastDate)
       await dialog.getByLabel('Вес после обжарки, кг').fill(lot.weight)
       await dialog.getByLabel('Назначение 1', { exact: true }).selectOption({ label: '×16' })
@@ -140,19 +141,30 @@ test('производственный цикл с нуля: выпуск, FIFO,
     await goTo(page, 'Составы')
     await page.getByRole('button', { name: 'Google Sheets', exact: true }).click()
     const importedLots = ['Эфиопия / Гуджи (экспорт)', ...lots.slice(1).map(lotLabel)]
-    const csv = [`Набор,${setName},${secondSetName},${thirdSetName}`, ...importedLots.map((name, index) => `Страна ${index + 1} / локация ${index + 1},${name},${lotLabel(lots[index])},${lotLabel(lots[index])}`)].join('\n')
+    const sourceSetName = 'Заголовок из CSV'
+    const csv = [`Набор,${sourceSetName},${secondSetName},${thirdSetName}`, ...importedLots.map((name, index) => `Страна ${index + 1} / локация ${index + 1},${name},${lotLabel(lots[index])},${lotLabel(lots[index])}`)].join('\n')
     await page.getByLabel('CSV-данные').fill(csv)
     await page.getByRole('button', { name: 'Предпросмотр CSV' }).click()
     await page.getByRole('button', { name: 'Подтвердить импорт' }).click()
     await expect(page.getByText('Добавлено: 3 · Обновлено: 0 · Пропущено: 0', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: /Все составы/ }).click()
-    await page.getByRole('button', { name: `Открыть состав ${setName}` }).click()
-    const composition = page.getByRole('dialog', { name: setName })
+    await page.getByRole('button', { name: `Открыть состав ${sourceSetName}` }).click()
+    const composition = page.getByRole('dialog', { name: sourceSetName })
     await expect(composition.getByText(/Нет сопоставления/)).toBeVisible()
     await composition.getByLabel('Сопоставить Гуджи (экспорт)').selectOption({ label: lotLabel(lots[0]) })
     await expect(composition.getByText(/Нет сопоставления/)).toHaveCount(0)
     await expect(composition.getByText('10 наб.', { exact: true })).toBeVisible()
-    await composition.getByRole('button', { name: 'Закрыть' }).click()
+    await chooseCatalogProduct(composition, 'Готовый набор в МоёмСкладе', setName)
+    const namedComposition = page.getByRole('dialog', { name: setName })
+    await expect(namedComposition).toBeVisible()
+    await namedComposition.getByRole('button', { name: 'Закрыть' }).click()
+    for (const name of [secondSetName, thirdSetName]) {
+      await page.getByRole('button', { name: `Открыть состав ${name}` }).click()
+      const other = page.getByRole('dialog', { name })
+      await chooseCatalogProduct(other, 'Готовый набор в МоёмСкладе', name)
+      await expect(other.getByRole('combobox', { name: 'Готовый набор в МоёмСкладе, поиск' })).toHaveValue(name)
+      await other.getByRole('button', { name: 'Закрыть' }).click()
+    }
 
     await goTo(page, 'Сборка')
     await page.getByRole('button', { name: 'План', exact: true }).click()
@@ -405,6 +417,7 @@ test('производственный цикл с нуля: выпуск, FIFO,
 test('согласует выпуск для резерва и закрывает дефицит после раннего отчёта', async ({ page }) => {
   await page.clock.setFixedTime(new Date(`${shiftDate}T10:00:00`))
   await page.goto('/')
+  await seedCatalog(page, [lots[0].name], [lots[0].name])
   await unlock(page)
   await goTo(page, 'Сотрудники')
   for (const employee of employees) await addEmployee(page, employee)
@@ -413,8 +426,7 @@ test('согласует выпуск для резерва и закрывае�
   await goTo(page, 'Лоты')
   await page.getByRole('button', { name: 'Новый лот' }).click()
   const newLot = page.getByRole('dialog', { name: 'Новый лот' })
-  await newLot.getByLabel('Страна', { exact: true }).fill(lot.country)
-  await newLot.getByLabel('Название лота').fill(lot.name)
+  await chooseCatalogProduct(newLot, 'Товар МоегоСклада', lot.name)
   await newLot.getByLabel('Дата обжарки').fill(roastDate)
   await newLot.getByLabel('Вес после обжарки, кг').fill('0.2904')
   await newLot.getByLabel('Назначение 1').selectOption({ label: 'Лимита' })
@@ -425,7 +437,7 @@ test('согласует выпуск для резерва и закрывае�
   await goTo(page, 'Составы')
   await page.getByRole('button', { name: 'Ручной состав' }).click()
   await page.getByRole('combobox', { name: 'Тип', exact: true }).selectOption('limit')
-  await page.getByLabel('Название', { exact: true }).fill(lot.name)
+  await chooseCatalogProduct(page, 'Готовый набор в МоёмСкладе', lot.name)
   await page.getByLabel('Лот состава 1', { exact: true }).selectOption({ label: lotLabel(lot) })
   await page.getByLabel('Пакетов в наборе 1', { exact: true }).fill('6')
   await page.getByRole('button', { name: 'Сохранить состав' }).click()
@@ -440,7 +452,7 @@ test('согласует выпуск для резерва и закрывае�
   await expect(page.getByText(/не хватает 8 шт\./)).toBeVisible()
   await page.getByRole('button', { name: 'Согласовать резерв под выпуск' }).click()
   const consent = page.getByRole('dialog', { name: 'Согласовать резерв под ожидаемый выпуск' })
-  await expect(consent.getByRole('link', { name: /Эфиопия \/ Гуджи/ })).toBeVisible()
+  await expect(consent.getByRole('link', { name: /МойСклад \/ Гуджи/ })).toBeVisible()
   await consent.getByRole('button', { name: 'Закрыть', exact: true }).click()
   await goTo(page, 'Сток')
   await expectStock(page, 4, 0)
@@ -501,6 +513,7 @@ test('сохраняет 120 дрипов после ручной отметки
   test.setTimeout(40_000)
   await page.clock.setFixedTime(new Date(`${shiftDate}T10:00:00`))
   await page.goto('/')
+  await seedCatalog(page, [lots[0].name], [lots[0].name])
   await unlock(page)
   await goTo(page, 'Сотрудники')
   await addEmployee(page, employees[0])
@@ -508,8 +521,7 @@ test('сохраняет 120 дрипов после ручной отметки
   await page.getByRole('button', { name: 'Новый лот' }).click()
   const lot = lots[0]
   const dialog = page.getByRole('dialog', { name: 'Новый лот' })
-  await dialog.getByLabel('Страна', { exact: true }).fill(lot.country)
-  await dialog.getByLabel('Название лота').fill(lot.name)
+  await chooseCatalogProduct(dialog, 'Товар МоегоСклада', lot.name)
   await dialog.getByLabel('Дата обжарки').fill(roastDate)
   await dialog.getByLabel('Вес после обжарки, кг').fill('0.484')
   await dialog.getByRole('button', { name: 'Создать лот и задачи' }).click()

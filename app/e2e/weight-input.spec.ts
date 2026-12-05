@@ -5,6 +5,8 @@ test('вес лота и назначения можно стереть и вв�
   await page.getByRole('button', { name: 'Режим администратора' }).click()
 
   await page.getByRole('button', { name: 'Новый лот' }).click()
+  await expect(page.getByLabel('Название лота')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Создать лот и задачи' })).toBeDisabled()
 
   const lotWeight = page.getByLabel('Вес после обжарки, кг')
   const allocationWeight = page.getByLabel('Вес 1')

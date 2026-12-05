@@ -52,8 +52,8 @@ export function singleLotSetName(kind: ManualComposition['kind'], item?: Pick<Co
   return [item.country === 'МойСклад' ? '' : item.country.trim(), item.coffeeName.trim(), 'х6'].filter(Boolean).join(' ')
 }
 
-export function moySkladSetName(composition: Pick<ManualComposition | ImportedComposition, 'kind' | 'moySkladProductId'>, catalog?: MoySkladCatalog): string | undefined {
-  if (!isSingleLotSet(composition.kind) || !composition.moySkladProductId) return undefined
+export function moySkladSetName(composition: Pick<ManualComposition | ImportedComposition, 'moySkladProductId'>, catalog?: MoySkladCatalog): string | undefined {
+  if (!composition.moySkladProductId) return undefined
   return catalog?.products.find(product => product.id === composition.moySkladProductId && product.categories.includes('sets'))?.name
 }
 

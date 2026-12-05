@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { chooseCatalogProduct, seedCatalog } from './catalog-fixture'
 
 for (const width of [1440, 390]) {
   for (const theme of ['light', 'dark']) {
@@ -16,6 +17,8 @@ for (const width of [1440, 390]) {
       }
       await page.setViewportSize({ width, height: 950 })
       await page.goto('/today')
+      const name = 'Санта-Барбара — экспериментальная партия длительной ферментации'
+      await seedCatalog(page, [name])
       if (theme === 'dark') {
         await page.getByRole('button', { name: 'Включить тёмную тему' }).click()
         await expect(page.locator('html')).toHaveClass('dark')
@@ -39,9 +42,7 @@ for (const width of [1440, 390]) {
       await page.getByRole('link', { name: 'Сегодня', exact: true }).click()
       await page.getByRole('link', { name: 'Новый лот' }).click()
       const dialog = page.getByRole('dialog', { name: 'Новый лот' })
-      const name = 'Санта-Барбара — экспериментальная партия длительной ферментации'
-      await dialog.getByLabel('Страна').fill('Гондурас')
-      await dialog.getByLabel('Название лота').fill(name)
+      await chooseCatalogProduct(dialog, 'Товар МоегоСклада', name)
       await dialog.getByLabel('Дата обжарки').fill('2025-10-06')
       await dialog.getByRole('button', { name: 'Добавить назначение' }).click()
       await dialog.getByRole('button', { name: 'Добавить назначение' }).click()
@@ -50,7 +51,7 @@ for (const width of [1440, 390]) {
       await dialog.getByRole('button', { name: 'Создать лот и задачи' }).click()
       await expect(dialog).toHaveCount(0)
       await page.getByRole('link', { name: 'Сегодня', exact: true }).click()
-      const row = page.locator('.lot-panel').filter({ has: page.getByRole('heading', { name: `Гондурас / ${name}` }) }).locator('.shift-row').filter({ hasText: '×16' })
+      const row = page.locator('.lot-panel').filter({ has: page.getByRole('heading', { name: `МойСклад / ${name}` }) }).locator('.shift-row').filter({ hasText: '×16' })
       await expect(row).toContainText('Готово к фасовке')
       await capture('today')
       const preview = page.locator('.shift-preview-lot').filter({ hasText: name })
@@ -59,7 +60,7 @@ for (const width of [1440, 390]) {
       await expect(preview.locator('.shift-preview-row')).toHaveCount(3)
       await releaseLink.click()
       await expect(page).toHaveURL(/\/today$/)
-      await expect(release.getByRole('heading', { name: `Гондурас / ${name}` })).toBeVisible()
+      await expect(release.getByRole('heading', { name: `МойСклад / ${name}` })).toBeVisible()
       await expect(release.getByText(/Обычный дрип · ×16/)).toBeVisible()
       await expect(release.getByText('Осталось по плану')).toBeVisible()
       await page.keyboard.press('Escape')
@@ -77,10 +78,10 @@ for (const width of [1440, 390]) {
       await capture('production')
       await page.getByRole('link', { name: 'Открыть партии на стоке' }).click()
       await expect(page.getByRole('region', { name: 'Партии на стоке' }).getByText('Доступно', { exact: true })).toBeAttached()
-      const history = page.getByRole('button', { name: `История партии Гондурас / ${name}` })
+      const history = page.getByRole('button', { name: `История партии МойСклад / ${name}` })
       await history.focus()
       await page.keyboard.press('Enter')
-      const batch = page.getByRole('dialog', { name: `Гондурас / ${name}` })
+      const batch = page.getByRole('dialog', { name: `МойСклад / ${name}` })
       await expect(batch.getByText('Приход', { exact: true })).toBeVisible()
       await expect(batch.getByText('+20', { exact: true })).toBeVisible()
       await page.keyboard.press('Shift+Tab')

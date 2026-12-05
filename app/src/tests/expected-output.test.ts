@@ -1,9 +1,10 @@
+import { createTestLot as createLot, createTestAssemblyPlan as createAssemblyPlan } from './catalogFixture'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminSessionKey } from '@/domain/adminSession'
 import { expectedOutput, previewAssemblyReservation } from '@/domain/expectedOutput'
 import { DEFAULT_SETTINGS, type ManualComposition } from '@/domain/types'
 import { db, exportBackup, importBackup } from '@/persistence/db'
-import { addEmployee, cancelAssemblyTask, confirmAssemblyPlan, correctAssemblyReport, createAssemblyPlan, createLot, produce, reportAssembly, writeOffProduction } from '@/persistence/repository'
+import { addEmployee, cancelAssemblyTask, confirmAssemblyPlan, correctAssemblyReport, produce, reportAssembly, writeOffProduction } from '@/persistence/repository'
 import { readAppSnapshot } from '@/persistence/snapshot'
 
 const shiftDate = '2025-10-09'
