@@ -2,20 +2,25 @@ import { expect, test } from '@playwright/test'
 import { DEFAULT_SETTINGS, type MoySkladProduct } from '../src/domain/types'
 import { moySkladStockScope } from '../src/domain/moySkladAssemblyStock'
 
-test('показывает остатки по складу и позволяет выбрать складской дрип для состава', async ({ page }) => {
+test('разделяет сток по складам россыпи и наборов и позволяет выбрать складской дрип для состава', async ({ page }) => {
   const product = (index: number, name: string, category: 'drips' | 'sets' = 'drips'): MoySkladProduct => ({
     id: '00000000-0000-0000-0000-00000000000' + index,
     name, article: 'A-' + index, group: '', unit: 'шт.', type: 'product', active: true, categories: [category],
   })
   const products = [product(1, 'Бразилия'), product(2, 'Кения'), product(3, 'Перу'), product(4, 'Набор', 'sets')]
   const storeId = '00000000-0000-0000-0000-000000000005'
-  const source = { groups: [{ id: storeId, includeSubgroups: false }], storeIds: [storeId] }
+  const setsStoreId = '00000000-0000-0000-0000-000000000006'
+  const commonStoreId = '00000000-0000-0000-0000-000000000007'
+  const source = (id: string) => ({ groups: [{ id, includeSubgroups: false }], storeIds: [id, commonStoreId] })
   const timestamp = '2026-12-01T10:00:00.000Z'
   const settings = { ...DEFAULT_SETTINGS, moySkladCatalog: { updatedAt: timestamp, products },
-    moySkladSources: { drips: source, sets: source } }
+    moySkladSources: { drips: source(storeId), sets: source(setsStoreId) } }
   const stock = products.map(({ id }, index) => {
-    const quantity = [12, 4, 0, 0][index]
-    return { id, quantity, unit: 'шт.', stores: [{ storeId, name: 'Основной', quantity }] }
+    const quantity = [12, 4, 0, 8][index]
+    return { id, quantity, unit: 'шт.', stores: [
+      index === 3 ? { storeId: setsStoreId, name: 'Склад наборов', quantity } : { storeId, name: 'Основной', quantity },
+      { storeId: commonStoreId, name: 'Общий склад', quantity: 0 },
+    ] }
   })
   const report = { snapshotAt: timestamp, rows: products.map((row, index) => ({
     ...row, physical: stock[index].quantity, stores: stock[index].stores, storesUnit: 'шт.',
@@ -44,7 +49,7 @@ test('показывает остатки по складу и позволяе�
       quantity: 24, reserved: 0, manufacturedAt: timestamp, createdAt: timestamp, inBU: false }],
     importedCompositions: [],
   }
-  await page.route('**/inventory', async route => {
+  await page.route(url => url.pathname === '/inventory', async route => {
     const response = await route.fetch()
     const html = (await response.text()).replace('<head>', '<head><meta name="drip-girl-storage" content="server">')
     await route.fulfill({ response, body: html })
@@ -64,9 +69,30 @@ test('показывает остатки по складу и позволяе�
   await page.getByLabel('Сортировка товаров').selectOption('externalAsc')
   await expect(items.first()).toContainText('Кения')
   await page.getByLabel('Скрыть нулевые остатки').uncheck()
-  await expect(items).toHaveCount(4)
+  await expect(items).toHaveCount(3)
+  const warehouse = page.getByLabel('Склад МоегоСклада')
+  await expect(warehouse.locator('option')).toHaveText(['Все выбранные склады', 'Основной', 'Общий склад'])
   await page.setViewportSize({ width: 375, height: 812 })
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
+
+  const setsTab = page.getByRole('button', { name: 'Наборы дрипов', exact: true })
+  await setsTab.click()
+  await expect(setsTab).toHaveAttribute('aria-pressed', 'true')
+  await expect(warehouse.locator('option')).toHaveText(['Все выбранные склады', 'Склад наборов', 'Общий склад'])
+  await expect(warehouse).toHaveValue('')
+  await expect(items).toHaveCount(1)
+  await expect(items.first()).toContainText('8 наб.')
+  await items.first().locator('summary').click()
+  await expect(items.first().getByText('Склад наборов', { exact: true })).toBeVisible()
+  await expect(items.first().getByText('Основной', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Партии на стоке' })).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
+  await page.reload()
+  await expect(setsTab).toHaveAttribute('aria-pressed', 'true')
+  await expect(items).toHaveCount(1)
+  await page.goBack()
+  await expect(page.getByRole('button', { name: 'Россыпь дрипов', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(warehouse.locator('option')).toHaveText(['Все выбранные склады', 'Основной', 'Общий склад'])
 
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.route('**/api/repository/command/updateMoySkladEntry', route => route.fulfill({ json: false }))

@@ -45,8 +45,10 @@ export default function InventoryPage() {
   const { unlocked } = useAdmin()
   const skuMode = serverMode() && Boolean(data.settings.moySkladCatalog || data.settings.moySkladSources)
   const [params, setParams] = useSearchParams()
+  const tab = params.get('tab')
   const showTaskTab = unlocked && serverMode()
-  const posting = showTaskTab && params.get('tab') === 'tasks'
+  const posting = showTaskTab && tab === 'tasks'
+  const sets = tab === 'sets'
   const taskId = params.get('task')
   const [query, setQuery] = useState('')
   const [country, setCountry] = useState('')
@@ -140,21 +142,26 @@ export default function InventoryPage() {
 
   const heading = <>
     <PageHeader title="Сток" description="Физические остатки, активные резервы и история партий"
-      action={unlocked && !skuMode && <Button variant="secondary" disabled={refreshing} onClick={() => void refreshStock()}>{refreshing ? 'Обновляем…' : 'Обновить сток'}</Button>} />
-    {showTaskTab && <nav className="tabs mb-4" aria-label="Разделы стока">
-      <button type="button" className={!posting ? 'active' : ''} aria-pressed={!posting} onClick={() => setParams({})}>Остатки</button>
-      <button type="button" className={posting ? 'active' : ''} aria-pressed={posting} onClick={() => { if (!posting) setParams({ tab: 'tasks' }) }}>Задачи</button>
-    </nav>}
+      action={unlocked && !skuMode && !sets && <Button variant="secondary" disabled={refreshing} onClick={() => void refreshStock()}>{refreshing ? 'Обновляем…' : 'Обновить сток'}</Button>} />
+    <nav className="tabs mb-4" aria-label="Разделы стока">
+      <button type="button" className={!posting && !sets ? 'active' : ''} aria-pressed={!posting && !sets} onClick={() => setParams({})}>Россыпь дрипов</button>
+      <button type="button" className={sets ? 'active' : ''} aria-pressed={sets} onClick={() => { if (!sets) setParams({ tab: 'sets' }) }}>Наборы дрипов</button>
+      {showTaskTab && <button type="button" className={posting ? 'active' : ''} aria-pressed={posting} onClick={() => { if (!posting) setParams({ tab: 'tasks' }) }}>Задачи</button>}
+    </nav>
   </>
   if (posting) return <>{heading}<MoySkladPostingTasks data={data} history={params.get('status') === 'history'}
     onHistory={history => setParams(history ? { tab: 'tasks', status: 'history' } : { tab: 'tasks' })} /></>
+  const category = sets ? 'sets' : 'drips'
+  const skuStock = unlocked && skuMode ? <MoySkladSkuStock key={category} data={data} category={category} /> : null
+  if (sets) return <>{heading}{skuStock ?? <Empty title="Остатки наборов недоступны"
+    text={skuMode ? 'Войдите как администратор, чтобы посмотреть остатки наборов.' : 'Остатки готовых наборов загружаются из МоегоСклада в серверном режиме.'} />}</>
 
   return <>
     {heading}
     {!skuMode && (unlocked || data.settings.moySkladSyncedAt) && <p className="mb-3 text-sm text-muted">
       {data.settings.moySkladSyncedAt ? `Последнее обновление МоегоСклада ${dateLabel(data.settings.moySkladSyncedAt)}` : 'Остатки из МоегоСклада ещё не загружены.'}
     </p>}
-    {unlocked && skuMode && <MoySkladSkuStock data={data} />}
+    {skuStock}
     {refreshError && <p className="notice mb-3" role="alert">{refreshError}</p>}
     {taskId && <div className="notice release-result mb-5"><p>Партии выбранной производственной задачи</p><Link className="button button-secondary button-sm" to="/inventory">Весь сток</Link></div>}
     <div className="stats-strip"><div><span>Доступно</span><strong>{formatNumber(total - totalReserved)} шт.</strong></div><div><span>{skuMode ? 'Физический остаток партий' : 'Физический остаток'}</span><strong>{formatNumber(total)} шт.</strong></div><div><span>В резерве</span><strong>{formatNumber(totalReserved)} шт.</strong></div><div><span>Показано партий</span><strong>{filtered.length}</strong></div></div>

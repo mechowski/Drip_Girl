@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { formatNumber } from '@/domain/calculations'
-import type { MoySkladSkuStoreStock } from '@/domain/types'
+import type { CatalogCategory, MoySkladSkuStoreStock } from '@/domain/types'
 import type { AppData } from '@/hooks/useAppData'
 import type { MoySkladSkuReport } from '@/persistence/moySkladSku'
 import { serverCommand } from '@/persistence/remote'
@@ -21,7 +21,7 @@ function WarehouseStock({ stores, unit }: { stores: MoySkladSkuStoreStock[]; uni
   </dl>
 }
 
-export function MoySkladSkuStock({ data }: { data: AppData }) {
+export function MoySkladSkuStock({ data, category }: { data: AppData; category: CatalogCategory }) {
   const [result, setResult] = useState<StockReport>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -32,9 +32,8 @@ export function MoySkladSkuStock({ data }: { data: AppData }) {
   const request = useRef(0)
   const { moySkladSources, moySkladUnitsPerItem, moySkladSkuSnapshot } = data.settings
   const settingsRevision = JSON.stringify([moySkladSources, moySkladUnitsPerItem, moySkladSkuSnapshot?.startedAt])
-  const sourceNames = [['drips', 'дрипы'], ['sets', 'готовые наборы']] as const
-  const configured = sourceNames.filter(([key]) => moySkladSources?.[key].groups.length && moySkladSources[key].storeIds.length)
-  const missing = sourceNames.filter(([key]) => !configured.some(([configuredKey]) => key === configuredKey))
+  const source = moySkladSources?.[category]
+  const configured = Boolean(source?.groups.length && source.storeIds.length)
   const load = useCallback(async (refresh = false) => {
     const current = ++request.current
     setBusy(true)
@@ -50,9 +49,15 @@ export function MoySkladSkuStock({ data }: { data: AppData }) {
   }, [])
   useEffect(() => { void load() }, [load, settingsRevision])
   const query = search.trim().toLocaleLowerCase('ru')
-  const warehouses = new Map(result?.rows.flatMap(row => (row.stores ?? []).map(store => [store.storeId, store.name] as const)))
+  const inCategory = (store: MoySkladSkuStoreStock) => source?.storeIds.includes(store.storeId) ?? true
+  const products = result?.rows.filter(row => row.categories.includes(category)).map(row => ({
+    ...row,
+    stores: row.stores?.filter(inCategory),
+    observedStores: row.observedStores?.filter(inCategory),
+  }))
+  const warehouses = new Map(products?.flatMap(row => (row.stores ?? []).map(store => [store.storeId, store.name] as const)))
   const selectedWarehouse = warehouses.has(warehouse) ? warehouse : ''
-  const rows = result?.rows.map(row => ({
+  const rows = products?.map(row => ({
     row,
     local: row.localPhysical ?? 0,
     external: selectedWarehouse ? row.stores?.find(store => store.storeId === selectedWarehouse)?.quantity ?? null : row.physical,
@@ -71,16 +76,16 @@ export function MoySkladSkuStock({ data }: { data: AppData }) {
 
   return <Card className="grid gap-3 mb-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="font-semibold">Остатки дрипов и наборов</h2>
-      <Button size="sm" variant="secondary" disabled={busy || !configured.length} onClick={() => void load(true)}>
+      <h2 className="font-semibold">Остатки по товарам</h2>
+      <Button size="sm" variant="secondary" disabled={busy || !configured} onClick={() => void load(true)}>
         {busy ? 'Загружаем…' : 'Обновить остатки по товарам'}
       </Button>
     </div>
-    {missing.length > 0 && <p className="text-sm">Выберите группы и склады · {missing.map(([, label]) => label).join(', ')}.{' '}
+    {!configured && <p className="text-sm">Выберите группы и склады для этой категории.{' '}
       <Link to="/admin?section=moysklad" className="underline">Настройки МоегоСклада</Link>
     </p>}
     {result?.snapshotAt && <p className="text-sm text-muted">Обновлено {moment(result.snapshotAt)}{result.staleSnapshot && ' · настройки изменились'}</p>}
-    {configured.length > 0 && !result?.snapshotAt && !busy && <p className="text-sm text-muted">Снимок остатков ещё не загружен.</p>}
+    {configured && !result?.snapshotAt && !busy && <p className="text-sm text-muted">Снимок остатков ещё не загружен.</p>}
     {(error || result?.refreshError) && <p role="alert">{error || result?.refreshError}</p>}
     {result?.observedAt && <p className="text-sm text-muted">Получено {moment(result.observedAt)}{result.staleObserved && ' при прежних настройках'} · ожидает принятия в учёт.</p>}
     <div className="flex flex-wrap items-end gap-3">
@@ -107,7 +112,7 @@ export function MoySkladSkuStock({ data }: { data: AppData }) {
     {rows?.length ? <div>
       <div className="sku-stock-heading text-sm text-muted"><span>Товар</span><span>Дриповщица</span><span>МойСклад</span></div>
       <ul className="divide-y divide-border" aria-label="Остатки по товарам">{rows.map(({ row, local, external }) => {
-        const unit = row.categories.includes('sets') ? 'наб.' : 'шт.'
+        const unit = category === 'sets' ? 'наб.' : 'шт.'
         const externalUnit = selectedWarehouse ? row.storesUnit || 'ед.' : unit
         return <li key={row.id} className="min-w-0 [overflow-wrap:anywhere]">
           <details>
