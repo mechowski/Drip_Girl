@@ -6,16 +6,17 @@ import { useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { format, parseISO } from 'date-fns'
 import { useAppData } from '@/hooks/useAppData'
-import { cancelAssemblyTask, confirmAssemblyPlan, correctAssemblyReport, createAssemblyPlan, warnAdmin } from '@/persistence/actions'
+import { cancelAssemblyTask, confirmAssemblyPlan, createAssemblyPlan, warnAdmin } from '@/persistence/actions'
 import { allocateStock, compositionCapacity, describeShortage, formatNumber, matchDemands, taskDemands } from '@/domain/calculations'
 import { assemblyStock } from '@/domain/moySkladAssemblyStock'
 import { previewAssemblyReservation } from '@/domain/expectedOutput'
 import { QuickViewLink } from '@/ui/QuickViewLink'
-import type { AssemblyReport, AssemblyTask, ImportedComposition, ManualComposition } from '@/domain/types'
+import type { AssemblyTask, ImportedComposition, ManualComposition } from '@/domain/types'
 import { useAdmin } from '@/ui/AdminContext'
 import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Textarea } from '@/ui/components'
 
 import { AssemblyReportDialog } from '@/ui/AssemblyReportDialog'
+import { ShiftCorrectionDialog, type ShiftCorrection } from '@/ui/ShiftCorrectionDialog'
 
 type Composition = ImportedComposition | ManualComposition
 interface DraftItem { composition: Composition; comment?: string; jointAssembly?: boolean }
@@ -43,9 +44,7 @@ export default function AssemblyPage() {
   const [warningText, setWarningText] = useState('')
   const [cancelTask, setCancelTask] = useState<AssemblyTask>()
   const [cancelReason, setCancelReason] = useState('')
-  const [correction, setCorrection] = useState<AssemblyReport>()
-  const [correctionQuantity, setCorrectionQuantity] = useState(0)
-  const [correctionComment, setCorrectionComment] = useState('')
+  const [correction, setCorrection] = useState<ShiftCorrection>()
 
   const inventory = assemblyStock(data)
   const today = format(new Date(), 'yyyy-MM-dd')
@@ -236,7 +235,7 @@ export default function AssemblyPage() {
               return <div key={report.id} className="detail-line text-sm"><div><strong>{participants || 'Нулевой факт'} · {report.quantity} наб.</strong>
                 <p className="text-muted">{format(parseISO(report.createdAt), 'dd.MM.yyyy HH:mm')}{report.recordedBy === 'administrator' && ' · Внёс администратор'}</p>
                 {report.comment && <p className="text-muted">{report.comment}</p>}{report.correctionComment && <p className="text-muted">Исправлено с {report.previousQuantity}. {report.correctionComment}</p>}</div>
-                {unlocked && participants && <Button variant="ghost" size="sm" onClick={() => { setCorrection(report); setCorrectionQuantity(report.quantity); setCorrectionComment('') }}>Исправить отчёт</Button>}
+                {unlocked && participants && <Button variant="ghost" size="sm" onClick={() => setCorrection({ type: 'assembly', entry: report, task })}>Исправить отчёт</Button>}
               </div>
             })}</div>
           </details>}
@@ -278,13 +277,7 @@ export default function AssemblyPage() {
         setCancelTask(undefined)
       })}><div className="notice">Отчёты останутся в истории. Неиспользованный резерв будет освобождён.</div><Field label="Причина"><Textarea required value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} /></Field><Button variant="danger" disabled={busy}>Подтвердить отмену</Button></form>
     </Modal>}
-    {correction && unlocked && <Modal title="Исправление отчёта администратором" onClose={() => setCorrection(undefined)}>
-      <form className="grid gap-4" onSubmit={(event) => onFormSubmit(event, async () => {
-        await correctAssemblyReport(correction.id, correctionQuantity, correctionComment)
-        toast.success('Отчёт и детализация списаний исправлены')
-        setCorrection(undefined)
-      })}><div className="notice">Прежнее значение {correction.quantity}. Изменение стока и резерва сохранится в истории.</div><Field label="Новое количество наборов"><Input required type="number" min="0" step="1" value={correctionQuantity} onChange={(event) => setCorrectionQuantity(Number(event.target.value))} /></Field><Field label="Обязательный комментарий"><Textarea required value={correctionComment} onChange={(event) => setCorrectionComment(event.target.value)} /></Field><Button disabled={busy}>Сохранить исправление</Button></form>
-    </Modal>}
+    {correction && unlocked && <ShiftCorrectionDialog edit={correction} employees={data.employees} onClose={() => setCorrection(undefined)} />}
   </>
 }
 

@@ -485,6 +485,16 @@ test('согласует выпуск для резерва и закрывае�
   await goTo(page, 'Сборка')
   await expect(page.getByText('Под ожидаемый выпуск', { exact: true })).toHaveCount(0)
   await expect(page.getByText('Выполнено', { exact: true })).toBeVisible()
+  await page.getByText('Отчётов 1', { exact: true }).click()
+  await page.getByRole('button', { name: 'Исправить отчёт' }).click()
+  const correction = page.getByRole('dialog', { name: 'Исправить факт сборки' })
+  await correction.getByLabel('Новое количество').fill('1')
+  const save = correction.getByRole('button', { name: 'Сохранить исправление' })
+  await expect(save).toBeDisabled()
+  await correction.getByLabel('Причина исправления').fill('Уточнили фактическое количество')
+  await save.click()
+  await expect(correction).toHaveCount(0)
+  await expect(page.getByText(`${employees.map(employeeLabel).join(', ')} · 1 наб.`)).toBeVisible()
 })
 
 test('сохраняет 120 дрипов после ручной отметки и повторяет обновление при ошибке', async ({ page }) => {

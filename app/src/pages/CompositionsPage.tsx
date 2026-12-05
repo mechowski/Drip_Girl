@@ -474,7 +474,7 @@ export default function CompositionsPage() {
         </div>}
       </div>
     </Modal>}
-    {tab === 'manual' && <Card><h2 className="card-title">Ручные форматы</h2><p className="mt-2 max-w-2xl text-muted">×6 — шесть дрипов одного лота. Мега ×6 — шесть пакетов Мега. Подписка — шесть лотов по пять дрипов. Лимита — произвольные позиции и количество.</p><Button className="mt-5" onClick={createManual}>Создать ручной состав</Button></Card>}
+    {tab === 'manual' && <Card><h2 className="card-title">Ручные форматы</h2><p className="mt-2 max-w-2xl text-muted">×6 — шесть дрипов одного лота. Мега ×6 — шесть пакетов Мега. Подписка — шесть лотов по пять дрипов. Лимита — произвольные позиции и количество.</p></Card>}
     {tab === 'google' && <SheetImporter connection={connection} csvConnection={csvConnection} />}
     {unlocked && compositionEdit && <CompositionForm composition={compositionEdit === 'new' ? undefined : compositionEdit} data={data} onClose={(saved) => {
       setCompositionEdit(undefined)

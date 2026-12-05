@@ -9,7 +9,8 @@ import type { AppData } from '@/hooks/useAppData'
 import type { MoySkladSkuReport } from '@/persistence/moySkladSku'
 import { serverCommand } from '@/persistence/remote'
 import { MoySkladEntry } from './MoySkladEntry'
-import { Button, Card, Field, Input } from './components'
+import { Card, Input } from './components'
+import { PostingCheckbox, PostingEditor, PostingLink, PostingQuantityButton } from './MoySkladPostingControls'
 
 const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Moscow' })
 
@@ -43,22 +44,13 @@ function AssemblyPosting({ report, linked }: { report: AssemblyReport; linked: b
 
   const href = report.moySkladLink ?? ''
   return <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-    <label className="check-filter min-h-9">
-      <input type="checkbox" disabled={busy || !linked} checked={marked === report.quantity}
-        onChange={event => void save(event.target.checked ? report.quantity : 0, href)} /> Проведено в МС
-    </label>
-    {linked && <Button variant="ghost" size="sm" onClick={() => { setEdit('quantity'); setDraft(String(marked)) }}>Указать проведённое количество</Button>}
-    {href && <a className="text-sm underline" href={href} target="_blank" rel="noreferrer">Техоперация в МоемСкладе</a>}
-    <Button variant="ghost" size="sm" onClick={() => { setEdit('link'); setDraft(href) }}>{href ? 'Изменить ссылку' : 'Добавить ссылку на техоперацию'}</Button>
-    {edit && <form className="grid basis-full gap-2" onSubmit={event => {
-      event.preventDefault()
-      void (edit === 'link' ? save(marked, draft) : save(Number(draft), href))
-    }}>
-      {edit === 'link'
-        ? <Field label="Ссылка на техоперацию"><Input type="url" value={draft} onChange={event => setDraft(event.target.value)} /></Field>
-        : <Field label="Проведено, наб."><Input type="number" min={0} max={report.quantity} step={1} required value={draft} onChange={event => setDraft(event.target.value)} /></Field>}
-      <div className="flex gap-2"><Button disabled={busy}>Сохранить</Button><Button type="button" variant="ghost" disabled={busy} onClick={() => setEdit(undefined)}>Отмена</Button></div>
-    </form>}
+    <PostingCheckbox disabled={busy || !linked} checked={marked === report.quantity}
+      onChange={checked => void save(checked ? report.quantity : 0, href)} />
+    {linked && <PostingQuantityButton onClick={() => { setEdit('quantity'); setDraft(String(marked)) }} />}
+    <PostingLink href={href} onEdit={() => { setEdit('link'); setDraft(href) }} />
+    {edit && <PostingEditor draft={draft} quantity={edit === 'quantity' ? { max: report.quantity, unit: 'наб.' } : undefined}
+      busy={busy} fullWidth cancelDisabled={busy} onChange={setDraft} onCancel={() => setEdit(undefined)}
+      onSave={() => void (edit === 'link' ? save(marked, draft) : save(Number(draft), href))} />}
     {error && <p className="basis-full text-danger" role="alert">{error}</p>}
   </div>
 }

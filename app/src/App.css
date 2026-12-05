@@ -202,12 +202,12 @@
   .topbar-actions .button { width: 44px; padding: 0; font-size: 0; }
   .topbar-actions { gap: 4px; }
   .content { padding: 22px 16px calc(96px + env(safe-area-inset-bottom)); }
-  .page-header { flex-wrap: wrap; align-items: flex-start; margin-bottom: 24px; }
+  .page-header { flex-wrap: wrap; align-items: flex-start; }
   .page-header h1 { font-size: 32px; }
   .page-header p { font-size: 14px; }
   .page-header .button { min-width: 44px; max-width: 100%; padding: 8px 12px; white-space: normal; }
   .form-grid, .filters { grid-template-columns: 1fr; }
-  .metric-row, .metric-row.four { grid-template-columns: repeat(2, 1fr); }
+  .metric-row { grid-template-columns: repeat(2, 1fr); }
   .stats-strip, .stats-strip.shift-totals-operator { grid-template-columns: repeat(2, 1fr); gap: 10px; }
   .stats-strip.three { grid-template-columns: repeat(3, 1fr); gap: 1px; }
   .stats-strip > div { padding: 12px; }

@@ -27,7 +27,18 @@ test('показывает остатки по складу и позволяе�
       startedAt: timestamp, fetchedAt: timestamp, scope: moySkladStockScope(settings), rows: stock,
     } },
     lots: [{ id: 'mega-lot', country: 'Эфиопия', name: 'Мега Гуджи', roastDate: '2026-12-01',
-      weightKg: 12.5, degassingDays: 3, createdAt: timestamp }],
+      weightKg: 12.5, degassingDays: 3, createdAt: timestamp },
+    { id: 'release-lot', country: 'Перу', name: 'Тестовый выпуск', roastDate: '2026-12-01',
+      weightKg: 12.5, degassingDays: 3, createdAt: timestamp, moySkladProductId: products[2].id }],
+    productionEntries: [{ id: 'release', taskId: 'release-task', lotId: 'release-lot', quantity: 24,
+      responsibleId: '', coefficientSnapshot: 100, createdAt: timestamp }],
+    assemblyTasks: [{ id: 'assembly', planId: 'plan', compositionId: 'composition', compositionKind: 'x6',
+      name: 'Тестовый набор', plannedQuantity: 4, completedQuantity: 4, status: 'completed',
+      productionDate: '2026-12-01', createdAt: timestamp, moySkladProductId: products[3].id,
+      compositionSnapshot: [{ id: 'item', formatId: 'drip', country: 'Перу', coffeeName: 'Тестовый выпуск',
+        quantityPerSet: 6, moySkladProductId: products[2].id }] }],
+    assemblyReports: [{ id: 'report', taskId: 'assembly', quantity: 4, deductions: [],
+      productionDate: '2026-12-01', createdAt: timestamp }],
     inventory: [{ id: 'mega-batch', sourceLotId: 'mega-lot', productionTaskId: 'mega-task',
       country: 'Эфиопия', coffeeName: 'Мега Гуджи', formatId: 'mega', purpose: 'Мега ×6',
       quantity: 24, reserved: 0, manufacturedAt: timestamp, createdAt: timestamp, inBU: false }],
@@ -58,21 +69,44 @@ test('показывает остатки по складу и позволяе�
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
 
   await page.setViewportSize({ width: 1440, height: 900 })
+  await page.route('**/api/repository/command/updateMoySkladEntry', route => route.fulfill({ json: false }))
+  await page.route('**/api/repository/command/markMoySkladAssembly', route => route.fulfill({ json: null }))
+  await page.getByRole('button', { name: 'Задачи', exact: true }).click()
+  const release = page.getByRole('listitem').filter({ hasText: 'Тестовый выпуск' })
+  const assembly = page.getByRole('listitem').filter({ hasText: 'Тестовый набор' })
+  await release.getByRole('button', { name: 'Указать проведённое количество' }).click()
+  await release.getByRole('spinbutton', { name: 'Проведено, шт.' }).fill('3')
+  const releaseSave = page.waitForRequest('**/api/repository/command/updateMoySkladEntry')
+  await release.getByRole('button', { name: 'Сохранить количество' }).click()
+  expect((await releaseSave).postDataJSON()).toEqual(['release', 3, ''])
+  await expect(release.getByRole('spinbutton')).toHaveCount(0)
+
+  const href = 'https://online.moysklad.ru/app/#operation'
+  await assembly.getByRole('button', { name: 'Добавить ссылку на техоперацию' }).click()
+  await assembly.getByLabel('Ссылка на техоперацию').fill(href)
+  const assemblySave = page.waitForRequest('**/api/repository/command/markMoySkladAssembly')
+  await assembly.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  expect((await assemblySave).postDataJSON()).toEqual(['report', 0, href])
+  await expect(assembly.getByLabel('Ссылка на техоперацию')).toHaveCount(0)
+
   await page.getByRole('link', { name: 'Составы', exact: true }).click()
   await page.getByRole('button', { name: 'Ручной состав' }).click()
   const ingredients = page.getByLabel('Лот состава 1')
   await ingredients.selectOption('moysklad-sku:' + products[0].id)
   await expect(page.getByRole('button', { name: 'Сохранить состав' })).toBeDisabled()
-  await page.getByRole('combobox', { name: 'Готовый набор в МоёмСкладе, поиск' }).fill('A-4')
-  await page.getByRole('option', { name: /Набор/ }).click()
+  const productSearch = page.getByRole('combobox', { name: 'Готовый набор в МоёмСкладе, поиск' })
+  await productSearch.fill('A-4')
+  await expect(page.getByRole('option', { name: /Набор/ })).toBeVisible()
+  await productSearch.press('Enter')
   await expect(page.getByLabel('Название', { exact: true })).toHaveValue(products[3].name)
   await expect(page.getByRole('button', { name: 'Сохранить состав' })).toBeEnabled()
   await page.getByRole('combobox', { name: 'Тип', exact: true }).selectOption('mega6')
   await page.getByRole('button', { name: /Снять выбор: Набор/ }).click()
   await ingredients.selectOption('mega-lot')
   await expect(page.getByRole('button', { name: 'Сохранить состав' })).toBeDisabled()
-  await page.getByRole('combobox', { name: 'Готовый набор в МоёмСкладе, поиск' }).fill('A-4')
-  await page.getByRole('option', { name: /Набор/ }).click()
+  await productSearch.fill('A-4')
+  await expect(page.getByRole('option', { name: /Набор/ })).toBeVisible()
+  await productSearch.press('Enter')
   await expect(page.getByLabel('Название', { exact: true })).toHaveValue(products[3].name)
   await expect(page.getByRole('button', { name: 'Сохранить состав' })).toBeEnabled()
   await page.setViewportSize({ width: 375, height: 812 })

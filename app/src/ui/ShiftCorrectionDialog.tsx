@@ -36,7 +36,10 @@ export function ShiftCorrectionDialog({ edit, employees, onClose }: { edit: Shif
 
   return <Modal title={edit.type === 'production' ? 'Исправить выпуск' : 'Исправить факт сборки'} onClose={() => { if (!busy) onClose() }}>
     <form className="grid gap-4" onSubmit={save}>
-      <p className="notice">Прежнее количество {edit.entry.quantity} {edit.type === 'production' ? 'шт.' : 'наб.'}</p>
+      <p className="notice">
+        Прежнее количество {edit.entry.quantity} {edit.type === 'production' ? 'шт.' : 'наб.'}
+        {edit.type === 'assembly' && ' Изменение стока и резерва сохранится в истории.'}
+      </p>
       <Field label="Новое количество"><Input type="number" min="0" step="1" required value={quantity} onChange={(event) => setQuantity(event.target.value)} /></Field>
       {needsParticipants && edit.type === 'assembly' && <AssemblyParticipants employees={employees} joint={edit.task.jointAssembly} selected={participants} onChange={setParticipants} />}
       <Field label="Причина исправления"><Textarea required value={reason} onChange={(event) => setReason(event.target.value)} /></Field>

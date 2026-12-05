@@ -166,14 +166,16 @@ export default function LotsPage({ quickLot, onQuickClose }: {
     .sort((a, b) => sort === 'oldest' ? a.createdAt.localeCompare(b.createdAt) : sort === 'weight' ? b.weightKg - a.weightKg : b.createdAt.localeCompare(a.createdAt))
   const totalWeight = data.lots.reduce((sum, lot) => sum + lot.weightKg, 0)
 
+  const newLotButton = unlocked && <Button onClick={openForm}><Plus size={18} />Новый лот</Button>
+
   return <>
     {!quickLot && <>
-    <PageHeader title="Лоты кофе" description={`${data.lots.length} лотов · всего ${formatNumber(totalWeight)} кг после обжарки`} action={unlocked && <Button onClick={openForm}><Plus size={18} />Новый лот</Button>} />
+    <PageHeader title="Лоты кофе" description={`${data.lots.length} лотов · всего ${formatNumber(totalWeight)} кг после обжарки`} action={data.lots.length > 0 && newLotButton} />
     <div className="filter-pills" aria-label="Фильтры лотов">
       {['Все', ...data.settings.purposes].map((item) => <button type="button" key={item} className={purpose === item ? 'active' : ''} aria-pressed={purpose === item} onClick={() => setPurpose(item)}>{item}</button>)}
       <select className="field-control" aria-label="Сортировка лотов" value={sort} onChange={(event) => setSort(event.target.value)}><option value="newest">Сначала новые</option><option value="oldest">Сначала старые</option><option value="weight">По убыванию веса</option></select>
     </div>
-    {data.lots.length === 0 ? <Empty title="Пока нет лотов" text={unlocked ? "Зарегистрируйте первый обжаренный лот — система рассчитает выход и производственные даты." : "Зарегистрированные лоты появятся здесь."} action={unlocked && <Button onClick={openForm}>Создать лот</Button>} /> : visibleLots.length === 0 ? <Empty title="Лотов с таким назначением нет" text="Выберите другой фильтр, чтобы увидеть доступные лоты." action={<Button variant="secondary" onClick={() => setPurpose('Все')}>Показать все</Button>} /> : <Card className="stock-journal"><table className="stock-table lots-table" aria-label="Журнал лотов">
+    {data.lots.length === 0 ? <Empty title="Пока нет лотов" text={unlocked ? "Зарегистрируйте первый обжаренный лот — система рассчитает выход и производственные даты." : "Зарегистрированные лоты появятся здесь."} action={newLotButton} /> : visibleLots.length === 0 ? <Empty title="Лотов с таким назначением нет" text="Выберите другой фильтр, чтобы увидеть доступные лоты." action={<Button variant="secondary" onClick={() => setPurpose('Все')}>Показать все</Button>} /> : <Card className="stock-journal"><table className="stock-table lots-table" aria-label="Журнал лотов">
       <thead><tr><th scope="col">Лот</th><th scope="col">Обжарка</th><th scope="col" className="stock-number">Вес</th><th scope="col">Готовность</th><th scope="col">Назначения</th><th scope="col"><span className="sr-only">Действие</span></th></tr></thead>
       <tbody>{visibleLots.map((lot) => {
         const tasks = data.productionTasks.filter((task) => task.lotId === lot.id)
