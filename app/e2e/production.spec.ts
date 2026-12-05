@@ -44,7 +44,7 @@ test('сквозной производственный сценарий с со
   await expect(close.getByText('Остаток задания 1 наб.', { exact: true })).toBeVisible()
   await close.getByRole('button', { name: 'Подтвердить завершение' }).click()
   await expect(page.getByText('День завершён, отчёт сохранён в архив')).toBeVisible()
-  await expect(page.locator('aside .surface button')).toHaveCount(1)
+  await expect(page.getByRole('complementary', { name: 'Архив' }).getByRole('button')).toHaveCount(1)
   await page.getByRole('link', { name: 'Сборка', exact: true }).click()
   const transferred = page.locator('.surface').filter({ hasText: 'Восточная коллекция ×16' })
   await expect(transferred.getByText('Перенесено', { exact: true })).toBeVisible()

@@ -42,7 +42,7 @@ export default function EmployeesPage() {
 
   return <>
     <PageHeader title="Сотрудники" description="Справочник участка" action={<Button onClick={() => setAddOpen(true)}><UserPlus size={17} aria-hidden="true" />Добавить сотрудника</Button>} />
-    <div className="mb-4 max-w-sm"><Input type="search" aria-label="Поиск сотрудника" placeholder="Фамилия или имя" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+    <div className="mb-4 max-w-sm"><Field label="Поиск сотрудника"><Input type="search" placeholder="Фамилия или имя" value={query} onChange={(event) => setQuery(event.target.value)} /></Field></div>
     {!employees.length ? <Empty title={search ? 'Сотрудники не найдены' : 'Справочник пуст'} text={search ? 'Проверьте написание имени или фамилии.' : 'Добавьте сотрудника для назначения задач и приёма отчётов.'} /> :
       <Card className="stock-journal"><table className="stock-table" aria-label="Справочник сотрудников">
         <thead><tr><th scope="col">Сотрудник</th><th scope="col">Состояние</th><th scope="col" className="stock-number">Отчёты</th><th scope="col"><span className="sr-only">Действие</span></th></tr></thead>

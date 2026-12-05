@@ -47,7 +47,7 @@ export function ShiftCalendar({ now, entries, full = false, initialDay, isWorkin
       aria-label={`${format(date, 'd MMMM yyyy', { locale: ru })}, ${full ? 'событий' : 'задач'}: ${count}`} onClick={() => setSelected(date)}>
       <span className="shift-calendar-day-top">
         <time dateTime={key}>{date.getDate()}</time>
-        <span className="shift-calendar-count" aria-hidden="true">{count || '–'}</span>
+        {count > 0 && <span className="shift-calendar-count" aria-hidden="true">{count}</span>}
       </span>
       {full && count > 0 && <span className="calendar-cell-events" aria-hidden="true">
         {dayEntries.slice(0, 2).map((entry, index) => <span className="calendar-cell-event" key={entry.id}>

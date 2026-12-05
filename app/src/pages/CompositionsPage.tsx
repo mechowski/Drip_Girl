@@ -419,11 +419,11 @@ export default function CompositionsPage() {
 
   return <>
     <PageHeader title="Составы наборов" description="Google Sheets, ручные наборы и сопоставление со стоком" action={unlocked && <Button onClick={createManual}><Plus size={18} />Ручной состав</Button>} />
-    <div className="tabs mb-5">
-      <button className={tab === 'all' ? 'active' : ''} onClick={() => setTab('all')}>Все составы <span>{compositions.length}</span></button>
+    <div className="tabs mb-5" role="group" aria-label="Разделы составов">
+      <button type="button" aria-pressed={tab === 'all'} onClick={() => setTab('all')}>Все составы <span>{compositions.length}</span></button>
       {unlocked && <>
-        <button className={tab === 'manual' ? 'active' : ''} onClick={() => setTab('manual')}>Редактор</button>
-        <button className={tab === 'google' ? 'active' : ''} onClick={() => setTab('google')}>Google Sheets</button>
+        <button type="button" aria-pressed={tab === 'manual'} onClick={() => setTab('manual')}>Редактор</button>
+        <button type="button" aria-pressed={tab === 'google'} onClick={() => setTab('google')}>Google Sheets</button>
       </>}
     </div>
     {tab === 'all' && (!compositions.length ? <Empty title="Нет составов" text={unlocked ? "Подключите Google Sheets или создайте ручной набор." : "Добавленные составы появятся здесь."} action={unlocked && <Button onClick={() => setTab('google')}>Подключить таблицу</Button>} /> :

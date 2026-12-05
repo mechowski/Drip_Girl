@@ -115,9 +115,9 @@ export default function AssemblyPage() {
 
   return <>
     <PageHeader title="Сборка" description="Расчёт наборов, дневной план и задания участку" />
-    {unlocked && <div className="filter-pills mb-5" aria-label="Раздел сборки">
-      <Button variant="secondary" aria-pressed={activeTab === 'tasks'} onClick={() => switchTab('tasks')}>Задания</Button>
-      <Button variant="secondary" aria-pressed={activeTab === 'plan'} onClick={() => switchTab('plan')}>План</Button>
+    {unlocked && <div className="tabs mb-5" role="group" aria-label="Раздел сборки">
+      <button type="button" aria-pressed={activeTab === 'tasks'} onClick={() => switchTab('tasks')}>Задания</button>
+      <button type="button" aria-pressed={activeTab === 'plan'} onClick={() => switchTab('plan')}>План</button>
     </div>}
     {activeTab === 'plan' && unlocked && <>
       <section>

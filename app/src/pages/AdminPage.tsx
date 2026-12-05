@@ -406,8 +406,8 @@ export default function AdminPage() {
   }
   return <>
     <PageHeader title="Админпанель" description="Настройки производства, резервные копии и журнал событий" />
-    <div className="filter-pills mb-5" aria-label="Раздел админпанели">
-      {(serverMode() ? [...sections, { id: 'moysklad', label: 'МойСклад' }] : sections).map(({ id, label }) => <Button key={id} variant="secondary" aria-pressed={section === id} onClick={() => setParams(id === 'settings' ? {} : { section: id })}>{label}</Button>)}
+    <div className="tabs mb-5" role="group" aria-label="Раздел админпанели">
+      {(serverMode() ? [...sections, { id: 'moysklad', label: 'МойСклад' }] : sections).map(({ id, label }) => <button type="button" key={id} aria-pressed={section === id} onClick={() => setParams(id === 'settings' ? {} : { section: id })}>{label}</button>)}
     </div>
     {section === 'settings' && <div className="grid gap-5">
       <Card>

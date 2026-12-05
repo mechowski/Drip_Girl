@@ -1,9 +1,7 @@
 import { loginServer, logoutServer, serverMode, storageChanged } from '@/persistence/remote'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router'
-import { Archive, Boxes, CalendarDays, ClipboardList, Coffee, Database, Factory, Layers3, LayoutDashboard, LockKeyhole, Menu, Moon, ShieldCheck, Sun, Users } from 'lucide-react'
-import { format } from 'date-fns'
-import { ru } from 'date-fns/locale'
+import { Archive, Boxes, CalendarDays, ChevronRight, ClipboardList, Coffee, Database, Factory, Layers3, LayoutDashboard, LockKeyhole, LogOut, Menu, Moon, ShieldCheck, Sun, Users } from 'lucide-react'
 import { toast, Toaster } from 'sonner'
 import { MotionConfig } from 'framer-motion'
 import { useAppData } from '@/hooks/useAppData'
@@ -59,7 +57,9 @@ function Shell() {
   const [mobileMenu, setMobileMenu] = useState(false)
   const unread = unlocked ? data.warnings.filter((item) => !item.read).length : 0
   const visibleManagement = managementNavigation.filter((item) => unlocked || !item.adminOnly)
-  const now = new Date()
+  const activeSection = productionNavigation.find((item) => item.to === location.pathname)
+  const activePage = activeSection ?? visibleManagement.find((item) => item.to === location.pathname)
+  const inMobileMenu = !!activePage && !mobileNavigation.some((item) => item.to === activePage.to)
   useEffect(() => { document.documentElement.classList.toggle('dark', data.settings.theme === 'dark'); document.documentElement.style.colorScheme = data.settings.theme }, [data.settings.theme])
   useSheetRefresh(data.sheetConnections)
   useMoySkladRefresh()
@@ -78,18 +78,30 @@ function Shell() {
       toast.error('Не удалось сохранить тему')
     })
   }
-  const navItems = (items: typeof productionNavigation) => items.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === '/'}><Icon size={18} /><span>{label}</span>{label === 'Админпанель' && unread > 0 && <b>{unread}</b>}</NavLink>)
+  const navItems = (items: typeof productionNavigation) => items.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === '/'}><Icon size={18} aria-hidden="true" /><span>{label}</span>{to === '/admin' && unread > 0 && <b aria-label={`Непрочитанных предупреждений: ${unread}`}>{unread}</b>}</NavLink>)
   return <div className="app-shell">
+    <a className="skip-link" href="#main-content" onClick={(event) => {
+      event.preventDefault()
+      document.getElementById('main-content')?.focus()
+    }}>К содержанию</a>
     <aside className="sidebar">
-      <button className="brand" onClick={() => navigate('/today')}><span className="brand-mark"><Coffee size={23} /></span><span><strong>Дриповщица</strong></span></button>
+      <button className="brand" type="button" onClick={() => navigate('/today')}><span className="brand-mark"><Coffee size={23} aria-hidden="true" /></span><strong>Дриповщица</strong></button>
       <div className="nav-section">Рабочая смена</div><nav className="side-nav" aria-label="Производственная навигация">{navItems(productionNavigation)}</nav>
       <div className="nav-section">Управление</div><nav className="side-nav" aria-label="Навигация управления">{navItems(visibleManagement)}</nav>
       <div className="sidebar-note"><Database size={16} aria-hidden="true" />{serverMode() ? 'Серверное хранение' : 'Локальное хранение'}</div>
     </aside>
     <div className="main-column">
-      <header className="topbar"><div className="mobile-brand"><Coffee size={20} /><strong>Дриповщица</strong></div><div className="topbar-context"><CalendarDays size={17} aria-hidden="true" /><time dateTime={format(now, 'yyyy-MM-dd')}>{format(now, 'EEEE, d MMMM', { locale: ru })}</time></div><div className="topbar-actions"><button className="icon-button topbar-icon" disabled={data.loading} onClick={toggleTheme} aria-label={data.settings.theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}>{data.settings.theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>{serverMode() && <Button variant="secondary" size="sm" onClick={() => void logoutServer().then(() => window.dispatchEvent(new Event(storageChanged)))}>Выйти</Button>}{unlocked && <WarningsDropdown key={location.key} warnings={data.warnings} unread={unread} />}
-        <Button variant={unlocked ? 'primary' : 'secondary'} size="sm" disabled={data.loading} aria-pressed={unlocked} onClick={unlocked ? lock : requestUnlock}><LockKeyhole size={16} aria-hidden="true" />Режим администратора</Button></div></header>
-      <main className="content">
+      <header className="topbar">
+        <button className="brand mobile-brand" type="button" onClick={() => navigate('/today')}><span className="brand-mark"><Coffee size={19} aria-hidden="true" /></span><strong>Дриповщица</strong></button>
+        <div className="topbar-context">{activePage && <><span>{activeSection ? 'Рабочая смена' : 'Управление'}</span><ChevronRight size={14} aria-hidden="true" /><strong>{activePage.label}</strong></>}</div>
+        <div className="topbar-actions">
+          <button className="icon-button topbar-icon" type="button" disabled={data.loading} onClick={toggleTheme} aria-label={data.settings.theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}>{data.settings.theme === 'dark' ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}</button>
+          {serverMode() && <Button variant="secondary" size="sm" onClick={() => void logoutServer().then(() => window.dispatchEvent(new Event(storageChanged)))}><LogOut size={16} aria-hidden="true" />Выйти</Button>}
+          {unlocked && <WarningsDropdown key={location.key} warnings={data.warnings} unread={unread} />}
+          <Button variant={unlocked ? 'primary' : 'secondary'} size="sm" disabled={data.loading} aria-pressed={unlocked} onClick={unlocked ? lock : requestUnlock}><LockKeyhole size={16} aria-hidden="true" />Режим администратора</Button>
+        </div>
+      </header>
+      <main className="content" id="main-content" tabIndex={-1}>
         <Suspense key={`${location.pathname}:${unlocked}`} fallback={<Loading />}>
           {data.loading ? <Loading /> : <QuickViews><Routes>
             <Route path="/today" element={<DashboardPage />} />
@@ -107,8 +119,8 @@ function Shell() {
         </Suspense>
       </main>
     </div>
-    <nav className="bottom-nav" aria-label="Мобильная навигация">{mobileNavigation.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === '/'}><Icon size={20} /><span>{label}</span></NavLink>)}<button onClick={() => setMobileMenu(true)}><Menu size={20} /><span>Ещё</span></button></nav>
-    {mobileMenu && <Modal title="Все разделы" onClose={() => setMobileMenu(false)}><div className="mobile-menu-grid">{[productionNavigation[1], ...visibleManagement].map(({ to, label, icon: Icon }) => <button key={to} onClick={() => { navigate(to); setMobileMenu(false) }}><Icon size={21} /><span>{label}</span></button>)}</div></Modal>}
+    <nav className="bottom-nav" aria-label="Мобильная навигация">{navItems(mobileNavigation)}<button type="button" className={inMobileMenu ? 'active' : undefined} aria-haspopup="dialog" aria-expanded={mobileMenu} onClick={() => setMobileMenu(true)}><Menu size={20} aria-hidden="true" /><span>Ещё</span></button></nav>
+    {mobileMenu && <Modal title="Все разделы" onClose={() => setMobileMenu(false)}><div className="mobile-menu-grid">{[productionNavigation[1], ...visibleManagement].map(({ to, label, icon: Icon }) => <button type="button" key={to} aria-current={to === location.pathname ? 'page' : undefined} onClick={() => { navigate(to); setMobileMenu(false) }}><Icon size={21} aria-hidden="true" /><span>{label}</span></button>)}</div></Modal>}
     <LoginModal /><Toaster position="top-right" richColors closeButton />
   </div>
 }

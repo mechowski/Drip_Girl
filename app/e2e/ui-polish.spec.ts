@@ -1,5 +1,36 @@
 import { test, expect } from '@playwright/test'
 
+test('клавиатура пропускает навигацию и возвращается на кнопку после диалога', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/today')
+  await expect(page.getByRole('heading', { name: 'Сегодня' })).toBeVisible()
+
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('link', { name: 'К содержанию' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('main')).toBeFocused()
+  await expect(page).toHaveURL(/\/today$/)
+
+  await page.getByRole('button', { name: 'Режим администратора' }).click()
+  const more = page.getByRole('button', { name: 'Ещё', exact: true })
+  await more.click()
+  const menu = page.getByRole('dialog', { name: 'Все разделы' })
+  await menu.getByRole('button', { name: 'Сотрудники' }).click()
+  await expect(page.getByRole('heading', { name: 'Сотрудники' })).toBeVisible()
+  await more.click()
+  await expect(menu.getByRole('button', { name: 'Сотрудники' })).toHaveAttribute('aria-current', 'page')
+  await page.keyboard.press('Escape')
+  await expect(more).toBeFocused()
+
+  const add = page.getByRole('button', { name: 'Добавить сотрудника' })
+  await add.click()
+  const dialog = page.getByRole('dialog', { name: 'Добавить сотрудника' })
+  await expect(dialog.getByRole('textbox', { name: 'Фамилия' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(add).toBeFocused()
+})
+
 test('тема переключается без ошибок и сохраняет интерфейс доступным', async ({ page }) => {
   const errors: string[] = []
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })

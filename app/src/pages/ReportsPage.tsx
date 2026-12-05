@@ -2,7 +2,7 @@ import { ProductivityReport } from '@/ui/ProductivityReport'
 import { useSearchParams } from 'react-router'
 import { ShiftCorrectionDialog, type ShiftCorrection } from '@/ui/ShiftCorrectionDialog'
 import { useState } from 'react'
-import { Archive, CheckCheck } from 'lucide-react'
+import { Archive, CheckCheck, ChevronRight } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
 import { useAppData, type AppData } from '@/hooks/useAppData'
 import { formatNumber } from '@/domain/calculations'
@@ -46,16 +46,19 @@ export default function ReportsPage() {
         <div className="section-title"><h2>Текущая смена</h2></div>
         <ShiftDetails data={data} showWarnings={unlocked} shift={shift} />
       </section>
-      <aside>
-        <div className="section-title"><h2>Архив</h2><Archive size={19} aria-hidden="true" /></div>
-        {!data.dailyReports.length ? <Card><p className="text-muted">Здесь появятся отчёты закрытых смен.</p></Card> : <div className="grid gap-3">
-          {[...data.dailyReports].sort((a, b) => b.date.localeCompare(a.date)).map((report) => <Card key={report.id}>
-            <button className="w-full text-left" onClick={() => setParams({ report: report.id })}>
-              <time className="font-semibold" dateTime={report.date}>{displayDate(report.date)}</time>
-              <p className="mt-1 text-sm text-muted">Выпущено: {formatNumber(report.produced.reduce((sum, entry) => sum + entry.quantity, 0))} шт.<br />Собрано: {formatNumber(report.assembled.reduce((sum, item) => sum + item.fact, 0))} наб.</p>
+      <aside aria-labelledby="archive-title">
+        <div className="section-title"><h2 id="archive-title">Архив</h2><Archive size={19} aria-hidden="true" /></div>
+        {!data.dailyReports.length ? <Card><p className="text-muted">Здесь появятся отчёты закрытых смен.</p></Card> : <ul className="grid gap-2">
+          {[...data.dailyReports].sort((a, b) => b.date.localeCompare(a.date)).map((report) => <li key={report.id}>
+            <button className="surface archive-report" type="button" onClick={() => setParams({ report: report.id })}>
+              <span>
+                <time dateTime={report.date}>{displayDate(report.date)}</time>
+                <span className="archive-report-totals">Выпущено: {formatNumber(report.produced.reduce((sum, entry) => sum + entry.quantity, 0))} шт.<br />Собрано: {formatNumber(report.assembled.reduce((sum, item) => sum + item.fact, 0))} наб.</span>
+              </span>
+              <ChevronRight size={18} aria-hidden="true" />
             </button>
-          </Card>)}
-        </div>}
+          </li>)}
+        </ul>}
       </aside>
     </div>
     {unlocked && closeOpen && <ShiftCloseDialog date={today} data={data} onClose={() => setCloseOpen(false)} />}

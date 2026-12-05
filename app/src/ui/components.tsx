@@ -6,16 +6,16 @@ export function Button({ children, variant = 'primary', size = 'md', className =
   return <button className={`button button-${variant} button-${size} ${className}`} {...props}>{children}</button>
 }
 
-export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
-  return <input className="field-control" {...props} />
+export function Input({ autoFocus, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  return <input className="field-control" data-autofocus={autoFocus || undefined} {...props} />
 }
 
-export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className="field-control min-h-20 resize-y" {...props} />
+export function Textarea({ autoFocus, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea className="field-control min-h-20 resize-y" data-autofocus={autoFocus || undefined} {...props} />
 }
 
 export function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: ReactNode }) {
-  return <label className="grid gap-1.5 text-sm font-medium"><span>{label}</span>{children}{hint && <span className="text-xs font-normal text-muted">{hint}</span>}{error && <span className="text-xs text-danger">{error}</span>}</label>
+  return <label className="grid min-w-0 gap-1.5 text-sm font-medium"><span>{label}</span>{children}{hint && <span className="text-xs font-normal text-muted">{hint}</span>}{error && <span role="alert" className="text-sm text-danger">{error}</span>}</label>
 }
 
 export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'success' | 'warning' | 'danger' | 'accent' }) {
@@ -35,7 +35,10 @@ export function Modal({ title, children, onClose, wide = false }: { title: strin
   useEffect(() => {
     const element = dialog.current
     const previous = document.activeElement
-    if (!element?.contains(previous)) element?.focus()
+    if (!element?.contains(previous)) {
+      const initialControl = element?.querySelector<HTMLElement>('[data-autofocus]:not(:disabled)') ?? element
+      initialControl?.focus()
+    }
     return () => {
       if (previous instanceof HTMLElement && previous.isConnected && !element?.contains(previous)) previous.focus()
     }
@@ -47,8 +50,8 @@ export function Modal({ title, children, onClose, wide = false }: { title: strin
       if (event.key === 'Escape') onClose()
       if (event.key !== 'Tab') return
       const controls = Array.from(element.querySelectorAll<HTMLElement>(
-        'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]',
-      )).filter((control) => control.getClientRects().length)
+        'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], details > summary:first-child, [tabindex="0"]',
+      )).filter((control) => control.tabIndex >= 0 && control.getClientRects().length)
       const active = document.activeElement
       const first = controls[0]
       const last = controls.at(-1)

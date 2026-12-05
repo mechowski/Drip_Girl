@@ -1,5 +1,6 @@
 import { Component, useEffect, useState, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { Coffee, LogIn } from 'lucide-react'
 import { appData, AppDataContext } from '@/hooks/useAppData'
 import { readAppSnapshot } from '@/persistence/snapshot'
 import { loginServer, readServerSnapshot, ServerError, serverMode, storageChanged, type ServerRole } from '@/persistence/remote'
@@ -63,7 +64,7 @@ function ServerDataSubscription({ children }: { children: ReactNode }) {
       window.clearInterval(timer)
     }
   }, [needsLogin])
-  if (needsLogin) return <main className="content"><form className="grid max-w-sm gap-4" onSubmit={event => {
+  if (needsLogin) return <main className="auth-layout"><form className="surface auth-card" onSubmit={event => {
     event.preventDefault()
     setBusy(true)
     void loginServer(role, password).then(() => {
@@ -72,12 +73,12 @@ function ServerDataSubscription({ children }: { children: ReactNode }) {
       setNeedsLogin(false)
     }).catch(reason => setError(reason.message)).finally(() => setBusy(false))
   }}>
-    <h1>Вход в Дриповщицу</h1>
-    <Field label="Роль"><select value={role} onChange={event => setRole(event.target.value as ServerRole)}><option value="operator">Оператор</option><option value="admin">Администратор</option></select></Field>
-    <Field label="Пароль" error={error}><Input type="password" required value={password} onChange={event => setPassword(event.target.value)} /></Field>
-    <Button disabled={busy}>Войти</Button>
+    <header><span className="brand-mark"><Coffee size={23} aria-hidden="true" /></span><h1>Вход в Дриповщицу</h1></header>
+    <Field label="Роль"><select className="field-control" value={role} onChange={event => setRole(event.target.value as ServerRole)}><option value="operator">Оператор</option><option value="admin">Администратор</option></select></Field>
+    <Field label="Пароль" error={error}><Input type="password" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} /></Field>
+    <Button disabled={busy}><LogIn size={17} aria-hidden="true" />{busy ? 'Вход…' : 'Войти'}</Button>
   </form></main>
-  if (!snapshot) return <main className="content"><p role="status">{error || 'Подключение к серверу…'}</p></main>
+  if (!snapshot) return <main className="auth-layout"><p className="surface" role="status">{error || 'Подключение к серверу…'}</p></main>
   return <AppDataContext.Provider value={appData(snapshot)}>{error && <p role="alert">{error}</p>}{children}</AppDataContext.Provider>
 }
 

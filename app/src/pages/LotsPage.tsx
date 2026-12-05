@@ -171,7 +171,7 @@ export default function LotsPage({ quickLot, onQuickClose }: {
   return <>
     {!quickLot && <>
     <PageHeader title="Лоты кофе" description={`${data.lots.length} лотов · всего ${formatNumber(totalWeight)} кг после обжарки`} action={data.lots.length > 0 && newLotButton} />
-    <div className="filter-pills" aria-label="Фильтры лотов">
+    <div className="filter-pills" role="group" aria-label="Фильтры лотов">
       {['Все', ...data.settings.purposes].map((item) => <button type="button" key={item} className={purpose === item ? 'active' : ''} aria-pressed={purpose === item} onClick={() => setPurpose(item)}>{item}</button>)}
       <select className="field-control" aria-label="Сортировка лотов" value={sort} onChange={(event) => setSort(event.target.value)}><option value="newest">Сначала новые</option><option value="oldest">Сначала старые</option><option value="weight">По убыванию веса</option></select>
     </div>

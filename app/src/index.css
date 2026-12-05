@@ -9,55 +9,59 @@
 
 @layer base {
   :root {
-    --primitive-paper: #fff;
-    --background: 0 0% 100%;
-    --foreground: 30 4.35% 9.02%;
+    --primitive-paper: #f3f4f6;
+    --background: 220 17% 96%;
+    --foreground: 220 15% 15%;
     --card: 0 0% 100%;
     --card-foreground: var(--foreground);
     --popover: var(--card);
     --popover-foreground: var(--foreground);
-    --primary: var(--foreground);
+    --primary: 216 27% 32%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 30 10% 96.08%;
+    --secondary: 218 17% 92%;
     --secondary-foreground: var(--foreground);
     --muted: var(--secondary);
-    --muted-foreground: 30 4.3% 36.47%;
-    --accent: 210 83% 95%;
-    --accent-foreground: 209.83 100% 35.49%;
-    --destructive: 5 55% 43%;
+    --muted-foreground: 217 10% 37%;
+    --accent: 218 30% 93%;
+    --accent-foreground: 217 29% 30%;
+    --destructive: 3 44% 36%;
     --destructive-foreground: 0 0% 98%;
-    --border: 48 5.49% 82.16%;
-    --input: 30 4% 52%;
+    --border: 218 14% 84%;
+    --input: 218 9% 50%;
     --ring: var(--accent-foreground);
-    --radius: .625rem;
-    --sidebar: #f6f5f4;
-    --sidebar-foreground: #181716;
-    --sidebar-muted: #615d59;
+    --radius: .75rem;
+    --sidebar: #f8f9fa;
+    --sidebar-foreground: #242a34;
+    --sidebar-muted: #555f70;
+    --sidebar-line: #dce1e7;
+    --sidebar-current: #e8edf2;
+    --sidebar-accent: #405473;
+    --sidebar-mark: #e3e9f1;
+    --elevation: 0 1px 2px hsl(220 22% 15% / .045);
   }
   .dark {
-    --primitive-paper: #1b1a19;
-    --background: 30 10% 10%;
-    --foreground: 36 33% 93%;
-    --card: 30 9% 14%;
-    --card-foreground: 36 33% 93%;
-    --popover: 30 9% 14%;
-    --popover-foreground: 36 33% 93%;
-    --primary: 36 20% 92%;
-    --primary-foreground: 30 6% 12%;
-    --secondary: 30 8% 20%;
-    --secondary-foreground: 36 33% 93%;
-    --muted: 30 8% 20%;
-    --muted-foreground: 32 15% 68%;
-    --accent: 213 32% 24%;
-    --accent-foreground: 209 95% 79%;
-    --destructive: 5 60% 60%;
-    --destructive-foreground: 24 32% 12%;
-    --border: 30 9% 26%;
-    --input: 30 6% 53%;
-    --ring: var(--accent-foreground);
-    --sidebar: #222120;
-    --sidebar-foreground: #f6f1e9;
-    --sidebar-muted: #c9bba8;
+    --primitive-paper: #191c21;
+    --background: 220 14% 11%;
+    --foreground: 218 20% 93%;
+    --card: 219 13% 15%;
+    --primary: 216 28% 73%;
+    --primary-foreground: 220 19% 13%;
+    --secondary: 218 12% 22%;
+    --muted-foreground: 218 13% 73%;
+    --accent: 217 18% 24%;
+    --accent-foreground: 215 30% 79%;
+    --destructive: 4 54% 73%;
+    --destructive-foreground: 7 28% 15%;
+    --border: 218 12% 30%;
+    --input: 218 10% 55%;
+    --sidebar: #191d23;
+    --sidebar-foreground: #edf0f4;
+    --sidebar-muted: #b7bfc9;
+    --sidebar-line: #343c47;
+    --sidebar-current: #2b333f;
+    --sidebar-accent: #b8c8db;
+    --sidebar-mark: #303d50;
+    --elevation: 0 1px 2px hsl(0 0% 0% / .16);
   }
   * { @apply border-border; box-sizing: border-box; }
   html { min-height: 100%; background: var(--primitive-paper); }
@@ -65,7 +69,7 @@
   button, input, select, textarea { font: inherit; }
   button, a, select { -webkit-tap-highlight-color: transparent; }
   button:not(:disabled), a, select, label:has(input[type="file"]) { cursor: pointer; }
-  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid hsl(var(--ring)); outline-offset: 2px; }
+  :is(button, a, input, select, textarea, summary, [tabindex="0"]):focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 3px; }
   a { color: hsl(var(--accent-foreground)); text-decoration: underline; text-underline-offset: 3px; }
   ::selection { background: hsl(var(--ring) / .2); }
 }

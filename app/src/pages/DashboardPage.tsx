@@ -106,10 +106,19 @@ export default function DashboardPage() {
   const unread = unlocked ? data.warnings.filter((warning) => !warning.read).length : 0
 
   return <>
-    <PageHeader title="Сегодня" description={format(now, 'EEEE, d MMMM', { locale: ru })} action={unlocked &&
-      <QuickViewLink className="button button-primary" to="/?new=1"><Plus size={17} aria-hidden="true" />Новый лот</QuickViewLink>
-    } />
-    <div className="shift-status"><Badge tone={closed ? 'neutral' : 'success'}>{closed ? 'Смена закрыта' : 'Смена открыта'}</Badge></div>
+    <PageHeader title="Сегодня" description={format(now, 'EEEE, d MMMM', { locale: ru })} action={<div className="header-actions">
+      <Badge tone={closed ? 'neutral' : 'success'}>{closed ? 'Смена закрыта' : 'Смена открыта'}</Badge>
+      {unlocked && <QuickViewLink className="button button-primary" to="/?new=1"><Plus size={17} aria-hidden="true" />Новый лот</QuickViewLink>}
+    </div>} />
+    <section className="shift-summary" aria-labelledby="shift-summary-title">
+      <h2 id="shift-summary-title">Итоги смены</h2>
+      <div className={`stats-strip${unlocked ? '' : ' shift-totals-operator'}`}>
+        <div><span>Выпущено дрипов</span><strong>{formatNumber(produced)} шт.</strong></div>
+        <div><span>Собрано наборов</span><strong>{formatNumber(assembled)} наб.</strong></div>
+        <div><span>В резерве</span><strong>{formatNumber(reserved)} шт.</strong></div>
+        {unlocked && <div><span>Предупреждения</span><strong>{unread}</strong></div>}
+      </div>
+    </section>
     <div className="shift-overview">
       <Card className="shift-overview-panel shift-overview-queue">
         <OverviewHeading title="Производство дрипов" to="/production" />
@@ -133,17 +142,11 @@ export default function DashboardPage() {
         })}
       </Card>
       <ShiftOverview title="Сборка наборов" entries={assemblyToday} to="/assembly" />
-      <div className="shift-overview-aside">
-        <ShiftCalendar now={now} entries={calendarEntries} />
-        <Card className="shift-overview-panel shift-summary">
-          <h2>Итоги смены</h2>
-          <div className={`stats-strip${unlocked ? '' : ' shift-totals-operator'}`}>
-            <div><span>Выпущено дрипов</span><strong>{formatNumber(produced)} шт.</strong></div>
-            <div><span>Собрано наборов</span><strong>{formatNumber(assembled)} наб.</strong></div>
-            <div><span>В резерве</span><strong>{formatNumber(reserved)} шт.</strong></div>
-            {unlocked && <div><span>Предупреждения</span><strong>{unread}</strong></div>}
-          </div>
-        </Card>
+      <ShiftCalendar now={now} entries={calendarEntries} />
+      <div className="shift-queues">
+        <ShiftQueue title="Можно начать" rows={ready} empty="Готовых задач пока нет." />
+        {unlocked && <ShiftQueue title="Требует решения" rows={decisions} empty="Ожидающих решений нет." />}
+        <ShiftQueue title="Дальше по плану" rows={upcoming} empty="Будущих задач пока нет." />
       </div>
     </div>
     {production.size > 0 && <section className="shift-production" aria-labelledby="shift-production-title">
@@ -155,11 +158,6 @@ export default function DashboardPage() {
         </LotCard>
       })}</div>
     </section>}
-    <div className="shift-queues">
-      <ShiftQueue title="Можно начать" rows={ready} empty="Готовых задач пока нет." />
-      {unlocked && <ShiftQueue title="Требует решения" rows={decisions} empty="Ожидающих решений нет." />}
-      <ShiftQueue title="Дальше по плану" rows={upcoming} empty="Будущих задач пока нет." />
-    </div>
     {!data.lots.length && <Empty title="Пока нет лотов" text="После регистрации лота здесь появится его производственная задача." />}
   </>
 }
