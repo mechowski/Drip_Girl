@@ -1,4 +1,38 @@
 import { expect, test } from '@playwright/test'
+import { seedCatalog } from './catalog-fixture'
+
+test('сопоставление лотов показано в два столбца и перестраивается на телефоне', async ({ page }) => {
+  await page.goto('/admin')
+  await page.getByRole('button', { name: 'Режим администратора' }).click()
+  await page.goto('/admin')
+  await page.getByRole('button', { name: 'Заполнить тестовыми данными' }).click()
+  await expect(page.getByText('Демонстрационные лоты, сток и состав добавлены')).toBeVisible()
+  await seedCatalog(page, ['Эфиопия Гуджи'], ['Восточная коллекция ×16'])
+
+  await page.goto('/compositions')
+  await page.getByRole('button', { name: /Открыть состав Восточная коллекция/ }).click()
+  const dialog = page.getByRole('dialog')
+  const cards = dialog.getByRole('list', { name: 'Позиции набора' }).getByRole('listitem')
+  await expect(cards).toHaveCount(4)
+  await expect(cards.first().getByRole('heading', { name: 'Эфиопия' })).toBeVisible()
+  await expect(cards.first().getByText('Гуджи', { exact: true })).toBeVisible()
+  const match = cards.first().getByRole('combobox', { name: 'Сопоставить Гуджи', exact: true })
+  const product = cards.first().getByRole('combobox', { name: 'Дрип в МоёмСкладе, поиск', exact: true })
+  await expect(match).toBeVisible()
+  await expect(product).toBeVisible()
+  expect((await cards.nth(1).boundingBox())!.x).toBeGreaterThan((await cards.first().boundingBox())!.x)
+
+  await page.setViewportSize({ width: 375, height: 812 })
+  expect((await cards.nth(1).boundingBox())!.x).toBeCloseTo((await cards.first().boundingBox())!.x)
+  expect((await match.boundingBox())!.width).toBeCloseTo((await product.boundingBox())!.width)
+  expect(await dialog.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(await dialog.evaluate((element) => element.clientWidth))
+  const lotId = await match.getByRole('option', { name: 'Колумбия / Уила' }).getAttribute('value')
+  expect(lotId).toBeTruthy()
+  await match.selectOption(lotId!)
+  await expect(page.getByText('Сопоставление сохранено')).toBeVisible()
+  await page.reload()
+  await expect(match).toHaveValue(lotId!)
+})
 
 test('мобильные разделы смены, справочник и проверка копии', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 860 })

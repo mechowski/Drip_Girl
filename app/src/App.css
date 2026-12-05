@@ -133,6 +133,13 @@
 .tabs button span { margin-left: 5px; border-radius: 99px; background: hsl(var(--secondary)); padding: 1px 6px; font-size: 12px; }
 .composition-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-radius: 8px; background: hsl(var(--secondary) / .55); padding: 9px 11px; font-size: 12px; }
 .composition-item p { margin: 1px 0; color: hsl(var(--muted-foreground)); font-size: 10px; }
+.composition-ingredients { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.composition-ingredient { display: grid; min-width: 0; gap: 14px; align-content: space-between; border: 1px solid hsl(var(--border)); border-radius: var(--radius); background: hsl(var(--card)); padding: 14px; overflow-wrap: anywhere; }
+.composition-ingredient h4 { font-size: 20px; font-weight: 700; line-height: 1.2; }
+.composition-ingredient-name { margin-top: 3px; font-size: 16px; }
+@media (max-width: 620px) {
+  .composition-ingredients { grid-template-columns: minmax(0, 1fr); }
+}
 .manual-item { display: grid; grid-template-columns: 1.5fr 1fr .7fr 44px; gap: 8px; }
 .section-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .section-title h2 { margin: 0; font-size: 23px; font-weight: 700; line-height: 1.2; letter-spacing: -.03em; }

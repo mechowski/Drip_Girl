@@ -439,21 +439,30 @@ export default function CompositionsPage() {
       <div className="grid gap-4">
         <div><p className="text-sm text-muted">{formatLabels[selected.kind]} / {source(selected)}</p><p>Можно собрать <strong>{selected.enabled ? capacity.maximum : '—'} наб.</strong></p></div>
         {productPicker('sets', 'Готовый набор в МоёмСкладе', selected.moySkladProductId)}
-        <section><h3 className="mb-2 font-semibold">Ингредиенты и сток</h3>
-          <div className="grid gap-2">{capacity.matches.map((match) => {
+        <section><h3 className="mb-3 font-semibold">Ингредиенты и сток</h3>
+          <ul className="composition-ingredients" role="list" aria-label="Позиции набора">{capacity.matches.map((match) => {
             const item = match.item
             const unresolved = match.ambiguous || (!match.matched && !item.inventoryLotId)
-            return <div className="composition-item" key={item.id}>
-              <div><strong>{item.country} / {item.coffeeName}</strong><p>{item.quantityPerSet} пак. на набор / {match.available} доступно</p>
-                {match.ambiguous ? <p className="text-danger">Нужно выбрать лот</p> : unresolved ? <p className="text-danger">Нет сопоставления со стоком</p> : <p className="text-muted">Партий на стоке: {match.lots.length}</p>}
-                {productPicker('drips', `Дрип в МоёмСкладе: ${item.coffeeName}`, item.moySkladProductId, item.id)}
+            return <li className="composition-ingredient" key={item.id}>
+              <div>
+                <h4>{item.country}</h4>
+                <p className="composition-ingredient-name">{item.coffeeName}</p>
+                <div className="mt-2 text-sm text-muted">
+                  <p>{item.quantityPerSet} пак. на набор · {match.available} доступно</p>
+                  {match.ambiguous ? <p className="text-danger">Нужно выбрать лот</p> : unresolved ? <p className="text-danger">Нет сопоставления со стоком</p> : <p>Партий на стоке: {match.lots.length}</p>}
+                </div>
               </div>
-              {unlocked && 'sheetConnectionId' in selected && <select aria-label={`Сопоставить ${item.coffeeName}`} className="field-control compact" value={item.inventoryLotId ?? ''} onChange={(event) => {
-                const lotId = event.target.value
-                if (lotId) void saveAlias(item.country, item.coffeeName, lotId).then(() => toast.success('Сопоставление сохранено')).catch((cause) => toast.error(errorMessage(cause, 'Не удалось сохранить сопоставление')))
-              }}><option value="" disabled>{unresolved ? 'Выбрать лот' : 'По названию'}</option><LotOptions lots={data.lots} /></select>}
-            </div>
-          })}</div>
+              {unlocked && 'sheetConnectionId' in selected && <div className="grid gap-3 self-end">
+                <Field label="Лот на стоке">
+                  <select aria-label={`Сопоставить ${item.coffeeName}`} className="field-control" value={item.inventoryLotId ?? ''} onChange={(event) => {
+                    const lotId = event.target.value
+                    if (lotId) void saveAlias(item.country, item.coffeeName, lotId).then(() => toast.success('Сопоставление сохранено')).catch((cause) => toast.error(errorMessage(cause, 'Не удалось сохранить сопоставление')))
+                  }}><option value="" disabled>{unresolved ? 'Выбрать лот' : 'По названию'}</option><LotOptions lots={data.lots} /></select>
+                </Field>
+                {productPicker('drips', 'Дрип в МоёмСкладе', item.moySkladProductId, item.id)}
+              </div>}
+            </li>
+          })}</ul>
         </section>
         {unlocked && <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => setCompositionEdit(selected)}>Редактировать состав</Button>
