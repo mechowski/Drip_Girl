@@ -330,7 +330,7 @@
 .sku-stock-heading > :not(:first-child), .sku-stock-number { text-align: right; }
 .sku-stock-number { font-weight: 700; font-variant-numeric: tabular-nums; }
 .sku-stock-heading { border-bottom: 1px solid hsl(var(--border)); }
-.sku-stock-summary { cursor: pointer; min-height: 42px; list-style: none; }
+.sku-stock-summary { cursor: pointer; min-height: 44px; list-style: none; }
 .sku-stock-summary::-webkit-details-marker { display: none; }
 .sku-stock-summary:hover { background: hsl(var(--secondary)); }
 .sku-stock-mobile-label { display: none; }

@@ -7,7 +7,8 @@ test('разделяет сток по складам россыпи и набо
     id: '00000000-0000-0000-0000-00000000000' + index,
     name, article: 'A-' + index, group: '', unit: 'шт.', type: 'product', active: true, categories: [category],
   })
-  const products = [product(1, 'Бразилия'), product(2, 'Кения'), product(3, 'Перу'), product(4, 'Набор', 'sets')]
+  const products = [product(1, 'Бразилия'), product(2, 'Кения'), product(3, 'Перу'), product(4, 'Набор', 'sets'),
+    product(8, 'Руанда'), product(9, 'Колумбия')]
   const storeId = '00000000-0000-0000-0000-000000000005'
   const setsStoreId = '00000000-0000-0000-0000-000000000006'
   const commonStoreId = '00000000-0000-0000-0000-000000000007'
@@ -16,10 +17,11 @@ test('разделяет сток по складам россыпи и набо
   const settings = { ...DEFAULT_SETTINGS, moySkladCatalog: { updatedAt: timestamp, products },
     moySkladSources: { drips: source(storeId), sets: source(setsStoreId) } }
   const stock = products.map(({ id }, index) => {
-    const quantity = [12, 4, 0, 8][index]
+    const quantity = [12, 0, 0, 8, 0, null][index]
     return { id, quantity, unit: 'шт.', stores: [
-      index === 3 ? { storeId: setsStoreId, name: 'Склад наборов', quantity } : { storeId, name: 'Основной', quantity },
-      { storeId: commonStoreId, name: 'Общий склад', quantity: 0 },
+      index === 3 ? { storeId: setsStoreId, name: 'Склад наборов', quantity }
+        : { storeId, name: 'Основной', quantity: index === 4 ? -5 : index === 5 ? 0 : quantity },
+      { storeId: commonStoreId, name: 'Общий склад', quantity: index === 4 ? 5 : index === 5 ? null : 0 },
     ] }
   })
   const report = { snapshotAt: timestamp, rows: products.map((row, index) => ({
@@ -61,16 +63,22 @@ test('разделяет сток по складам россыпи и набо
 
   const list = page.getByRole('list', { name: 'Остатки по товарам' })
   const items = list.getByRole('listitem')
-  await expect(items).toHaveCount(2)
+  await expect(items).toHaveCount(4)
   await expect(items.first()).toContainText('Бразилия')
   await expect(items.first()).toContainText('12 шт.')
-  await expect(items.last()).toContainText('7 шт.')
-  await page.getByLabel('Склад МоегоСклада').selectOption({ label: 'Основной' })
-  await page.getByLabel('Сортировка товаров').selectOption('externalAsc')
-  await expect(items.first()).toContainText('Кения')
-  await page.getByLabel('Скрыть нулевые остатки').uncheck()
-  await expect(items).toHaveCount(3)
+  await expect(items.filter({ hasText: 'Кения' })).toContainText('7 шт.')
+  await expect(items.filter({ hasText: 'Колумбия' })).toContainText('Нет данных')
+  await expect(items.filter({ hasText: 'Руанда' })).toBeVisible()
+  await expect(items.filter({ hasText: 'Перу' })).toHaveCount(0)
   const warehouse = page.getByLabel('Склад МоегоСклада')
+  await warehouse.selectOption({ label: 'Общий склад' })
+  await expect(items.filter({ hasText: 'Бразилия' })).toContainText('0 шт.')
+  await expect(items).toHaveCount(4)
+  await warehouse.selectOption({ label: 'Основной' })
+  await page.getByLabel('Сортировка товаров').selectOption('externalAsc')
+  await expect(items.first()).toContainText('Руанда')
+  await page.getByLabel('Скрыть нулевые остатки').uncheck()
+  await expect(items).toHaveCount(5)
   await expect(warehouse.locator('option')).toHaveText(['Все выбранные склады', 'Основной', 'Общий склад'])
   await page.setViewportSize({ width: 375, height: 812 })
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
@@ -82,7 +90,12 @@ test('разделяет сток по складам россыпи и набо
   await expect(warehouse).toHaveValue('')
   await expect(items).toHaveCount(1)
   await expect(items.first()).toContainText('8 наб.')
-  await items.first().locator('summary').click()
+  const summary = items.first().locator('summary')
+  await summary.focus()
+  await summary.press('Enter')
+  await expect(items.first().getByRole('heading', { name: 'МойСклад · принятые остатки' })).toBeVisible()
+  await expect(items.first().getByRole('heading', { name: 'Остатки в учёте' })).toBeVisible()
+  await expect(items.first().getByText('Доступно', { exact: true })).toBeVisible()
   await expect(items.first().getByText('Склад наборов', { exact: true })).toBeVisible()
   await expect(items.first().getByText('Основной', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Партии на стоке' })).toHaveCount(0)

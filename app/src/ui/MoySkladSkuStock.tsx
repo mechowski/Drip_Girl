@@ -1,3 +1,4 @@
+import { ChevronDown } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { formatNumber } from '@/domain/calculations'
@@ -13,10 +14,12 @@ const display = (value: number | null, unit: string) => value === null ? 'Нет
 const moment = (value: string) => new Date(value).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })
 
 function WarehouseStock({ stores, unit }: { stores: MoySkladSkuStoreStock[]; unit?: string }) {
-  return <dl className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1">
-    {stores.map(store => <div key={store.storeId} className="contents">
+  return <dl className="divide-y divide-border">
+    {stores.map(store => <div key={store.storeId} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 py-2.5">
       <dt>{store.name === store.storeId ? `Склад ${store.storeId}` : store.name}</dt>
-      <dd className="text-right">{display(store.quantity, unit || 'ед. МоегоСклада')}</dd>
+      <dd className={`text-right tabular-nums ${store.quantity === null ? 'text-muted' : 'font-semibold'}`}>
+        {display(store.quantity, unit || 'ед. МоегоСклада')}
+      </dd>
     </div>)}
   </dl>
 }
@@ -49,6 +52,7 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
   }, [])
   useEffect(() => { void load() }, [load, settingsRevision])
   const query = search.trim().toLocaleLowerCase('ru')
+  const storeIds = source?.storeIds ?? []
   const inCategory = (store: MoySkladSkuStoreStock) => source?.storeIds.includes(store.storeId) ?? true
   const products = result?.rows.filter(row => row.categories.includes(category)).map(row => ({
     ...row,
@@ -61,9 +65,12 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
     row,
     local: row.localPhysical ?? 0,
     external: selectedWarehouse ? row.stores?.find(store => store.storeId === selectedWarehouse)?.quantity ?? null : row.physical,
-  })).filter(({ row, local, external }) =>
-    (!hideZero || local !== 0 || external !== 0) &&
-    (!query || [row.name, row.article].some(value => value.toLocaleLowerCase('ru').includes(query))))
+  })).filter(({ row, local }) => {
+    const empty = local === 0 && row.local === 0 && !result?.staleSnapshot && storeIds.length > 0 &&
+      storeIds.every(id => row.stores?.find(store => store.storeId === id)?.quantity === 0)
+    return (!hideZero || !empty) &&
+      (!query || [row.name, row.article].some(value => value.toLocaleLowerCase('ru').includes(query)))
+  })
   rows?.sort((a, b) => {
     const left = sort.startsWith('local') ? a.local : a.external
     const right = sort.startsWith('local') ? b.local : b.external
@@ -115,22 +122,44 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
         const unit = category === 'sets' ? 'наб.' : 'шт.'
         const externalUnit = selectedWarehouse ? row.storesUnit || 'ед.' : unit
         return <li key={row.id} className="min-w-0 [overflow-wrap:anywhere]">
-          <details>
-            <summary className="sku-stock-summary">
+          <details className="group">
+            <summary className="sku-stock-summary rounded-lg group-open:bg-secondary/50">
               <span><strong>{row.name}</strong>{row.article && <span className="ml-2 text-sm text-muted">{row.article}</span>}</span>
               <span className="sku-stock-number"><span className="sku-stock-mobile-label">Дриповщица</span>{display(local, unit)}</span>
-              <span className="sku-stock-number"><span className="sku-stock-mobile-label">МойСклад</span>{display(external, externalUnit)} <span className="text-muted" aria-hidden="true">⌄</span>
+              <span className="sku-stock-number"><span className="sku-stock-mobile-label">МойСклад</span>{display(external, externalUnit)}{' '}
+                <ChevronDown size={16} className="inline-block align-middle text-muted group-open:rotate-180" aria-hidden="true" />
                 {!selectedWarehouse && row.available !== null && (row.local !== 0 || row.reserved !== 0) &&
                   <span className="block text-sm font-normal text-muted">Доступно в учёте {display(row.available, unit)}</span>}
               </span>
             </summary>
-            <div className="grid gap-2 px-2 pb-3 text-sm">
-              {row.stores?.length ? <div><p className="font-semibold">МойСклад · принятые остатки</p><WarehouseStock stores={row.stores} unit={row.storesUnit} /></div>
-                : row.physical !== null && <p>МойСклад · без разбивки по складам</p>}
-              {row.observedStores?.length ? <div><p className="font-semibold">МойСклад · получено при обновлении</p><WarehouseStock stores={row.observedStores} unit={row.observedUnit} /></div> : null}
-              {row.assembled !== null && <p>Собрано по отчётам: {display(row.assembled, unit)}</p>}
-              <p className="text-muted">Учётный остаток {display(row.total, unit)} · движения {display(row.local, unit)} · резерв {display(row.reserved, unit)} · доступно {display(row.available, unit)}</p>
-              <p className="text-muted">Расхождение недоступно: партии Дриповщицы учитываются общим остатком.</p>
+            <div className="grid gap-3 px-2 pb-4 pt-3 text-sm">
+              <div className="grid items-start gap-3 md:grid-cols-2">
+                <div className="grid gap-3">
+                  <section className="rounded-lg border border-border px-4 pb-1 pt-3">
+                    <h3 className="font-semibold">МойСклад · принятые остатки</h3>
+                    {row.stores?.length ? <WarehouseStock stores={row.stores} unit={row.storesUnit} />
+                      : <p className="py-2.5 text-muted">{row.physical === null ? 'Нет данных по складам' : 'Без разбивки по складам'}</p>}
+                  </section>
+                  {row.observedStores?.length ? <section className="rounded-lg border border-border px-4 pb-1 pt-3">
+                    <h3 className="font-semibold">МойСклад · ожидает принятия</h3>
+                    <WarehouseStock stores={row.observedStores} unit={row.observedUnit} />
+                  </section> : null}
+                </div>
+                <section className="rounded-lg border border-border p-3">
+                  <h3 className="px-1 font-semibold">Остатки в учёте</h3>
+                  <dl className="mt-2 grid grid-cols-2 gap-2 tabular-nums">
+                    {([
+                      ['Доступно', row.available], ['Учётный остаток', row.total],
+                      ['Резерв', row.reserved], ['Движения', row.local],
+                    ] as const).map(([label, value]) => <div key={label} className={`rounded-md px-2.5 py-2 ${label === 'Доступно' ? 'bg-accent' : 'bg-secondary/50'}`}>
+                      <dt className="text-muted">{label}</dt>
+                      <dd className="mt-0.5 font-semibold">{display(value, unit)}</dd>
+                    </div>)}
+                  </dl>
+                  {row.assembled !== null && <p className="mt-3 px-1 text-muted">Собрано по отчётам · {display(row.assembled, unit)}</p>}
+                </section>
+              </div>
+              <p className="text-muted">Дриповщица ведёт остаток партий общим числом для товара.</p>
             </div>
           </details>
         </li>
