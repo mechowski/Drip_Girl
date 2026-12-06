@@ -24,6 +24,7 @@ export function ProductSelector({ label, products, category, value, onChange, ex
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
+  const blurTimer = useRef<number | undefined>(undefined)
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
@@ -60,10 +61,13 @@ export function ProductSelector({ label, products, category, value, onChange, ex
           setOpen(true)
           setActive(0)
         }}
-        onFocus={() => { if (!loading && !error) setOpen(true) }}
+        onFocus={() => {
+          window.clearTimeout(blurTimer.current)
+          if (!loading && !error) setOpen(true)
+        }}
         onBlur={() => {
           // Откладываем закрытие, чтобы клик по пункту успел сработать.
-          window.setTimeout(() => { setOpen(false); setQuery(''); setActive(0) }, 120)
+          blurTimer.current = window.setTimeout(() => { setOpen(false); setQuery(''); setActive(0) }, 120)
         }}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {

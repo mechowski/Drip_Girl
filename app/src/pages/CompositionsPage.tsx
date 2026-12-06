@@ -9,7 +9,7 @@ import { toast } from 'sonner'
 import { useAppData, type AppData } from '@/hooks/useAppData'
 import { addManualComposition, deleteComposition, linkMoySkladComposition, saveAlias, saveImportedCompositions, toggleComposition, updateImportedComposition, updateManualComposition } from '@/persistence/actions'
 import { assemblyStock } from '@/domain/moySkladAssemblyStock'
-import { available, compositionCapacity, exactCoffeeKey, formatNumber, isPrivateLabel, strictCoffeeName, uid } from '@/domain/calculations'
+import { available, compositionCapacity, exactCoffeeKey, formatNumber, isPrivateLabel, normalizeCoffeeName, strictCoffeeName, uid } from '@/domain/calculations'
 import { localCsvName, matchingCsvCompositions, moySkladSetName, type CsvImportChoice } from '@/domain/compositions'
 import { fetchSheetCsv, listPublicSheets, parseCompositionSheet, parseLocalCompositionCsv, previewCompositionSheet, spreadsheetId, type PublicSheet } from '@/integrations/googleSheets'
 import { currentSheetConnection, selectedPublicSheets, sheetSelection } from '@/integrations/sheetSync'
@@ -30,11 +30,14 @@ function newItems(kind: ManualComposition['kind']): CompositionItem[] {
   }))
 }
 
-function LotOptions({ lots }: { lots: CoffeeLot[] }) {
-  const keys = lots.map((lot) => exactCoffeeKey(lot.country, lot.name))
-  return lots.map((lot, index) => <option key={lot.id} value={lot.id}>
-    {lot.country} / {lot.name}{keys.indexOf(keys[index]) !== keys.lastIndexOf(keys[index]) ? ` · ${lot.roastDate}` : ''}
-  </option>)
+function LotOptions({ lots, allLots = lots }: { lots: CoffeeLot[]; allLots?: CoffeeLot[] }) {
+  const keys = allLots.map((lot) => exactCoffeeKey(lot.country, lot.name))
+  return lots.map((lot) => {
+    const key = exactCoffeeKey(lot.country, lot.name)
+    return <option key={lot.id} value={lot.id}>
+      {lot.country} / {lot.name}{keys.indexOf(key) !== keys.lastIndexOf(key) ? ` · ${lot.roastDate}` : ''}
+    </option>
+  })
 }
 
 function CompositionForm({ composition, data, onClose }: { composition?: Composition; data: AppData; onClose: (saved?: boolean) => void }) {
@@ -44,6 +47,7 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
   const imported = composition && 'sheetConnectionId' in composition ? composition : undefined
   const [kind, setKind] = useState<ManualComposition['kind']>(composition && !('sheetConnectionId' in composition) ? composition.kind : 'x6')
   const [items, setItems] = useState(() => composition?.items ?? newItems('x6'))
+  const [lotSearch, setLotSearch] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const name = moySkladSetName({ moySkladProductId: composition?.moySkladProductId ?? productId }, catalog) ?? composition?.name ?? ''
@@ -96,6 +100,7 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
           const next = event.target.value as ManualComposition['kind']
           setKind(next)
           setItems(newItems(next))
+          setLotSearch({})
         }}><option value="x6">Обычный дрип ×6</option><option value="mega6">Мега ×6</option><option value="subscription">Подписка (6 × 5)</option><option value="limit">Лимита</option></select></Field>}
       </div>
       {!composition && catalog && <ProductSelector label="Готовый набор в МоёмСкладе" products={catalog.products}
@@ -107,23 +112,38 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
         const availableLots = data.lots.filter((lot) => stockByFormat.get(item.formatId)?.has(lot.id))
         const savedLot = item.inventoryLotId && !availableLots.some(({ id }) => id === item.inventoryLotId) && canKeepLot(item)
         const savedName = data.lots.find(({ id }) => id === item.inventoryLotId)
-        const warehouse = !item.inventoryLotId && warehouseLots.find(lot => lot.moySkladProductId === item.moySkladProductId)
+        const warehouse = item.inventoryLotId ? undefined : warehouseLots.find(lot => lot.moySkladProductId === item.moySkladProductId)
+        const query = normalizeCoffeeName(lotSearch[item.id] ?? '')
+        const matches = (country: string, coffee: string) => normalizeCoffeeName(`${country} ${coffee}`).includes(query)
+        const visibleLots = availableLots.filter(lot => lot.id === item.inventoryLotId || matches(lot.country, lot.name))
+        const visibleWarehouse = warehouseLots.filter(lot => lot.id === warehouse?.id || matches(lot.country, lot.coffeeName))
+        const noMatches = query && !visibleLots.some(lot => matches(lot.country, lot.name))
+          && !visibleWarehouse.some(lot => matches(lot.country, lot.coffeeName))
         return <div key={item.id}>
           <div className="manual-item">
-            <select aria-label={`Лот состава ${index + 1}`} className="field-control" required value={item.inventoryLotId ?? (warehouse ? warehouse.id : item.coffeeName ? 'source' : '')} onChange={(event) => {
-              const lot = availableLots.find((entry) => entry.id === event.target.value)
-              const external = warehouseLots.find((entry) => entry.id === event.target.value)
-              updateItem(item.id, { country: lot?.country ?? external?.country ?? '', coffeeName: lot?.name ?? external?.coffeeName ?? '',
-                inventoryLotId: lot?.id, moySkladProductId: lot?.moySkladProductId ?? external?.moySkladProductId })
-            }}>
-              <option value="">Выберите дрип со стока</option>
-              {!item.inventoryLotId && !warehouse && item.coffeeName && <option value="source">{item.country} / {item.coffeeName}</option>}
-              {savedLot && <option value={item.inventoryLotId}>{item.country} / {item.coffeeName}{savedName ? ` · ${savedName.roastDate}` : ''} · Нет доступного стока</option>}
-              <LotOptions lots={availableLots} />
-              {warehouseLots.length > 0 && <optgroup label="МойСклад">{warehouseLots.map(lot => <option key={lot.id} value={lot.id}>
-                {lot.coffeeName} · {formatNumber(available(lot))} шт.
-              </option>)}</optgroup>}
-            </select>
+            <div className="manual-item-stock grid min-w-0 gap-2">
+              <Input type="search" aria-label={`Поиск дрипа ${index + 1} по стоку`} placeholder="Поиск по названию или стране"
+                value={lotSearch[item.id] ?? ''} onChange={(event) => setLotSearch({ ...lotSearch, [item.id]: event.target.value })}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                  event.preventDefault()
+                  event.currentTarget.parentElement?.querySelector('select')?.focus()
+                }} />
+              <select aria-label={`Лот состава ${index + 1}`} className="field-control" required value={item.inventoryLotId ?? (warehouse ? warehouse.id : item.coffeeName ? 'source' : '')} onChange={(event) => {
+                const lot = availableLots.find((entry) => entry.id === event.target.value)
+                const external = warehouseLots.find((entry) => entry.id === event.target.value)
+                updateItem(item.id, { country: lot?.country ?? external?.country ?? '', coffeeName: lot?.name ?? external?.coffeeName ?? '',
+                  inventoryLotId: lot?.id, moySkladProductId: lot?.moySkladProductId ?? external?.moySkladProductId })
+              }}>
+                <option value="">Выберите дрип со стока</option>
+                {!item.inventoryLotId && !warehouse && item.coffeeName && <option value="source">{item.country} / {item.coffeeName}</option>}
+                {savedLot && <option value={item.inventoryLotId}>{item.country} / {item.coffeeName}{savedName ? ` · ${savedName.roastDate}` : ''} · Нет доступного стока</option>}
+                <LotOptions lots={visibleLots} allLots={availableLots} />
+                {visibleWarehouse.length > 0 && <optgroup label="МойСклад">{visibleWarehouse.map(lot => <option key={lot.id} value={lot.id}>
+                  {lot.coffeeName} · {formatNumber(available(lot))} шт.
+                </option>)}</optgroup>}
+              </select>
+            </div>
             <select aria-label={`Формат состава ${index + 1}`} className="field-control" disabled={!variableItems} value={item.formatId} onChange={(event) => {
               const formatId = event.target.value as FormatId
               const next = { ...item, formatId }
@@ -135,6 +155,7 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
             <Input aria-label={`Пакетов в наборе ${index + 1}`} type="number" min="1" step="1" required disabled={!variableItems} value={item.quantityPerSet || ''} onChange={(event) => updateItem(item.id, { quantityPerSet: Number(event.target.value) })} />
             {variableItems && <button type="button" className="icon-button" aria-label={`Удалить позицию ${index + 1}`} onClick={() => setItems(items.filter((entry) => entry.id !== item.id))}><Trash2 size={17} /></button>}
           </div>
+          {noMatches && <p className="mt-1 text-sm text-muted" role="status">Дрипы с таким названием или страной не найдены.</p>}
           {!availableLots.length && !warehouseLots.length && !item.coffeeName && <p className="mt-1 text-sm text-muted">Нет доступных пакетов. Проверьте локальный выпуск или остатки МоегоСклада.</p>}
         </div>
       })}</div>
