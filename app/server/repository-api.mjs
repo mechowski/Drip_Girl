@@ -16,10 +16,11 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-export function createRepositoryApi({ pool, repository, store, origin, operatorPassword, adminPassword, json, refreshMoySklad, checkMoySklad, previewMoySklad, refreshCatalog, readHistory, refreshSkuStock }) {
+export function createRepositoryApi({ pool, repository, store, origin, passwordless, operatorPassword, adminPassword, json, refreshMoySklad, checkMoySklad, previewMoySklad, refreshCatalog, readHistory, refreshSkuStock }) {
   const sessions = new Map()
-  const passwords = { operator: digest(operatorPassword), admin: digest(adminPassword) }
-  const secure = new URL(origin).protocol === 'https:' ? '; Secure' : ''
+  const passwords = passwordless ? null : { operator: digest(operatorPassword), admin: digest(adminPassword) }
+  const { host, protocol } = new URL(origin)
+  const secure = protocol === 'https:' ? '; Secure' : ''
   const commands = {
     createLot: [1, true],
     updateLot: [2, true],
@@ -78,23 +79,29 @@ export function createRepositoryApi({ pool, repository, store, origin, operatorP
     const reply = (status, body) => { json(res, status, body); return true }
     const token = /(?:^|; *)drip_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie ?? '')?.[1]
     const session = sessions.get(token)
+    if (passwordless && req.headers.host !== host) return reply(403, { error: 'Откройте приложение по локальному адресу' })
     if (req.method === 'POST' && req.headers.origin !== origin) return reply(403, { error: 'Недопустимый источник запроса' })
 
     if (path === '/api/repository/login' && req.method === 'POST') {
       const input = JSON.parse(await readBody(req))
-      if (!input || !Object.hasOwn(passwords, input.role) || typeof input.password !== 'string' ||
-        !timingSafeEqual(passwords[input.role], digest(input.password))) return reply(401, { error: 'Неверные данные входа' })
+      const role = input?.role
+      if (role !== 'operator' && role !== 'admin') return reply(400, { error: 'Неизвестная роль' })
+      if (passwords && (typeof input.password !== 'string' || !timingSafeEqual(passwords[role], digest(input.password)))) {
+        return reply(401, { error: 'Неверные данные входа' })
+      }
       for (const [key, value] of sessions) if (value.expires <= Date.now()) sessions.delete(key)
       if (sessions.size >= 1000) return reply(503, { error: 'Слишком много активных сеансов' })
       if (token) sessions.delete(token)
       const next = randomBytes(32).toString('hex')
-      sessions.set(next, { role: input.role, expires: Date.now() + sessionDuration })
+      sessions.set(next, { role, expires: Date.now() + sessionDuration })
       res.setHeader('Set-Cookie', `drip_session=${next}; HttpOnly; SameSite=Strict; Path=/api/repository/; Max-Age=28800${secure}`)
-      return reply(200, { role: input.role })
+      return reply(200, { role })
     }
 
-    if (!session || session.expires <= Date.now()) return reply(401, { error: 'Войдите в приложение' })
-    if (path === '/api/repository/session' && req.method === 'GET') return reply(200, { role: session.role })
+    const activeSession = session && session.expires > Date.now() ? session : undefined
+    if (!activeSession && !passwordless) return reply(401, { error: 'Войдите в приложение' })
+    const role = activeSession?.role ?? 'operator'
+    if (path === '/api/repository/session' && req.method === 'GET') return reply(200, { role })
     if (path === '/api/repository/logout' && req.method === 'POST') {
       sessions.delete(token)
       res.setHeader('Set-Cookie', `drip_session=; HttpOnly; SameSite=Strict; Path=/api/repository/; Max-Age=0${secure}`)
@@ -103,7 +110,7 @@ export function createRepositoryApi({ pool, repository, store, origin, operatorP
     if (path === '/api/repository/snapshot' && req.method === 'GET') {
       const snapshot = await repository.readAppSnapshot()
       const { adminPassword: _password, ...settings } = snapshot.settings
-      return reply(200, { ...snapshot, settings })
+      return reply(200, { ...snapshot, settings, role })
     }
 
     const match = /^\/api\/repository\/command\/([A-Za-z]+)$/.exec(path)
@@ -111,7 +118,7 @@ export function createRepositoryApi({ pool, repository, store, origin, operatorP
     if (!command || !Object.hasOwn(commands, command)) return reply(404, { error: 'Команда не найдена' })
     if (req.method !== 'POST') return reply(405, { error: 'Метод не поддерживается' })
     const [arity, adminOnly] = commands[command]
-    const isAdmin = session.role === 'admin'
+    const isAdmin = role === 'admin'
     if (adminOnly && !isAdmin) return reply(403, { error: 'Требуются права администратора' })
     const key = req.headers['idempotency-key']
     if (typeof key !== 'string' || !uuid.test(key)) return reply(400, { error: 'Укажите ключ операции' })
@@ -136,7 +143,7 @@ export function createRepositoryApi({ pool, repository, store, origin, operatorP
       if (command === 'refreshMoySklad') return reply(200, await refreshMoySklad(args[0] === true))
       if (command === 'refreshPublicSheets') return reply(200, await repository.refreshPublicSheets(...args))
       if (command === 'exportServerBackup' || command === 'previewBackup' || command === 'readProductivity' || command === 'readMoySkladSkuStock') return reply(200, await repository[command](...args))
-      const result = await runOperation(pool, { actorId: session.role, key, command, body },
+      const result = await runOperation(pool, { actorId: role, key, command, body },
         client => store.runWrite(client, () => repository[command](...args), isAdmin))
       return reply(200, result)
     } catch (error) {

@@ -48,12 +48,18 @@ function json(res, status, body) {
 
 const operatorPassword = process.env.DRIP_OPERATOR_PASSWORD
 const adminPassword = process.env.DRIP_ADMIN_PASSWORD
+const origin = process.env.APP_ORIGIN ?? `http://localhost:${process.env.PORT ?? 3000}`
+const passwordless = process.env.DRIP_PASSWORDLESS_ROLES === '1'
 let repositoryApi
 let stopServerIntegrations
-const serverStorage = process.env.DRIP_STORAGE_MODE === 'server' || Boolean(operatorPassword || adminPassword)
+const serverStorage = process.env.DRIP_STORAGE_MODE === 'server' || Boolean(operatorPassword || adminPassword) || passwordless
 if (serverStorage) {
-  if (!pool || !operatorPassword || !adminPassword || operatorPassword === adminPassword) {
-    throw new Error('Для серверного хранения нужны DATABASE_URL и два разных пароля входа')
+  if (!pool) throw new Error('Для серверного хранения нужен DATABASE_URL')
+  if (passwordless && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(origin).hostname)) {
+    throw new Error('Режим без паролей требует локальный APP_ORIGIN')
+  }
+  if (!passwordless && (!operatorPassword || !adminPassword || operatorPassword === adminPassword)) {
+    throw new Error('Для входа в серверное приложение нужны два разных пароля')
   }
   const repository = await import('../server-dist/repository.mjs')
   const store = repository.configureStore(pool)
@@ -146,17 +152,16 @@ if (serverStorage) {
   if (token) syncStock()
   stopServerIntegrations = () => { clearInterval(sheetTimer); clearInterval(stockTimer) }
   repositoryApi = createRepositoryApi({
-    pool, repository, store, json, operatorPassword, adminPassword, refreshMoySklad,
+    pool, repository, store, json, origin, passwordless, operatorPassword, adminPassword, refreshMoySklad,
     refreshCatalog, refreshSkuStock,
     readHistory: async options => readMoySkladHistory(options, (await repository.readAppSnapshot()).settings, token),
     checkMoySklad: () => checkMoySkladConnection(token),
     previewMoySklad: source => previewMoySkladSource(source, token),
-    origin: process.env.APP_ORIGIN ?? `http://localhost:${process.env.PORT ?? 3000}`,
   })
 }
 
 const index = repositoryApi
-  ? baseIndex.replace('</head>', '<meta name="drip-girl-storage" content="server"></head>')
+  ? baseIndex.replace('</head>', `<meta name="drip-girl-storage" content="server">${passwordless ? '<meta name="drip-girl-passwordless" content="enabled">' : ''}</head>`)
   : baseIndex
 
 const server = createServer(async (req, res) => {

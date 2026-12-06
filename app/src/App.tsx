@@ -1,7 +1,7 @@
-import { loginServer, logoutServer, serverMode, storageChanged } from '@/persistence/remote'
+import { loginServer, logoutServer, passwordlessServer, serverMode, storageChanged } from '@/persistence/remote'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router'
-import { Archive, Boxes, CalendarDays, ChevronRight, ClipboardList, Coffee, Database, Factory, Layers3, LayoutDashboard, LockKeyhole, LogOut, Menu, Moon, ShieldCheck, Sun, Users } from 'lucide-react'
+import { ArrowLeftRight, Archive, Boxes, CalendarDays, ChevronRight, ClipboardList, Coffee, Database, Factory, Layers3, LayoutDashboard, LogOut, Menu, Moon, ShieldCheck, Sun, Users } from 'lucide-react'
 import { toast, Toaster } from 'sonner'
 import { MotionConfig } from 'framer-motion'
 import { useAppData } from '@/hooks/useAppData'
@@ -43,17 +43,17 @@ const managementNavigation = [
 const mobileNavigation = [productionNavigation[0], productionNavigation[2], productionNavigation[3], productionNavigation[4]]
 
 function LoginModal() {
-  const { loginOpen, setLoginOpen, unlock } = useAdmin(); const data = useAppData()
+  const { loginOpen, setLoginOpen } = useAdmin()
   const [password, setPassword] = useState(''); const [error, setError] = useState('')
   if (!loginOpen) return null
-  return <Modal title="Доступ администратора" onClose={() => { setLoginOpen(false); setPassword(''); setError('') }}><form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); if (serverMode()) {
+  return <Modal title="Доступ администратора" onClose={() => { setLoginOpen(false); setPassword(''); setError('') }}><form className="grid gap-4" onSubmit={(event) => {
+    event.preventDefault()
     void loginServer('admin', password).then(() => window.location.reload()).catch(reason => setError(reason.message))
-    return
-  } if (password === data.settings.adminPassword) { unlock(); setPassword(''); setError('') } else setError('Неверный пароль') }}><Field label="Пароль" error={error}><Input autoFocus type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Введите пароль" /></Field><Button>Войти</Button></form></Modal>
+  }}><Field label="Пароль" error={error}><Input autoFocus type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Введите пароль" /></Field><Button>Войти</Button></form></Modal>
 }
 
 function Shell() {
-  const data = useAppData(); const location = useLocation(); const navigate = useNavigate(); const { unlocked, checkingSession, lock, requestUnlock } = useAdmin()
+  const data = useAppData(); const location = useLocation(); const navigate = useNavigate(); const { unlocked, switchingRole, lock, requestUnlock } = useAdmin()
   const [mobileMenu, setMobileMenu] = useState(false)
   const unread = unlocked ? data.warnings.filter((item) => !item.read).length : 0
   const visibleManagement = managementNavigation.filter((item) => unlocked || !item.adminOnly)
@@ -96,9 +96,11 @@ function Shell() {
         <div className="topbar-context">{activePage && <><span>{activeSection ? 'Рабочая смена' : 'Управление'}</span><ChevronRight size={14} aria-hidden="true" /><strong>{activePage.label}</strong></>}</div>
         <div className="topbar-actions">
           <button className="icon-button topbar-icon" type="button" disabled={data.loading} onClick={toggleTheme} aria-label={data.settings.theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}>{data.settings.theme === 'dark' ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}</button>
-          {serverMode() && <Button variant="secondary" size="sm" onClick={() => void logoutServer().then(() => window.dispatchEvent(new Event(storageChanged)))}><LogOut size={16} aria-hidden="true" />Выйти</Button>}
+          {serverMode() && !passwordlessServer() && <Button variant="secondary" size="sm" onClick={() => void logoutServer().then(() => window.dispatchEvent(new Event(storageChanged)))}><LogOut size={16} aria-hidden="true" />Выйти</Button>}
           {unlocked && <WarningsDropdown key={location.key} warnings={data.warnings} unread={unread} />}
-          <Button variant={unlocked ? 'primary' : 'secondary'} size="sm" disabled={data.loading} aria-pressed={unlocked} onClick={unlocked ? lock : requestUnlock}><LockKeyhole size={16} aria-hidden="true" />Режим администратора</Button>
+          <Button className="role-toggle" variant={unlocked ? 'primary' : 'secondary'} size="sm" disabled={data.loading || switchingRole}
+            aria-label="Режим администратора" aria-pressed={unlocked} title={unlocked ? 'Переключиться на оператора' : 'Переключиться на администратора'}
+            onClick={unlocked ? lock : requestUnlock}><ArrowLeftRight size={16} aria-hidden="true" />Админ</Button>
         </div>
       </header>
       <main className="content" id="main-content" tabIndex={-1}>
@@ -112,8 +114,8 @@ function Shell() {
             <Route path="/compositions" element={<CompositionsPage />} />
             <Route path="/assembly" element={<AssemblyPage />} />
             <Route path="/reports" element={<ReportsPage />} />
-            <Route path="/employees" element={checkingSession ? <Loading /> : unlocked ? <EmployeesPage /> : <Navigate to="/today" replace />} />
-            <Route path="/admin" element={checkingSession ? <Loading /> : unlocked ? <AdminPage /> : <Navigate to="/today" replace />} />
+            <Route path="/employees" element={unlocked ? <EmployeesPage /> : <Navigate to="/today" replace />} />
+            <Route path="/admin" element={unlocked ? <AdminPage /> : <Navigate to="/today" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes></QuickViews>}
         </Suspense>

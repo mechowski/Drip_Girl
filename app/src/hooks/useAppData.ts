@@ -1,8 +1,9 @@
 import { createContext, useContext } from 'react'
 import type { readAppSnapshot } from '@/persistence/snapshot'
+import type { ServerRole } from '@/persistence/remote'
 import { DEFAULT_SETTINGS } from '@/domain/types'
 
-export function appData(data?: Awaited<ReturnType<typeof readAppSnapshot>>) {
+export function appData(data?: Awaited<ReturnType<typeof readAppSnapshot>> & { role?: ServerRole }) {
   return {
     lots: data?.lots ?? [], allocations: data?.allocations ?? [], productionTasks: data?.productionTasks ?? [],
     productionEntries: data?.productionEntries ?? [], inventory: data?.inventory ?? [], inventoryTransactions: data?.inventoryTransactions ?? [],
@@ -11,7 +12,7 @@ export function appData(data?: Awaited<ReturnType<typeof readAppSnapshot>>) {
     assemblyPlans: data?.assemblyPlans ?? [], assemblyTasks: data?.assemblyTasks ?? [], assemblyReports: data?.assemblyReports ?? [],
     employees: data?.employees ?? [], productionDays: data?.productionDays ?? [], dailyReports: data?.dailyReports ?? [],
     warnings: data?.warnings ?? [], adjustments: data?.adjustments ?? [], auditEvents: data?.auditEvents ?? [],
-    settings: data?.settings ?? DEFAULT_SETTINGS, loading: !data,
+    settings: data?.settings ?? DEFAULT_SETTINGS, loading: !data, serverRole: data?.role,
   }
 }
 export type AppData = ReturnType<typeof appData>

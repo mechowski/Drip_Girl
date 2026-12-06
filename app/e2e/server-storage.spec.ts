@@ -3,17 +3,18 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { catalogProduct, chooseCatalogProduct } from './catalog-fixture'
 
 const base = process.env.DRIP_SERVER_TEST_URL
-const operatorPassword = process.env.DRIP_OPERATOR_PASSWORD
-const adminPassword = process.env.DRIP_ADMIN_PASSWORD
-test.skip(!base || !operatorPassword || !adminPassword, 'Требуется отдельная пустая БД Docker для приёмки')
+test.skip(!base, 'Требуется отдельная пустая БД Docker для приёмки')
 test.use({ baseURL: base })
 
-async function login(page: Page, role: string, password: string) {
+async function openAs(page: Page, role: 'operator' | 'admin') {
   await page.goto('/')
-  await page.getByRole('combobox').selectOption(role)
-  await page.getByLabel('Пароль').fill(password)
-  await page.getByRole('button', { name: 'Войти', exact: true }).click()
-  await expect(page.getByRole('link', { name: 'Лоты', exact: true })).toBeVisible()
+  const toggle = page.getByRole('button', { name: 'Режим администратора' })
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('heading', { name: 'Вход в Дриповщицу' })).toHaveCount(0)
+  if (role === 'admin') {
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  }
 }
 
 function command(request: APIRequestContext, name: string, args: unknown[] = [], key = randomUUID()) {
@@ -28,8 +29,9 @@ test('два профиля видят выпуск, а последний ос�
   try {
     const first = await operator.newPage()
     const second = await admin.newPage()
-    await login(first, 'operator', operatorPassword!)
-    await login(second, 'admin', adminPassword!)
+    await openAs(first, 'operator')
+    await openAs(second, 'admin')
+    expect((await operator.request.post('/api/repository/login', { data: { role: 'admin' } })).status()).toBe(403)
     await second.goto('/admin?section=moysklad')
     await expect(second.getByRole('heading', { name: 'Группы и склады для остатков' })).toBeVisible()
     await second.reload()
@@ -48,8 +50,6 @@ test('два профиля видят выпуск, а последний ос�
     expect((await command(admin.request, 'importServerBackup', [empty])).status()).toBe(422)
 
     await first.getByRole('button', { name: 'Режим администратора' }).click()
-    await first.getByRole('dialog', { name: 'Доступ администратора' }).getByLabel('Пароль').fill(adminPassword!)
-    await first.getByRole('dialog', { name: 'Доступ администратора' }).getByRole('button', { name: 'Войти' }).click()
     await expect(first.getByRole('link', { name: 'Админпанель' })).toBeVisible()
     const employee = await command(admin.request, 'addEmployee', ['Тест', employeeName])
     expect(employee.status()).toBe(200)
@@ -105,6 +105,12 @@ test('два профиля видят выпуск, а последний ос�
     expect(archived.inventory.find((row: { sourceLotId: string }) => row.sourceLotId === lot.id).quantity).toBe(0)
     expect(shared.settings).not.toHaveProperty('adminPassword')
     expect(await first.evaluate(async () => (await indexedDB.databases()).map(database => database.name))).not.toContain('drip-girl-production')
+
+    await first.getByRole('link', { name: 'Админпанель' }).click()
+    await first.getByRole('button', { name: 'Режим администратора' }).click()
+    await expect(first).toHaveURL(/\/today$/)
+    await expect(first.getByRole('button', { name: 'Режим администратора' })).toHaveAttribute('aria-pressed', 'false')
+    expect((await command(operator.request, 'exportServerBackup')).status()).toBe(403)
   } finally {
     await Promise.all([operator.close(), admin.close()])
   }
@@ -115,10 +121,10 @@ test('CSV сохраняется на сервере только админис
   const admin = await browser.newContext({ baseURL: base })
   try {
     const operatorPage = await operator.newPage()
-    await login(operatorPage, 'operator', operatorPassword!)
+    await openAs(operatorPage, 'operator')
     await operatorPage.goto('/admin?section=moysklad')
     await expect(operatorPage).toHaveURL(/\/today$/)
-    await login(await admin.newPage(), 'admin', adminPassword!)
+    await openAs(await admin.newPage(), 'admin')
     const connection = { id: randomUUID(), url: 'Локальный CSV', selectedSheets: [] }
     const composition = {
       id: randomUUID(), sheetConnectionId: connection.id, sheetName: '×16', sheetGid: '16',

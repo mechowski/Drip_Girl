@@ -229,6 +229,7 @@
   .mobile-brand .brand-mark { width: 30px; height: 30px; border-radius: 9px; }
   .mobile-brand strong { overflow: hidden; font-size: clamp(12px, 3.8vw, 15px); text-overflow: ellipsis; }
   .topbar-actions .button { width: 44px; min-height: 44px; gap: 0; padding: 0; font-size: 0; }
+  .topbar-actions .role-toggle { width: auto; gap: 5px; padding: 0 8px; font-size: 12px; }
   .topbar-actions { gap: 4px; }
   .content { padding: 23px var(--gutter) calc(96px + env(safe-area-inset-bottom)); }
   .page-header { align-items: flex-start; margin-bottom: 18px; padding-bottom: 17px; }

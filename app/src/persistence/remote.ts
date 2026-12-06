@@ -6,6 +6,10 @@ export function serverMode() {
   return typeof document !== 'undefined' && document.querySelector('meta[name="drip-girl-storage"]')?.getAttribute('content') === 'server'
 }
 
+export function passwordlessServer() {
+  return serverMode() && document.querySelector('meta[name="drip-girl-passwordless"]')?.getAttribute('content') === 'enabled'
+}
+
 export class ServerError extends Error {
   readonly status: number
   constructor(message: string, status: number) { super(message); this.status = status }
@@ -30,12 +34,11 @@ async function request<T>(path: string, body?: unknown, key?: string): Promise<T
 }
 
 export type ServerRole = 'operator' | 'admin'
-export const loginServer = (role: ServerRole, password: string) => request<{ role: ServerRole }>('login', { role, password })
-export const serverSession = () => request<{ role: ServerRole }>('session')
+export const loginServer = (role: ServerRole, password?: string) => request<{ role: ServerRole }>('login', { role, password })
 export const logoutServer = () => request<void>('logout', {})
 
 export async function readServerSnapshot() {
-  const snapshot = await request<Awaited<ReturnType<typeof readAppSnapshot>>>('snapshot')
+  const snapshot = await request<Awaited<ReturnType<typeof readAppSnapshot>> & { role: ServerRole }>('snapshot')
   return { ...snapshot, settings: { ...snapshot.settings, adminPassword: '' } as AppSettings }
 }
 

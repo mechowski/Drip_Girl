@@ -28,6 +28,7 @@ test('разделяет сток по складам россыпи и набо
     total: stock[index].quantity, available: stock[index].quantity,
   })) }
   const snapshot = {
+    role: 'admin',
     settings: { ...settings, moySkladSkuSnapshot: {
       startedAt: timestamp, fetchedAt: timestamp, scope: moySkladStockScope(settings), rows: stock,
     } },
@@ -54,7 +55,6 @@ test('разделяет сток по складам россыпи и набо
     const html = (await response.text()).replace('<head>', '<head><meta name="drip-girl-storage" content="server">')
     await route.fulfill({ response, body: html })
   })
-  await page.route('**/api/repository/session', route => route.fulfill({ json: { role: 'admin' } }))
   await page.route('**/api/repository/snapshot', route => route.fulfill({ json: snapshot }))
   await page.route('**/api/repository/command/readMoySkladSkuStock', route => route.fulfill({ json: report }))
   await page.goto('/inventory')

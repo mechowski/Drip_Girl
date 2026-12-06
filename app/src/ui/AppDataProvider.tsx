@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Coffee, LogIn } from 'lucide-react'
 import { appData, AppDataContext } from '@/hooks/useAppData'
 import { readAppSnapshot } from '@/persistence/snapshot'
-import { loginServer, readServerSnapshot, ServerError, serverMode, storageChanged, type ServerRole } from '@/persistence/remote'
+import { loginServer, passwordlessServer, readServerSnapshot, ServerError, serverMode, storageChanged, type ServerRole } from '@/persistence/remote'
 import { Button, Empty, Field, Input } from './components'
 
 class StorageErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -45,11 +45,11 @@ function ServerDataSubscription({ children }: { children: ReactNode }) {
         setError('')
       }).catch(reason => {
         if (current !== sequence) return
-        if (reason instanceof ServerError && reason.status === 401) {
+        if (!passwordlessServer() && reason instanceof ServerError && reason.status === 401) {
           setSnapshot(undefined)
           setNeedsLogin(true)
         } else {
-          setError('Нет связи с сервером. Попробуйте снова.')
+          setError(reason instanceof ServerError ? reason.message : 'Нет связи с сервером. Попробуйте снова.')
         }
       })
     }

@@ -1,13 +1,13 @@
-import { logoutServer, serverMode, serverSession, storageChanged } from '@/persistence/remote'
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { loginServer, logoutServer, passwordlessServer, serverMode, storageChanged } from '@/persistence/remote'
+import { createContext, useContext, useState, type ReactNode } from 'react'
+import { toast } from 'sonner'
 
-import { adminPasswordRequired as passwordRequired, adminSessionKey, hasAdminSession } from '@/domain/adminSession'
+import { adminSessionKey, hasAdminSession } from '@/domain/adminSession'
+import { useAppData } from '@/hooks/useAppData'
 
 interface AdminContextValue {
-  passwordRequired: boolean
   unlocked: boolean
-  checkingSession: boolean
-  unlock: () => void
+  switchingRole: boolean
   lock: () => void
   requestUnlock: () => void
   loginOpen: boolean
@@ -16,31 +16,44 @@ interface AdminContextValue {
 const AdminContext = createContext<AdminContextValue | null>(null)
 
 export function AdminProvider({ children }: { children: ReactNode }) {
-  const [unlocked, setUnlocked] = useState(() => !serverMode() && hasAdminSession())
-  const [checkingSession, setCheckingSession] = useState(serverMode)
+  const { serverRole } = useAppData()
+  const [localAdmin, setLocalAdmin] = useState(() => !serverMode() && hasAdminSession())
+  const [switchingRole, setSwitchingRole] = useState(false)
   const [loginOpen, setLoginOpen] = useState(false)
-  const unlock = () => { sessionStorage.setItem(adminSessionKey, 'yes'); setUnlocked(true); setLoginOpen(false) }
-  useEffect(() => {
-    if (!serverMode()) return
-    let active = true
-    void serverSession().then(({ role }) => {
-      if (active) setUnlocked(role === 'admin')
-    }).catch(() => {
-      if (active) setUnlocked(false)
-    }).finally(() => {
-      if (active) setCheckingSession(false)
-    })
-    return () => { active = false }
-  }, [])
-  const lock = () => {
-    if (serverMode()) {
-      void logoutServer().then(() => window.dispatchEvent(new Event(storageChanged)))
-    } else {
-      sessionStorage.removeItem(adminSessionKey)
-      setUnlocked(false)
+  const unlocked = serverMode() ? serverRole === 'admin' : localAdmin
+
+  const switchServerRole = async (role: 'operator' | 'admin') => {
+    setSwitchingRole(true)
+    try {
+      if (role === 'admin') await loginServer('admin')
+      else await logoutServer()
+      window.location.reload()
+    } catch (error) {
+      setSwitchingRole(false)
+      toast.error(error instanceof Error ? error.message : 'Не удалось переключить роль')
     }
   }
-  return <AdminContext.Provider value={{ passwordRequired: !serverMode() && passwordRequired, unlocked, checkingSession, lock, requestUnlock: () => serverMode() || passwordRequired ? setLoginOpen(true) : unlock(), unlock, loginOpen, setLoginOpen }}>{children}</AdminContext.Provider>
+  const lock = () => {
+    if (passwordlessServer()) {
+      void switchServerRole('operator')
+    } else if (serverMode()) {
+      void logoutServer().then(() => window.dispatchEvent(new Event(storageChanged))).catch(() => toast.error('Не удалось выйти'))
+    } else {
+      sessionStorage.removeItem(adminSessionKey)
+      setLocalAdmin(false)
+    }
+  }
+  const requestUnlock = () => {
+    if (passwordlessServer()) {
+      void switchServerRole('admin')
+    } else if (serverMode()) {
+      setLoginOpen(true)
+    } else {
+      sessionStorage.setItem(adminSessionKey, 'yes')
+      setLocalAdmin(true)
+    }
+  }
+  return <AdminContext.Provider value={{ unlocked, switchingRole, lock, requestUnlock, loginOpen, setLoginOpen }}>{children}</AdminContext.Provider>
 }
 
 export function useAdmin() {

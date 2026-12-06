@@ -286,11 +286,10 @@ function warningLink(warning: Warning, data: ReturnType<typeof useAppData>) {
 
 export default function AdminPage() {
   const data = useAppData()
-  const { lock, passwordRequired } = useAdmin()
+  const { lock } = useAdmin()
   const [params, setParams] = useSearchParams()
   const section = params.get('section') ?? 'settings'
   const [formats, setFormats] = useState(() => data.settings.formats.map((format) => ({ ...format, coefficient: String(format.coefficient) })))
-  const [password, setPassword] = useState(data.settings.adminPassword)
   const [purpose, setPurpose] = useState('')
   const [backupError, setBackupError] = useState('')
   const backupSelection = useRef(0)
@@ -306,7 +305,6 @@ export default function AdminPage() {
     try {
       await updateSettings({
         formats: formats.map((item) => ({ ...item, name: item.name.trim(), coefficient: Number(item.coefficient.replace(',', '.')) })),
-        ...(passwordRequired && { adminPassword: password }),
       })
       toast.success('Настройки сохранены')
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Ошибка сохранения') }
@@ -359,7 +357,6 @@ export default function AdminPage() {
       const restored = serverMode() ? (await readServerSnapshot()).settings : await db.settings.get('settings')
       if (restored) {
         setFormats(restored.formats.map((format) => ({ ...format, coefficient: String(format.coefficient) })))
-        setPassword(restored.adminPassword)
       }
       toast.success('Резервная копия восстановлена')
       setBackup(null)
@@ -423,7 +420,6 @@ export default function AdminPage() {
               setFormats((rows) => rows.map((item) => item.id === format.id ? { ...item, coefficient } : item))
             }} /></Field>
           </div>)}
-          {passwordRequired && <Field label="Пароль локального администратора"><Input required type="password" value={password} onChange={(event) => setPassword(event.target.value)} /></Field>}
           <div><Button>Сохранить настройки</Button></div>
         </form>
       </Card>
