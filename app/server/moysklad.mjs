@@ -101,6 +101,7 @@ async function readMoySklad(url, token, fetchImpl, extraHeaders = {}) {
   let response
   try {
     response = await fetchImpl(url, {
+      method: 'GET',
       headers: { Authorization: `Bearer ${token}`, 'Accept-Encoding': 'gzip', Accept: 'application/json;charset=utf-8', ...extraHeaders },
       redirect: 'error',
       signal: AbortSignal.timeout(20_000),
@@ -122,8 +123,9 @@ async function readMoySklad(url, token, fetchImpl, extraHeaders = {}) {
   return response
 }
 
-async function readPages(entity, token, fetchImpl, params = {}, headers = {}) {
+async function readPages(entity, token, fetchImpl, params = {}, headers = {}, validateRow) {
   const report = entity.startsWith('report/')
+  const valid = validateRow ?? (report ? undefined : row => externalId.test(row?.id) && typeof row.name === 'string')
   const path = '/api/remap/1.2/' + (report ? entity : 'entity/' + entity)
   let url = new URL(path, apiOrigin)
   url.search = new URLSearchParams({ limit: '100', ...params })
@@ -136,10 +138,13 @@ async function readPages(entity, token, fetchImpl, params = {}, headers = {}) {
     visited.add(url.href)
     const response = await readMoySklad(url, token, fetchImpl, headers)
     const page = await response.json().catch(() => null)
-    if (!Array.isArray(page?.rows) || (!report && page.rows.some(row => !externalId.test(row?.id) || typeof row.name !== 'string'))) {
+    if (!Array.isArray(page?.rows) || (valid && page.rows.some(row => !valid(row)))) {
       throw new MoySkladConnectionError('МойСклад вернул некорректный справочник')
     }
     for (const row of page.rows) result.push(row)
+    if (validateRow && !page.meta?.nextHref && Number.isSafeInteger(page.meta?.size) && page.meta.size !== result.length) {
+      throw new MoySkladConnectionError('МойСклад вернул неполный список')
+    }
     try { url = page.meta?.nextHref ? new URL(page.meta.nextHref, url) : null }
     catch { throw new MoySkladConnectionError('МойСклад вернул некорректную ссылку следующей страницы') }
   }
@@ -257,6 +262,9 @@ function idFromMeta(meta) {
   } catch { /* missing report identity */ }
 }
 
+const moscowTime = date => new Date(date.valueOf() + 3 * HOUR)
+const moscowHeaders = date => ({ 'X-Lognex-Accept-Timezone': moscowTime(date).toUTCString().replace(/GMT$/, '+0300') })
+
 export async function readMoySkladHistory(options, settings, token, fetchImpl = fetch) {
   if (!token?.trim()) throw new MoySkladConnectionError('Задайте MOYSKLAD_TOKEN в локальном .env и перезапустите приложение')
   const { kind, category, from, to } = options ?? {}
@@ -275,8 +283,7 @@ export async function readMoySkladHistory(options, settings, token, fetchImpl = 
       : { filter: `store=${storeUrl}`, momentFrom: from + ' 00:00:00', momentTo: to + ' 23:59:59' }
     const endpoint = kind === 'stock' ? 'report/stock/bystore' : 'report/turnover/all'
     let rows
-    const moscowClock = new Date(Date.now() + 3 * 60 * 60 * 1000).toUTCString().replace(/GMT$/, '+0300')
-    try { rows = await readPages(endpoint, token, fetchImpl, params, { 'X-Lognex-Accept-Timezone': moscowClock }) }
+    try { rows = await readPages(endpoint, token, fetchImpl, params, moscowHeaders(new Date())) }
     catch (error) {
       if (kind === 'turnover' && error.message.startsWith('У токена нет доступа')) {
         throw new MoySkladConnectionError('Нет права «Просматривать обороты» в МоёмСкладе')
@@ -294,4 +301,175 @@ export async function readMoySkladHistory(options, settings, token, fetchImpl = 
     }
   }
   return result
+}
+
+function forecastDates(today) {
+  const midnight = Date.parse(`${today}T00:00:00Z`)
+  return Array.from({ length: 28 }, (_, index) => new Date(midnight - (28 - index) * 24 * HOUR).toISOString().slice(0, 10))
+}
+
+async function readSetSales({ stores, units, dates, today, token, fetchImpl, headers }) {
+  const sales = new Map([...units.keys()].map(id => [id, new Map()]))
+  const invalid = new Set()
+  const seen = new Set()
+  const validId = row => externalId.test(row?.id)
+  for (const store of stores) {
+    for (const kind of ['demand', 'retaildemand']) {
+      const filter = `applicable=true;store=${apiOrigin}/api/remap/1.2/entity/store/${store};moment>=${dates[0]} 00:00:00;moment<${today} 00:00:00`
+      const documents = await readPages(kind, token, fetchImpl, { filter, expand: 'positions' }, headers, validId)
+      for (const document of documents) {
+        const day = typeof document.moment === 'string' ? document.moment.slice(0, 10) : ''
+        const key = `${kind}/${document.id}`
+        if (document.applicable !== true || idFromMeta(document.store?.meta) !== store || !dates.includes(day) || seen.has(key)) {
+          throw new MoySkladConnectionError('МойСклад вернул продажи вне выбранного склада или периода либо с повторами')
+        }
+        seen.add(key)
+        const expanded = document.positions
+        const complete = Array.isArray(expanded?.rows) && expanded.rows.length === expanded.meta?.size && !expanded.meta.nextHref
+        const positions = complete ? expanded.rows : await readPages(`${key}/positions`, token, fetchImpl, {}, headers, validId)
+        const positionIds = new Set()
+        for (const position of positions) {
+          const id = idFromMeta(position?.assortment?.meta)
+          if (!id || !validId(position) || positionIds.has(position.id)) {
+            throw new MoySkladConnectionError('МойСклад вернул некорректные позиции продаж')
+          }
+          positionIds.add(position.id)
+          if (!units.has(id)) continue
+          const quantity = Number.isFinite(position.quantity) ? position.quantity * units.get(id) : NaN
+          const dailySales = sales.get(id)
+          const total = (dailySales.get(day) ?? 0) + quantity
+          if (!units.get(id) || quantity < 0 || !Number.isSafeInteger(quantity) || !Number.isSafeInteger(total)) invalid.add(id)
+          else dailySales.set(day, total)
+        }
+      }
+    }
+  }
+  for (const id of invalid) sales.set(id, null)
+  return sales
+}
+
+async function readSetAvailabilityHistory({ stores, units, dates, token, fetchImpl, headers }) {
+  const history = new Map([...units.keys()].map(id => [id, new Map()]))
+  for (const day of dates) {
+    for (const store of stores) {
+      try {
+        const rows = await readPages('report/turnover/all', token, fetchImpl, {
+          filter: `store=${apiOrigin}/api/remap/1.2/entity/store/${store}`, groupBy: 'variant',
+          momentFrom: `${day} 00:00:00`, momentTo: `${day} 23:59:59`,
+        }, headers)
+        const byId = new Map()
+        for (const row of rows) {
+          const id = idFromMeta(row?.assortment?.meta)
+          if (!history.has(id)) continue
+          const opening = row.onPeriodStart?.quantity
+          const income = row.income?.quantity
+          const closing = row.onPeriodEnd?.quantity
+          if (byId.has(id) || ![opening, income, closing].every(Number.isFinite) || income < 0) {
+            byId.set(id, null)
+          } else if (opening > 0 || closing > 0) {
+            byId.set(id, true)
+          } else {
+            byId.set(id, income === 0 ? false : null)
+          }
+        }
+        for (const [id, present] of byId) {
+          if (present === null) continue
+          const days = history.get(id)
+          const statuses = days.get(day) ?? []
+          statuses.push(present)
+          days.set(day, statuses)
+        }
+      } catch (error) {
+        if (!(error instanceof MoySkladConnectionError)) throw error
+        // The remainder stays unknown if turnover is unavailable or rate limited.
+        return history
+      }
+    }
+  }
+  return history
+}
+
+async function readFreeSets({ stores, units, token, fetchImpl }) {
+  const free = new Map([...units.keys()].map(id => [id, new Map()]))
+  const ids = [...units.keys()]
+  for (let offset = 0; offset < ids.length; offset += 40) {
+    const url = new URL(endpoint)
+    url.search = new URLSearchParams({ stockType: 'freeStock', include: 'zeroLines', withRecalculate: 'true',
+      filter: `assortmentId=${ids.slice(offset, offset + 40).join(',')}` })
+    const values = await (await readMoySklad(url, token, fetchImpl)).json().catch(() => null)
+    if (!Array.isArray(values)) throw new MoySkladConnectionError('МойСклад вернул некорректный отчёт о свободных остатках')
+    for (const row of values) {
+      const byStore = free.get(row?.assortmentId)
+      if (!byStore || (row.storeId !== null && !stores.includes(row.storeId))) continue
+      byStore.set(row.storeId, !byStore.has(row.storeId) && Number.isFinite(row.freeStock) ? row.freeStock : null)
+    }
+  }
+  return free
+}
+
+function forecastSet(id, options, sales, history, free, reserved) {
+  const { stores, units, dates } = options
+  const unit = units.get(id)
+  const dailySales = sales.get(id)
+  const dailyHistory = history.get(id)
+  const stock = free.get(id)
+  const amounts = [...stores.map(store => stock.get(store)), stock.has(null) ? stock.get(null) : 0]
+  const freeSets = amounts.every(Number.isFinite) ? amounts.reduce((sum, amount) => sum + amount, 0) * unit : null
+  const available = unit && Number.isSafeInteger(freeSets) ? Math.max(0, freeSets - (reserved.get(id) ?? 0)) : null
+  const from = dailySales && dates.find(day => dailySales.get(day) > 0 || dailyHistory.get(day)?.includes(true))
+  let sold = dailySales && unit ? 0 : null
+  let historyDays = 0
+  let unknownDays = 0
+  if (from) {
+    for (const day of dates.slice(dates.indexOf(from))) {
+      const quantity = dailySales.get(day) ?? 0
+      const statuses = dailyHistory.get(day) ?? []
+      if (!quantity && !statuses.includes(true)) {
+        if (statuses.length === stores.length) continue
+        unknownDays++
+      }
+      sold += quantity
+      historyDays++
+    }
+  }
+  if (sold !== null && !Number.isSafeInteger(sold)) sold = null
+  const rate = sold !== null && historyDays ? sold / historyDays : null
+  return {
+    id, from: from || null, to: dates.at(-1), historyDays, sold, rate, available, unknownDays,
+    days: rate > 0 && available !== null ? available / rate : null,
+    preliminary: historyDays < 7 || unknownDays > 0 || Boolean(from && !dailyHistory.get(from)?.includes(true)),
+  }
+}
+
+export function createMoySkladSetForecastReader({ token, fetchImpl = fetch, now = () => new Date() }) {
+  let cachedDemand
+  return async (settings, readLocalReservations = () => new Map()) => {
+    if (!token?.trim()) throw new MoySkladConnectionError('Для прогноза нужен токен МоегоСклада с правами на чтение')
+    const stores = [...new Set(settings.moySkladSources?.sets?.storeIds ?? [])].sort()
+    const products = (settings.moySkladCatalog?.products ?? []).filter(row => row.active && row.categories.includes('sets'))
+    if (!stores.length || !products.length) throw new MoySkladConnectionError('Сохраните склады и обновите словарь наборов')
+    const units = new Map(products.map(product => [product.id, acceptedSkuQuantity({ ...product, complete: true, quantity: 1 },
+      settings.moySkladUnitsPerItem?.[product.id])]))
+    const start = now()
+    const today = moscowTime(start).toISOString().slice(0, 10)
+    const options = { stores, units, today, dates: forecastDates(today), token, fetchImpl, headers: moscowHeaders(start) }
+    const key = JSON.stringify([today, stores, [...units].sort()])
+    if (cachedDemand?.key !== key || start.valueOf() >= cachedDemand.expires) {
+      const pending = { key, expires: Infinity, result: undefined }
+      pending.result = (async () => {
+        const sales = await readSetSales(options)
+        const history = await readSetAvailabilityHistory(options)
+        pending.expires = now().valueOf() + HOUR
+        return { sales, history }
+      })().catch(error => {
+        if (cachedDemand === pending) cachedDemand = undefined
+        throw error
+      })
+      cachedDemand = pending
+    }
+    const { sales, history } = await cachedDemand.result
+    const free = await readFreeSets(options)
+    const reserved = await readLocalReservations()
+    return { asOf: now().toISOString(), rows: products.map(({ id }) => forecastSet(id, options, sales, history, free, reserved)) }
+  }
 }

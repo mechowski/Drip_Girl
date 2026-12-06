@@ -35,6 +35,7 @@ export async function readProductivity(options: ProductivityOptions) {
 export { acceptMoySkladSkuSnapshot, markMoySkladAssembly, MoySkladSnapshotRejected, moySkladStockScope } from '../src/persistence/moySkladSku'
 import { moySkladSkuReport } from '../src/persistence/moySkladSku'
 import type { MoySkladSkuSnapshot } from '../src/domain/types'
+export { moySkladSkuReport }
 
 export async function readMoySkladSkuStock(observed?: MoySkladSkuSnapshot) {
   return moySkladSkuReport(await readAppSnapshot(), observed)

@@ -16,7 +16,7 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-export function createRepositoryApi({ pool, repository, store, origin, passwordless, operatorPassword, adminPassword, json, refreshMoySklad, checkMoySklad, previewMoySklad, refreshCatalog, readHistory, refreshSkuStock }) {
+export function createRepositoryApi({ pool, repository, store, origin, passwordless, operatorPassword, adminPassword, json, refreshMoySklad, checkMoySklad, previewMoySklad, refreshCatalog, readHistory, readSetForecast, refreshSkuStock }) {
   const sessions = new Map()
   const passwords = passwordless ? null : { operator: digest(operatorPassword), admin: digest(adminPassword) }
   const { host, protocol } = new URL(origin)
@@ -58,6 +58,7 @@ export function createRepositoryApi({ pool, repository, store, origin, passwordl
     refreshMoySkladCatalog: [0, true],
     setMoySkladDripExcluded: [2, true],
     readMoySkladHistory: [1, true],
+    readMoySkladSetForecast: [0, true],
     readMoySkladSkuStock: [0, true],
     refreshMoySkladSkuStock: [0, true],
     markMoySkladAssembly: [3, true],
@@ -137,6 +138,7 @@ export function createRepositoryApi({ pool, repository, store, origin, passwordl
     try {
       if (command === 'refreshMoySkladSkuStock') return reply(200, await refreshSkuStock())
       if (command === 'readMoySkladHistory') return reply(200, await readHistory(args[0]))
+      if (command === 'readMoySkladSetForecast') return reply(200, await readSetForecast())
       if (command === 'refreshMoySkladCatalog') return reply(200, await refreshCatalog())
       if (command === 'previewMoySklad') return reply(200, await previewMoySklad(args[0]))
       if (command === 'checkMoySklad') return reply(200, await checkMoySklad())

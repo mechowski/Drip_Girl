@@ -8,7 +8,7 @@ test('разделяет сток по складам россыпи и набо
     name, article: 'A-' + index, group: '', unit: 'шт.', type: 'product', active: true, categories: [category],
   })
   const products = [product(1, 'Бразилия'), product(2, 'Кения'), product(3, 'Перу'), product(4, 'Набор', 'sets'),
-    product(8, 'Руанда'), product(9, 'Колумбия')]
+    product(8, 'Руанда'), product(9, 'Колумбия'), product(0, 'Закончившийся набор', 'sets')]
   const storeId = '00000000-0000-0000-0000-000000000005'
   const setsStoreId = '00000000-0000-0000-0000-000000000006'
   const commonStoreId = '00000000-0000-0000-0000-000000000007'
@@ -16,10 +16,10 @@ test('разделяет сток по складам россыпи и набо
   const timestamp = '2026-12-01T10:00:00.000Z'
   const settings = { ...DEFAULT_SETTINGS, moySkladCatalog: { updatedAt: timestamp, products },
     moySkladSources: { drips: source(storeId), sets: source(setsStoreId) } }
-  const stock = products.map(({ id }, index) => {
-    const quantity = [12, 0, 0, 8, 0, null][index]
+  const stock = products.map(({ id, categories }, index) => {
+    const quantity = [12, 0, 0, 24, 0, null, 0][index]
     return { id, quantity, unit: 'шт.', stores: [
-      index === 3 ? { storeId: setsStoreId, name: 'Склад наборов', quantity }
+      categories.includes('sets') ? { storeId: setsStoreId, name: 'Склад наборов', quantity }
         : { storeId, name: 'Основной', quantity: index === 4 ? -5 : index === 5 ? 0 : quantity },
       { storeId: commonStoreId, name: 'Общий склад', quantity: index === 4 ? 5 : index === 5 ? null : 0 },
     ] }
@@ -59,11 +59,24 @@ test('разделяет сток по складам россыпи и набо
   })
   await page.route('**/api/repository/snapshot', route => route.fulfill({ json: snapshot }))
   await page.route('**/api/repository/command/readMoySkladSkuStock', route => route.fulfill({ json: report }))
+  const forecast = { asOf: timestamp, rows: [
+    { id: products[3].id, from: '2026-11-25', to: '2026-11-30', historyDays: 6, sold: 18, rate: 3,
+      available: 24, days: 8, unknownDays: 0, preliminary: true },
+    { id: products[6].id, from: '2026-11-03', to: '2026-11-30', historyDays: 28, sold: 56, rate: 2,
+      available: 0, days: 0, unknownDays: 0, preliminary: false },
+  ] }
+  let forecastRequests = 0
+  let forecastFailed = false
+  await page.route('**/api/repository/command/readMoySkladSetForecast', route => {
+    forecastRequests++
+    return forecastFailed ? route.fulfill({ status: 422, json: { error: 'Ошибка истории продаж' } }) : route.fulfill({ json: forecast })
+  })
   await page.goto('/inventory')
 
   const list = page.getByRole('list', { name: 'Остатки по товарам' })
   const items = list.getByRole('listitem')
   await expect(items).toHaveCount(4)
+  expect(forecastRequests).toBe(0)
   await expect(items.first()).toContainText('Бразилия')
   await expect(items.first()).toContainText('12 шт.')
   await expect(items.filter({ hasText: 'Кения' })).toContainText('7 шт.')
@@ -89,17 +102,32 @@ test('разделяет сток по складам россыпи и набо
   await expect(warehouse.locator('option')).toHaveText(['Все выбранные склады', 'Склад наборов', 'Общий склад'])
   await expect(warehouse).toHaveValue('')
   await expect(items).toHaveCount(1)
-  await expect(items.first()).toContainText('8 наб.')
+  await expect(items.first()).toContainText('24 наб.')
+  await expect(items.first()).toContainText('Прогноз · ≈ 8 дн. · предварительно')
   const summary = items.first().locator('summary')
   await summary.focus()
   await summary.press('Enter')
   await expect(items.first().getByRole('heading', { name: 'МойСклад · принятые остатки' })).toBeVisible()
   await expect(items.first().getByRole('heading', { name: 'Остатки в учёте' })).toBeVisible()
+  await expect(items.first().getByRole('heading', { name: 'На сколько хватит запаса' })).toBeVisible()
+  await expect(items.first()).toContainText('Период 25.11.2026–30.11.2026')
+  await expect(items.first()).toContainText('3 наб. в день')
   await expect(items.first().getByText('Доступно', { exact: true })).toBeVisible()
   await expect(items.first().getByText('Склад наборов', { exact: true })).toBeVisible()
   await expect(items.first().getByText('Основной', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Партии на стоке' })).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
+  await page.getByLabel('Сортировка товаров').selectOption({ label: 'По сроку запаса' })
+  await expect(items).toHaveCount(2)
+  await expect(items.first()).toContainText('Прогноз · Закончился')
+  forecastFailed = true
+  await page.getByRole('button', { name: 'Обновить прогноз' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Прогноз недоступен' })).toContainText('Ошибка истории продаж')
+  await expect(items).toHaveCount(1)
+  await expect(items.first()).toContainText('24 наб.')
+  forecastFailed = false
+  await page.getByRole('button', { name: 'Обновить прогноз' }).click()
+  await expect(items).toHaveCount(2)
   await page.reload()
   await expect(setsTab).toHaveAttribute('aria-pressed', 'true')
   await expect(items).toHaveCount(1)

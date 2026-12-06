@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { acceptedSkuQuantity, checkMoySkladConnection, createStockService, fetchMoySkladStock, HOUR, previewMoySkladSource, readMoySkladHistory, validateConfig } from './moysklad.mjs'
+import { acceptedSkuQuantity, checkMoySkladConnection, createMoySkladSetForecastReader, createStockService, fetchMoySkladStock, HOUR, previewMoySkladSource, readMoySkladHistory, validateConfig } from './moysklad.mjs'
 
 const store = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 const other = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
@@ -132,4 +132,88 @@ test('показывает путь и код ошибки 400 без содер
   await assert.rejects(checkMoySkladConnection('test-token', async () =>
     Response.json({ errors: [{ code: 1014, error: 'Не показывать этот текст' }] }, { status: 400 })),
   { message: 'МойСклад вернул HTTP 400 (/api/remap/1.2/entity/productfolder), коды: 1014' })
+})
+
+test('прогноз считает короткую историю, резервы, нули и неизвестный остаток только по чтению', async () => {
+  const depleted = 'dddddddd-dddd-dddd-dddd-dddddddddddd'
+  const unknown = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'
+  const newSet = 'ffffffff-ffff-ffff-ffff-ffffffffffff'
+  const demand = '11111111-1111-1111-1111-111111111111'
+  const retail = '22222222-2222-2222-2222-222222222222'
+  const meta = (type, id) => ({ meta: { href: `https://api.moysklad.ru/api/remap/1.2/entity/${type}/${id}` } })
+  const position = (id, sku, quantity) => ({ id, assortment: meta('variant', sku), quantity })
+  const shortSale = position(demand, product, 6)
+  const retailSale = position(retail, product, 3)
+  const settings = { moySkladSources: { sets: { storeIds: [store, other] } },
+    moySkladUnitsPerItem: { [product]: 2 },
+    moySkladCatalog: { products: [product, depleted, unknown, newSet].map(id => ({ id, unit: 'шт.', active: true, categories: ['sets'] })) } }
+  let historyRequests = 0
+  let freeRequests = 0
+  let positionsPages = 0
+  const methods = []
+  const now = new Date('2026-12-06T21:15:00Z')
+  const fetchImpl = async (url, request) => {
+    methods.push(request.method)
+    const filter = url.searchParams.get('filter')
+    if (url.pathname.endsWith('/positions')) {
+      positionsPages++
+      assert.match(url.pathname, new RegExp(`/demand/${demand}/positions$`))
+      return url.searchParams.has('offset') ? Response.json({ meta: { size: 3 }, rows: [position(unknown, unknown, 3)] })
+        : Response.json({ meta: { size: 3, nextHref: '?offset=2' }, rows: [shortSale, position(depleted, depleted, 7)] })
+    }
+    if (/\/(retaildemand|demand)$/.test(url.pathname)) {
+      assert.match(filter, /applicable=true;.*moment>=2026-11-09 00:00:00;moment<2026-12-07 00:00:00$/)
+      assert.match(request.headers['X-Lognex-Accept-Timezone'], /\+0300$/)
+      if (filter.includes(`/store/${other}`)) return Response.json({ rows: [] })
+      const isRetail = url.pathname.endsWith('/retaildemand')
+      return Response.json({ rows: [{ id: isRetail ? retail : demand, applicable: true, store: meta('store', store),
+        moment: isRetail ? '2026-12-06 20:30:00.000' : '2026-12-01 09:00:00',
+        positions: { meta: { size: isRetail ? 1 : 3 }, rows: isRetail ? [retailSale] : [shortSale] } }] })
+    }
+    if (url.pathname.endsWith('/turnover/all')) {
+      historyRequests++
+      assert.equal(url.searchParams.get('groupBy'), 'variant')
+      const date = url.searchParams.get('momentFrom').slice(0, 10)
+      const firstStore = filter.endsWith(store)
+      const turnover = (id, quantity) => ({ assortment: meta('variant', id), onPeriodStart: { quantity },
+        onPeriodEnd: { quantity }, income: { quantity: 0 }, outcome: { quantity: 200 } })
+      return Response.json({ rows: [turnover(product, date >= '2026-12-01' && firstStore ? 2 : 0),
+        turnover(depleted, date !== '2026-11-25' && firstStore ? 2 : 0)] })
+    }
+    assert.match(url.pathname, /\/stock\/bystore\/current$/)
+    assert.equal(url.searchParams.get('stockType'), 'freeStock')
+    assert.match(filter, /^assortmentId=/)
+    freeRequests++
+    const free = (id, storeId, freeStock) => ({ assortmentId: id, storeId, freeStock })
+    return Response.json([free(product, store, 10), free(product, other, 4), free(product, null, -1),
+      free(depleted, store, 0), free(depleted, other, 0), free(unknown, store, 2),
+      free(newSet, store, 5), free(newSet, other, 0)])
+  }
+  const read = createMoySkladSetForecastReader({ token: 'test-token', fetchImpl, now: () => now })
+  const result = await read(settings, () => new Map([[product, 2]]))
+  const byId = new Map(result.rows.map(row => [row.id, row]))
+  assert.deepEqual(byId.get(product), { id: product, from: '2026-12-01', to: '2026-12-06', historyDays: 6,
+    sold: 18, rate: 3, available: 24, days: 8, preliminary: true, unknownDays: 0 })
+  assert.equal(byId.get(depleted).historyDays, 27)
+  assert.equal(byId.get(depleted).days, 0)
+  assert.equal(byId.get(depleted).preliminary, false)
+  assert.equal(byId.get(unknown).available, null)
+  assert.equal(byId.get(unknown).days, null)
+  assert.equal(byId.get(unknown).unknownDays, 5)
+  assert.equal(byId.get(newSet).sold, 0)
+  assert.equal(byId.get(newSet).days, null)
+  const revised = await read(settings)
+  assert.equal(revised.rows[0].available, 26)
+  assert.equal(historyRequests, 56)
+  assert.equal(freeRequests, 2)
+  assert.equal(positionsPages, 2)
+  assert.deepEqual([...new Set(methods)], ['GET'])
+})
+
+test('ошибка страницы продаж не превращается в пустую историю', async () => {
+  const settings = { moySkladSources: { sets: { storeIds: [store] } },
+    moySkladCatalog: { products: [{ id: product, unit: 'шт.', active: true, categories: ['sets'] }] } }
+  const read = createMoySkladSetForecastReader({ token: 'test-token',
+    fetchImpl: async () => Response.json({ rows: [], meta: { size: 1 } }) })
+  await assert.rejects(read(settings), /неполный список/)
 })
