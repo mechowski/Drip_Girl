@@ -11,32 +11,34 @@ import { Button, Card, Input } from './components'
 type StockReport = MoySkladSkuReport & { refreshError?: string }
 type SetForecastRow = {
   id: string
+  storeId: string
   from: string | null
   to: string
   historyDays: number
-  sold: number | null
+  outcome: number | null
   rate: number | null
   available: number | null
   days: number | null
   unknownDays: number
   stockoutDays: number
-  lastSale: string | null
-  startsAtFirstSale: boolean
+  lastOutcome: string | null
+  startsAtFirstMovement: boolean
+  unassignedReserve: number | null
   preliminary: boolean
 }
-type SetForecast = { asOf: string; salesThrough: string; historyWarning?: string; rows: SetForecastRow[] }
-type ForecastStage = 'sales' | 'history' | 'balance'
+type SetForecast = { asOf: string; historyThrough: string; historyWarning?: string; rows: SetForecastRow[] }
+type ForecastStage = 'history' | 'balance'
 type ForecastLoad = { stage?: ForecastStage; report?: SetForecast; error?: { stage?: ForecastStage; message: string } }
 
-const stageLabel = { sales: 'продажи', history: 'историю наличия', balance: 'свободный остаток' }
+const stageLabel = { history: 'обороты по складам', balance: 'свободный остаток' }
 
 const display = (value: number | null, unit: string) => value === null ? 'Нет данных' : `${formatNumber(value)} ${unit}`.trim()
 const moment = (value: string) => new Date(value).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })
 const calendarDate = (value: string) => value.split('-').reverse().join('.')
 
 function forecastLabel(row: SetForecastRow) {
-  if (row.sold === null) return 'Нет данных о продажах'
-  if (row.sold === 0) return 'Пока нет продаж'
+  if (row.outcome === null) return 'Недостаточно данных об оборотах'
+  if (row.outcome === 0) return 'За период расхода нет'
   if (row.available === null) return 'Нет данных об остатке'
   if (row.days === null) return 'Недостаточно данных'
   if (row.available === 0) return 'Закончился'
@@ -44,16 +46,16 @@ function forecastLabel(row: SetForecastRow) {
   return `≈ ${formatNumber(Math.floor(row.days))} дн.`
 }
 
-function SetForecastDetails({ row }: { row: SetForecastRow }) {
+function SetForecastDetails({ row, warehouse }: { row: SetForecastRow; warehouse: string }) {
   const metrics = [
-    ['Свободно с учётом резервов', display(row.available, 'наб.')],
-    ['Продано за период', display(row.sold, 'наб.')],
-    ['Средние продажи', display(row.rate, 'наб. в день')],
-    ['Последняя продажа', row.lastSale ? calendarDate(row.lastSale) : 'Нет данных'],
+    ['Свободно на складе', display(row.available, 'наб.')],
+    ['Выбыло за период', display(row.outcome, 'наб.')],
+    ['Средний расход', display(row.rate, 'наб. в день')],
+    ['Последний расход', row.lastOutcome ? calendarDate(row.lastOutcome) : 'Нет данных'],
   ]
   return <section className="rounded-lg border border-border p-3">
     <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <h3 className="font-semibold">На сколько хватит запаса</h3>
+      <h4 className="font-semibold">{warehouse}</h4>
       <strong className="text-accent-foreground">{forecastLabel(row)}</strong>
     </div>
     <dl className="mt-3 grid grid-cols-2 gap-3 tabular-nums sm:grid-cols-4">
@@ -67,9 +69,10 @@ function SetForecastDetails({ row }: { row: SetForecastRow }) {
     </p>}
     {row.days !== null && row.preliminary && <p className="mt-1 text-muted">
       Предварительный прогноз
-      {row.startsAtFirstSale && ' · период начат с первой продажи'}
+      {row.startsAtFirstMovement && ' · период начат с первого расхода'}
       {row.historyDays < 7 && ' · меньше недели наблюдений'}
-      {row.unknownDays > 0 && ` · дней с неизвестным наличием ${formatNumber(row.unknownDays)}`}
+      {row.unknownDays > 0 && ` · пропущено дней с неполными данными ${formatNumber(row.unknownDays)}`}
+      {(row.unassignedReserve === null || row.unassignedReserve > 0) && ' · часть резерва без склада'}
     </p>}
   </section>
 }
@@ -130,7 +133,7 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
         report: next.report ?? (previous?.revision === forecastRevision ? previous.status.report : undefined),
       } }))
     }
-    show({ stage: 'sales' })
+    show({ stage: 'history' })
     try {
       let next = await readServerSetForecast<ForecastLoad>(refresh, signal)
       show(next)
@@ -149,7 +152,6 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
     return () => forecastRequest.current?.abort()
   }, [loadForecast])
   const query = search.trim().toLocaleLowerCase('ru')
-  const forecastsById = new Map(forecast?.rows.map(row => [row.id, row]))
   const storeIds = source?.storeIds ?? []
   const inCategory = (store: MoySkladSkuStoreStock) => source?.storeIds.includes(store.storeId) ?? true
   const products = result?.rows.filter(row => row.categories.includes(category)).map(row => ({
@@ -159,23 +161,35 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
   }))
   const warehouses = new Map(products?.flatMap(row => (row.stores ?? []).map(store => [store.storeId, store.name] as const)))
   const selectedWarehouse = warehouses.has(warehouse) ? warehouse : ''
+  const warehouseName = (id: string) => {
+    const name = warehouses.get(id)
+    return name && name !== id ? name : `Склад ${id}`
+  }
+  const forecastScope = forecast?.rows.filter(row => !selectedWarehouse || row.storeId === selectedWarehouse) ?? []
+  const forecastsById = new Map<string, SetForecastRow[]>()
+  for (const row of forecastScope) {
+    const forecasts = forecastsById.get(row.id)
+    if (forecasts) forecasts.push(row)
+    else forecastsById.set(row.id, [row])
+  }
+  const forecastCount = [...forecastsById.values()].filter(entries => entries.some(entry => entry.days !== null)).length
   const rows = products?.map(row => ({
     row,
     local: row.localPhysical ?? 0,
     external: selectedWarehouse ? row.stores?.find(store => store.storeId === selectedWarehouse)?.quantity ?? null : row.physical,
-    forecastRow: forecastsById.get(row.id),
-  })).filter(({ row, local, forecastRow }) => {
+    forecasts: forecastsById.get(row.id) ?? [],
+  })).filter(({ row, local, forecasts }) => {
     const empty = local === 0 && row.local === 0 && !result?.staleSnapshot && storeIds.length > 0 &&
       storeIds.every(id => row.stores?.find(store => store.storeId === id)?.quantity === 0)
-    const depleted = sort === 'forecast' && forecastRow?.days === 0 && forecastRow.available === 0
+    const depleted = sort === 'forecast' && forecasts.some(row => row.days === 0 && row.available === 0)
     return (!hideZero || !empty || depleted) &&
       (!query || [row.name, row.article].some(value => value.toLocaleLowerCase('ru').includes(query)))
   })
   rows?.sort((a, b) => {
     const byName = a.row.name.localeCompare(b.row.name, 'ru') || a.row.article.localeCompare(b.row.article, 'ru')
     if (sort === 'forecast') {
-      const left = a.forecastRow?.days ?? Infinity
-      const right = b.forecastRow?.days ?? Infinity
+      const left = Math.min(...a.forecasts.map(row => row.days ?? Infinity))
+      const right = Math.min(...b.forecasts.map(row => row.days ?? Infinity))
       return left === right ? byName : left - right
     }
     const left = sort.startsWith('local') ? a.local : a.external
@@ -202,12 +216,13 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
     {result?.observedAt && <p className="text-sm text-muted">Получено {moment(result.observedAt)}{result.staleObserved && ' при прежних настройках'} · ожидает принятия в учёт.</p>}
     {forecastEnabled && <section className="grid gap-2 rounded-lg border border-border p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold">Прогноз по всем настроенным складам наборов</h3>
+        <h3 className="font-semibold">Прогноз по оборотам</h3>
         <Button size="sm" variant="secondary" disabled={Boolean(forecastStatus?.stage)} onClick={() => void loadForecast(true)}>
           {forecastStatus?.error ? 'Повторить загрузку прогноза' : 'Обновить прогноз'}
         </Button>
       </div>
       <div className="grid gap-1 text-muted" role="status" aria-atomic="true">
+        <p>{selectedWarehouse ? warehouseName(selectedWarehouse) : 'На каждый склад свой прогноз. Сортировка по ближайшему исчерпанию запаса.'}</p>
         {forecastStatus?.stage && <p>Загружаем {stageLabel[forecastStatus.stage]}…{!forecast && ' Первый расчёт может занять несколько минут.'}</p>}
         {forecastStatus?.error && <p>
           {forecast ? 'Не удалось обновить прогноз' : 'Прогноз недоступен'}
@@ -215,9 +230,9 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
         </p>}
         {forecast && <p>
           {forecastStatus?.error || forecastStatus?.stage ? 'Последний успешный расчёт' : 'Рассчитано'} {moment(forecast.asOf)}
-          {' · '}продажи по {calendarDate(forecast.salesThrough)} · оценка для {formatNumber(forecast.rows.filter(row => row.days !== null).length)} из {formatNumber(forecast.rows.length)} наборов
+          {' · '}обороты по {calendarDate(forecast.historyThrough)} · оценка для {formatNumber(forecastCount)} из {formatNumber(forecastsById.size)} наборов
         </p>}
-        {forecast?.historyWarning && <p>История наличия загружена частично. {forecast.historyWarning}</p>}
+        {forecast?.historyWarning && <p>Обороты загружены частично. {forecast.historyWarning}</p>}
       </div>
     </section>}
     <div className="flex flex-wrap items-end gap-3">
@@ -227,7 +242,7 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
       {warehouses.size > 0 && <label className="grid min-w-0 flex-1 basis-48 gap-1 text-sm">Склад МоегоСклада
         <select className="field-control compact" value={selectedWarehouse} onChange={event => setWarehouse(event.target.value)}>
           <option value="">Все выбранные склады</option>
-          {[...warehouses].map(([id, name]) => <option key={id} value={id}>{name === id ? `Склад ${id}` : name}</option>)}
+          {[...warehouses.keys()].map(id => <option key={id} value={id}>{warehouseName(id)}</option>)}
         </select>
       </label>}
       <label className="grid min-w-0 flex-1 basis-48 gap-1 text-sm">Сортировка товаров
@@ -244,7 +259,7 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
     </div>
     {rows?.length ? <div>
       <div className="sku-stock-heading text-sm text-muted"><span>Товар</span><span>Дриповщица</span><span>МойСклад</span></div>
-      <ul className="divide-y divide-border" aria-label="Остатки по товарам">{rows.map(({ row, local, external, forecastRow }) => {
+      <ul className="divide-y divide-border" aria-label="Остатки по товарам">{rows.map(({ row, local, external, forecasts }) => {
         const unit = category === 'sets' ? 'наб.' : 'шт.'
         const externalUnit = selectedWarehouse ? row.storesUnit || 'ед.' : unit
         return <li key={row.id} className="min-w-0 [overflow-wrap:anywhere]">
@@ -252,9 +267,9 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
             <summary className="sku-stock-summary rounded-lg group-open:bg-secondary/50">
               <span>
                 <strong>{row.name}</strong>{row.article && <span className="ml-2 text-sm text-muted">{row.article}</span>}
-                {forecastRow && <span className="mt-1 block text-sm font-medium text-accent-foreground">
-                  Прогноз · {forecastLabel(forecastRow)}{forecastRow.preliminary && forecastRow.days !== null && ' · предварительно'}
-                </span>}
+                {forecasts.map(estimate => <span key={estimate.storeId} className="mt-1 block text-sm font-medium text-accent-foreground">
+                  {warehouseName(estimate.storeId)} · {forecastLabel(estimate)}{estimate.preliminary && estimate.days !== null && ' · предварительно'}
+                </span>)}
               </span>
               <span className="sku-stock-number"><span className="sku-stock-mobile-label">Дриповщица</span>{display(local, unit)}</span>
               <span className="sku-stock-number"><span className="sku-stock-mobile-label">МойСклад</span>{display(external, externalUnit)}{' '}
@@ -290,7 +305,17 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
                   {row.assembled !== null && <p className="mt-3 px-1 text-muted">Собрано по отчётам · {display(row.assembled, unit)}</p>}
                 </section>
               </div>
-              {forecastRow && <SetForecastDetails row={forecastRow} />}
+              {forecasts.length > 0 && <section className="grid gap-2">
+                <h3 className="font-semibold">На сколько хватит запаса</h3>
+                <div className="grid gap-3 md:grid-cols-2">
+                  {forecasts.map(estimate => <SetForecastDetails key={estimate.storeId} row={estimate} warehouse={warehouseName(estimate.storeId)} />)}
+                </div>
+                {forecasts[0].unassignedReserve !== 0 && <p className="text-muted">
+                  {forecasts[0].unassignedReserve === null
+                    ? 'Нет данных о резерве без привязки к складу.'
+                    : `Резерв без привязки к складу показан отдельно · ${display(forecasts[0].unassignedReserve, 'наб.')}`}
+                </p>}
+              </section>}
               <p className="text-muted">Дриповщица ведёт остаток партий общим числом для товара.</p>
             </div>
           </details>

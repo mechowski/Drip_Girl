@@ -124,15 +124,25 @@ async function readMoySklad(url, token, fetchImpl, extraHeaders = {}) {
   return response
 }
 
-async function readPages(entity, token, fetchImpl, params = {}, headers = {}, validateRow) {
+async function readPages(entity, token, fetchImpl, params = {}, headers = {}, validateRow, preserveParams = false) {
   const report = entity.startsWith('report/')
   const valid = validateRow ?? (report ? undefined : row => externalId.test(row?.id) && typeof row.name === 'string')
   const path = '/api/remap/1.2/' + (report ? entity : 'entity/' + entity)
   let url = new URL(path, apiOrigin)
   url.search = new URLSearchParams({ limit: '100', ...params })
+  const initialParams = new URLSearchParams(url.search)
   const visited = new Set()
   const result = []
   while (url) {
+    if (preserveParams) {
+      const nextParams = url.searchParams
+      if ([...nextParams].some(([key, value]) => key !== 'offset' && initialParams.get(key) !== value) ||
+          nextParams.getAll('offset').length > 1 || (nextParams.has('offset') && !/^\d+$/.test(nextParams.get('offset')))) {
+        throw new MoySkladConnectionError('МойСклад изменил параметры следующей страницы')
+      }
+      for (const [key, value] of initialParams) nextParams.set(key, value)
+      nextParams.sort()
+    }
     if (url.origin !== apiOrigin || url.pathname !== path || visited.has(url.href)) {
       throw new MoySkladConnectionError('МойСклад вернул некорректную ссылку следующей страницы')
     }
@@ -361,85 +371,72 @@ function retryForecastRead(fetchImpl, wait = sleep) {
   }
 }
 
-async function readSetSales({ stores, units, dates, today, token, fetchImpl, headers }) {
-  const sales = new Map([...units.keys()].map(id => [id, new Map()]))
-  const invalid = new Set()
-  const seen = new Set()
-  const validId = row => externalId.test(row?.id)
-  for (const store of stores) {
-    for (const kind of ['demand', 'retaildemand']) {
-      const filter = `applicable=true;store=${apiOrigin}/api/remap/1.2/entity/store/${store};moment>=${dates[0]} 00:00:00;moment<${today} 00:00:00`
-      const documents = await readPages(kind, token, fetchImpl, { filter, expand: 'positions' }, headers, validId)
-      for (const document of documents) {
-        const day = typeof document.moment === 'string' ? document.moment.slice(0, 10) : ''
-        const key = `${kind}/${document.id}`
-        if (document.applicable !== true || idFromMeta(document.store?.meta) !== store || !dates.includes(day) || seen.has(key)) {
-          throw new MoySkladConnectionError('МойСклад вернул продажи вне выбранного склада или периода либо с повторами')
-        }
-        seen.add(key)
-        const expanded = document.positions
-        const complete = Array.isArray(expanded?.rows) && expanded.rows.length === expanded.meta?.size && !expanded.meta.nextHref
-        const positions = complete ? expanded.rows : await readPages(`${key}/positions`, token, fetchImpl, {}, headers, validId)
-        const positionIds = new Set()
-        for (const position of positions) {
-          const id = idFromMeta(position?.assortment?.meta)
-          if (!id || !validId(position) || positionIds.has(position.id)) {
-            throw new MoySkladConnectionError('МойСклад вернул некорректные позиции продаж')
-          }
-          positionIds.add(position.id)
-          if (!units.has(id)) continue
-          const quantity = Number.isFinite(position.quantity) ? position.quantity * units.get(id) : NaN
-          const dailySales = sales.get(id)
-          const total = (dailySales.get(day) ?? 0) + quantity
-          if (!units.get(id) || quantity < 0 || !Number.isSafeInteger(quantity) || !Number.isSafeInteger(total)) invalid.add(id)
-          else dailySales.set(day, total)
-        }
-      }
+async function readSetTurnoverDay({ store, day, token, fetchImpl, headers }) {
+  const storeUrl = `${apiOrigin}/api/remap/1.2/entity/store/${store}`
+  const rows = await readPages('report/turnover/all', token, fetchImpl, {
+    filter: `store=${storeUrl}`, groupBy: 'variant', limit: '1000',
+    momentFrom: `${day} 00:00:00`, momentTo: `${day} 23:59:59`,
+  }, headers, row => Boolean(idFromMeta(row?.assortment?.meta)), true)
+
+  const result = new Map()
+  for (const row of rows) {
+    const id = idFromMeta(row?.assortment?.meta)
+    if (result.has(id)) {
+      result.set(id, null)
+      continue
     }
+    const quantity = key => Number.isFinite(row[key]?.quantity) ? row[key].quantity : null
+    const income = quantity('income')
+    const outcome = quantity('outcome')
+    result.set(id, {
+      opening: quantity('onPeriodStart'),
+      income: income >= 0 ? income : null,
+      outcome: outcome >= 0 ? outcome : null,
+      closing: quantity('onPeriodEnd'),
+    })
   }
-  for (const id of invalid) sales.set(id, null)
-  return sales
+  return result
 }
 
-async function readSetAvailabilityHistory({ stores, units, dates, token, fetchImpl, headers }) {
-  const history = new Map([...units.keys()].map(id => [id, new Map()]))
-  for (const day of dates) {
-    for (const store of stores) {
+async function readSetAvailabilityHistory({ stores, dates, token, fetchImpl, headers, cache, now }) {
+  const reports = new Map()
+  const tasks = dates.slice().reverse().flatMap(day => stores.map(store => ({ store, day })))
+  let cursor = 0
+  let fatalError
+  let warning
+
+  function recordFailure(error) {
+    if (!(error instanceof MoySkladConnectionError)) throw error
+    if (/не принял токен|нет доступа|ограничил частоту/.test(error.message)) fatalError = error
+    warning ??= error
+  }
+
+  async function worker() {
+    while (cursor < tasks.length && !fatalError) {
+      const { store, day } = tasks[cursor++]
+      const key = `${store}/${day}`
+      const previous = cache.get(key)
+      if (previous?.pending || previous?.expires > now().valueOf()) {
+        try { reports.set(key, await previous.rows) }
+        catch (error) { recordFailure(error) }
+        continue
+      }
+      const entry = { pending: true, rows: readSetTurnoverDay({ store, day, token, fetchImpl, headers }) }
+      cache.set(key, entry)
       try {
-        const rows = await readPages('report/turnover/all', token, fetchImpl, {
-          filter: `store=${apiOrigin}/api/remap/1.2/entity/store/${store}`, groupBy: 'variant', limit: '1000',
-          momentFrom: `${day} 00:00:00`, momentTo: `${day} 23:59:59`,
-        }, headers)
-        const byId = new Map()
-        for (const row of rows) {
-          const id = idFromMeta(row?.assortment?.meta)
-          if (!history.has(id)) continue
-          const opening = row.onPeriodStart?.quantity
-          const income = row.income?.quantity
-          const closing = row.onPeriodEnd?.quantity
-          if (byId.has(id) || ![opening, income, closing].every(Number.isFinite) || income < 0) {
-            byId.set(id, null)
-          } else if (opening > 0 || closing > 0) {
-            byId.set(id, true)
-          } else {
-            byId.set(id, income === 0 ? false : null)
-          }
-        }
-        for (const [id, present] of byId) {
-          if (present === null) continue
-          const days = history.get(id)
-          const statuses = days.get(day) ?? []
-          statuses.push(present)
-          days.set(day, statuses)
-        }
+        reports.set(key, await entry.rows)
+        entry.expires = now().valueOf() + HOUR
+        entry.pending = false
       } catch (error) {
-        if (!(error instanceof MoySkladConnectionError)) throw error
-        // The remainder stays unknown if turnover is unavailable or rate limited.
-        return { history, historyWarning: error.message }
+        cache.delete(key)
+        recordFailure(error)
       }
     }
   }
-  return { history }
+
+  await Promise.all(Array.from({ length: Math.min(3, tasks.length) }, worker))
+  if (!reports.size) throw fatalError ?? warning
+  return { reports, historyWarning: (fatalError ?? warning)?.message }
 }
 
 async function readFreeSets({ stores, units, token, fetchImpl, groups }) {
@@ -462,84 +459,91 @@ async function readFreeSets({ stores, units, token, fetchImpl, groups }) {
   return free
 }
 
-function forecastSet(id, options, sales, history, free, reserved) {
-  const { stores, units, dates } = options
+function forecastSet(id, storeId, { units, dates }, reports, free, reserved) {
   const unit = units.get(id)
-  const dailySales = sales.get(id)
-  const dailyHistory = history.get(id)
   const stock = free.get(id)
-  const amounts = [...stores.map(store => stock.get(store)), stock.has(null) ? stock.get(null) : 0]
-  const freeSets = amounts.every(Number.isFinite) ? amounts.reduce((sum, amount) => sum + amount, 0) * unit : null
-  const available = unit && Number.isSafeInteger(freeSets) ? Math.max(0, freeSets - (reserved.get(id) ?? 0)) : null
-  const from = dailySales && dates.find(day => dailySales.get(day) > 0 || dailyHistory.get(day)?.includes(true))
-  let sold = dailySales && unit ? 0 : null
+  const rawAvailable = stock.get(storeId)
+  const availableValue = Number.isFinite(rawAvailable) && unit ? Math.max(0, rawAvailable * unit) : null
+  const available = Number.isSafeInteger(availableValue) ? availableValue : null
+
+  // Warehouse balances already include warehouse-specific reserves.
+  const externalUnassigned = stock.has(null) ? stock.get(null) : 0
+  const localReserve = reserved.has(id) ? reserved.get(id) : 0
+  const reserveValue = unit && Number.isFinite(externalUnassigned) && externalUnassigned <= 0 &&
+    Number.isFinite(localReserve) && localReserve >= 0 ? -externalUnassigned * unit + localReserve : null
+  const unassignedReserve = Number.isSafeInteger(reserveValue) ? reserveValue : null
+
+  const dayRows = dates.map(day => reports.get(`${storeId}/${day}`)?.get(id))
+  const exposed = dayRows.map(row => row?.opening > 0 || row?.closing > 0 || row?.income > 0)
+  const start = dayRows.findIndex((row, index) => exposed[index] || row?.outcome > 0)
+  const startsAtFirstMovement = start >= 0 && !exposed[start]
+  let outcomeTotal = 0
   let historyDays = 0
   let unknownDays = 0
   let stockoutDays = 0
-  let lastSale = null
-  if (from) {
-    for (const day of dates.slice(dates.indexOf(from))) {
-      const quantity = dailySales.get(day) ?? 0
-      const statuses = dailyHistory.get(day) ?? []
-      if (!quantity && !statuses.includes(true)) {
-        if (statuses.length === stores.length) {
-          stockoutDays++
-          continue
-        }
-        unknownDays++
-      }
-      if (quantity > 0) lastSale = day
-      sold += quantity
+  let lastOutcome = null
+
+  for (let index = Math.max(start, 0); index < dates.length; index++) {
+    const row = dayRows[index]
+    const quantity = unit && Number.isFinite(row?.outcome) ? row.outcome * unit : null
+    if (Number.isSafeInteger(quantity) && Number.isSafeInteger(outcomeTotal + quantity) && (exposed[index] || quantity > 0)) {
+      outcomeTotal += quantity
       historyDays++
+      if (quantity > 0) lastOutcome = dates[index]
+    } else if (row?.opening === 0 && row.income === 0 && row.closing === 0 && row.outcome === 0) {
+      if (start >= 0) stockoutDays++
+    } else {
+      unknownDays++
     }
   }
-  if (sold !== null && !Number.isSafeInteger(sold)) sold = null
-  const rate = sold !== null && historyDays ? sold / historyDays : null
-  const startsAtFirstSale = Boolean(from && !dailyHistory.get(from)?.includes(true))
+
+  const outcome = historyDays ? outcomeTotal : null
+  const rate = historyDays ? outcomeTotal / historyDays : null
   return {
-    id, from: from || null, to: dates.at(-1), historyDays, sold, rate, available, unknownDays, stockoutDays,
-    lastSale, startsAtFirstSale,
+    id, storeId, from: dates[start] ?? null, to: dates.at(-1), historyDays, outcome, rate, available,
     days: rate > 0 && available !== null ? available / rate : null,
-    preliminary: historyDays < 7 || unknownDays > 0 || startsAtFirstSale,
+    unknownDays, stockoutDays, lastOutcome, unassignedReserve, startsAtFirstMovement,
+    preliminary: historyDays < 7 || unknownDays > 0 || startsAtFirstMovement || unassignedReserve !== 0,
   }
 }
 
 export function createMoySkladSetForecastReader({ token, fetchImpl = fetch, now = () => new Date(), wait } = {}) {
-  let cachedDemand
+  const dailyCache = new Map()
   const readWithRetry = retryForecastRead(fetchImpl, wait)
   return async (settings, readLocalReservations = () => new Map(), onStage = () => {}) => {
     if (!token?.trim()) throw new MoySkladConnectionError('Для прогноза нужен токен МоегоСклада с правами на чтение')
     const stores = [...new Set(settings.moySkladSources?.sets?.storeIds ?? [])].sort()
-    const products = (settings.moySkladCatalog?.products ?? []).filter(row => row.active && row.categories.includes('sets'))
+    const products = (settings.moySkladCatalog?.products ?? [])
+      .filter(row => row.active && row.categories.includes('sets'))
     if (!stores.length || !products.length) throw new MoySkladConnectionError('Сохраните склады и обновите словарь наборов')
-    const units = new Map(products.map(product => [product.id, acceptedSkuQuantity({ ...product, complete: true, quantity: 1 },
-      settings.moySkladUnitsPerItem?.[product.id])]))
-    const start = now()
-    const today = moscowTime(start).toISOString().slice(0, 10)
-    const options = { stores, units, today, dates: forecastDates(today), token, fetchImpl: readWithRetry, headers: moscowHeaders(start) }
-    const key = JSON.stringify([today, stores, [...units].sort()])
-    if (cachedDemand?.key !== key || start.valueOf() >= cachedDemand.expires) {
-      const pending = { key, stage: 'sales', expires: Infinity, result: undefined }
-      pending.result = (async () => {
-        const sales = await readSetSales(options)
-        pending.stage = 'history'
-        onStage(pending.stage)
-        const { history, historyWarning } = await readSetAvailabilityHistory(options)
-        pending.expires = now().valueOf() + (historyWarning ? HOUR / 6 : HOUR)
-        return { sales, history, historyWarning, salesThrough: options.dates.at(-1) }
-      })().catch(error => {
-        if (cachedDemand === pending) cachedDemand = undefined
-        throw error
-      })
-      cachedDemand = pending
+    const units = new Map(products.map(product => [product.id, acceptedSkuQuantity(
+      { ...product, complete: true, quantity: 1 }, settings.moySkladUnitsPerItem?.[product.id])]))
+    const started = now()
+    const today = moscowTime(started).toISOString().slice(0, 10)
+    const options = {
+      stores, units, dates: forecastDates(today), token, fetchImpl: readWithRetry,
+      headers: moscowHeaders(started),
     }
-    onStage(cachedDemand.stage)
-    const { sales, history, historyWarning, salesThrough } = await cachedDemand.result
+
+    for (const key of dailyCache.keys()) {
+      if (key.slice(-10) < options.dates[0]) dailyCache.delete(key)
+    }
+
+    onStage('history')
+    const { reports, historyWarning } = await readSetAvailabilityHistory({
+      ...options, cache: dailyCache, now,
+    })
     onStage('balance')
-    const free = await readFreeSets({ ...options, groups: settings.moySkladSources?.sets?.groups })
+    const free = await readFreeSets({
+      ...options, groups: settings.moySkladSources?.sets?.groups,
+    })
     const reserved = await readLocalReservations()
-    return { asOf: now().toISOString(), salesThrough, historyWarning,
-      rows: products.map(({ id }) => forecastSet(id, options, sales, history, free, reserved)) }
+    const historyThrough = options.dates.at(-1)
+    return {
+      asOf: now().toISOString(), historyThrough, historyWarning,
+      rows: products.flatMap(({ id }) => stores.map(storeId =>
+        forecastSet(id, storeId, options, reports, free, reserved))),
+    }
   }
 }
 
@@ -550,7 +554,7 @@ export function createSetForecastJob(now = Date.now) {
     const job = current
     const retryDue = job.completedAt === undefined || now() - job.completedAt >= 60_000
     if (!job.stage && (refresh || retryDue)) {
-      job.stage = 'sales'
+      job.stage = 'history'
       job.error = undefined
       void Promise.resolve().then(() => read(stage => { job.stage = stage })).then(report => {
         job.report = report
