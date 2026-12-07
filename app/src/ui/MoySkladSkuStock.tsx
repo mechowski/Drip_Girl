@@ -33,6 +33,10 @@ type ForecastStage = 'history' | 'balance'
 type ForecastLoad = { stage?: ForecastStage; report?: SetForecast; error?: { stage?: ForecastStage; message: string } }
 
 const stageLabel = { history: 'обороты по складам', balance: 'свободный остаток' }
+const stockFilters = {
+  all: 'Все наборы', depleted: 'Закончились', soon: 'До 7 дней', stocked: 'Больше 7 дней', unknown: 'Без оценки',
+}
+type StockFilter = keyof typeof stockFilters
 
 const display = (value: number | null, unit: string) => value === null ? 'Нет данных' : `${formatNumber(value)} ${unit}`.trim()
 const moment = (value: string) => new Date(value).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })
@@ -117,7 +121,8 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
   const [search, setSearch] = useState('')
   const [hideZero, setHideZero] = useState(true)
   const [warehouse, setWarehouse] = useState('')
-  const [sort, setSort] = useState('name')
+  const [sortChoice, setSort] = useState('')
+  const [stockFilter, setStockFilter] = useState<StockFilter>('all')
   const request = useRef(0)
   const forecastRequest = useRef<AbortController | null>(null)
   const { moySkladSources, moySkladUnitsPerItem, moySkladSkuSnapshot } = data.settings
@@ -125,6 +130,7 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
   const source = moySkladSources?.[category]
   const configured = Boolean(source?.groups.length && source.storeIds.length)
   const forecastEnabled = category === 'sets' && configured
+  const sort = sortChoice || (forecastEnabled ? 'forecast' : 'name')
   const forecastRevision = JSON.stringify([source, moySkladUnitsPerItem, data.settings.moySkladCatalog?.updatedAt])
   const forecastStatus = forecastResult?.revision === forecastRevision ? forecastResult.status : undefined
   const forecast = forecastStatus?.report
@@ -193,25 +199,44 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
     if (forecasts) forecasts.push(row)
     else forecastsById.set(row.id, [row])
   }
-  const forecastCount = [...forecastsById.values()].filter(entries => entries.some(entry => entry.days !== null)).length
-  const rows = products?.map(row => ({
-    row,
-    local: row.localPhysical ?? 0,
-    external: selectedWarehouse ? row.stores?.find(store => store.storeId === selectedWarehouse)?.quantity ?? null : row.physical,
-    forecasts: forecastsById.get(row.id) ?? [],
-  })).filter(({ row, local, forecasts }) => {
+  const forecastCount = products?.filter(row => forecastsById.get(row.id)?.some(entry => entry.days !== null)).length ?? 0
+  const matchingRows = products?.map(row => {
+    const forecasts = forecastsById.get(row.id) ?? []
+    let nearest: SetForecastRow | undefined
+    let highestSpend: SetForecastRow | undefined
+    for (const estimate of forecasts) {
+      if (estimate.days !== null && estimate.days < (nearest?.days ?? Infinity)) nearest = estimate
+      const spend = estimate.weeklyOutcomes?.[0]?.outcome
+      if (spend != null && spend > (highestSpend?.weeklyOutcomes?.[0]?.outcome ?? -1)) highestSpend = estimate
+    }
+    const days = nearest?.days
+    const status: Exclude<StockFilter, 'all'> = days == null ? 'unknown' : days === 0 ? 'depleted' : days <= 7 ? 'soon' : 'stocked'
+    return {
+      row, forecasts, nearest, highestSpend, status,
+      local: row.localPhysical ?? 0,
+      external: selectedWarehouse ? row.stores?.find(store => store.storeId === selectedWarehouse)?.quantity ?? null : row.physical,
+    }
+  }).filter(({ row, local, status }) => {
     const empty = local === 0 && row.local === 0 && !result?.staleSnapshot && storeIds.length > 0 &&
       storeIds.every(id => row.stores?.find(store => store.storeId === id)?.quantity === 0)
-    const depleted = sort === 'forecast' && forecasts.some(row => row.days === 0 && row.available === 0)
-    return (!hideZero || !empty || depleted) &&
+    return (!hideZero || !empty || status === 'depleted') &&
       (!query || [row.name, row.article].some(value => value.toLocaleLowerCase('ru').includes(query)))
-  })
-  rows?.sort((a, b) => {
+  }) ?? []
+  const counts = { all: matchingRows.length, depleted: 0, soon: 0, stocked: 0, unknown: 0 }
+  for (const { status } of matchingRows) counts[status]++
+  const activeFilter = forecast ? stockFilter : 'all'
+  const rows = matchingRows.filter(row => activeFilter === 'all' || row.status === activeFilter)
+  rows.sort((a, b) => {
     const byName = a.row.name.localeCompare(b.row.name, 'ru') || a.row.article.localeCompare(b.row.article, 'ru')
     if (sort === 'forecast') {
-      const left = Math.min(...a.forecasts.map(row => row.days ?? Infinity))
-      const right = Math.min(...b.forecasts.map(row => row.days ?? Infinity))
+      const left = a.nearest?.days ?? Infinity
+      const right = b.nearest?.days ?? Infinity
       return left === right ? byName : left - right
+    }
+    if (sort === 'weekly') {
+      const left = a.highestSpend?.weeklyOutcomes?.[0]?.outcome ?? -1
+      const right = b.highestSpend?.weeklyOutcomes?.[0]?.outcome ?? -1
+      return right - left || byName
     }
     const left = sort.startsWith('local') ? a.local : a.external
     const right = sort.startsWith('local') ? b.local : b.external
@@ -243,7 +268,9 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
         </Button>
       </div>
       <div className="grid gap-1 text-muted" role="status" aria-atomic="true">
-        <p>{selectedWarehouse ? warehouseName(selectedWarehouse) : 'На каждый склад свой прогноз. Сортировка по ближайшему исчерпанию запаса.'}</p>
+        <p>{selectedWarehouse ? warehouseName(selectedWarehouse) : sort === 'weekly'
+          ? 'Сортировка по наибольшему расходу на одном из выбранных складов.'
+          : 'При выборе всех складов срок запаса показан по складу, где набор закончится раньше всего.'}</p>
         {forecastStatus?.stage && <p>Загружаем {stageLabel[forecastStatus.stage]}…{!forecast && ' Первый расчёт может занять несколько минут.'}</p>}
         {forecastStatus?.error && <p>
           {forecast ? 'Не удалось обновить прогноз' : 'Прогноз недоступен'}
@@ -251,7 +278,8 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
         </p>}
         {forecast && <p>
           {forecastStatus?.error || forecastStatus?.stage ? 'Последний успешный расчёт' : 'Рассчитано'} {moment(forecast.asOf)}
-          {' · '}обороты по {calendarDate(forecast.historyThrough)} · оценка для {formatNumber(forecastCount)} из {formatNumber(forecastsById.size)} наборов
+          {' · '}обороты по {calendarDate(forecast.historyThrough)}
+          {products && ` · оценка для ${formatNumber(forecastCount)} из ${formatNumber(products.length)} наборов`}
         </p>}
         {forecast?.historyWarning && <p>Обороты загружены частично. {forecast.historyWarning}</p>}
       </div>
@@ -274,24 +302,41 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
           <option value="externalDesc">МойСклад · сначала больше</option>
           <option value="externalAsc">МойСклад · сначала меньше</option>
           {forecastEnabled && <option value="forecast">По сроку запаса</option>}
+          {forecastEnabled && <option value="weekly">По расходу за 7 дней</option>}
         </select>
       </label>
       <label className="check-filter min-h-9"><input type="checkbox" checked={hideZero} onChange={event => setHideZero(event.target.checked)} />Скрыть нулевые остатки</label>
     </div>
-    {rows?.length ? <div>
+    {forecast && result && <div className="flex flex-wrap gap-2" role="group" aria-label="Фильтр по сроку запаса">
+      {(Object.keys(stockFilters) as StockFilter[]).map(filter =>
+        <Button key={filter} type="button" size="sm" variant={activeFilter === filter ? 'primary' : 'secondary'}
+          className="min-h-9" aria-pressed={activeFilter === filter} onClick={() => setStockFilter(filter)}>
+          {stockFilters[filter]} · {formatNumber(counts[filter])}
+        </Button>)}
+    </div>}
+    {rows.length ? <div>
       <div className="sku-stock-heading text-sm text-muted"><span>Товар</span><span>Дриповщица</span><span>МойСклад</span></div>
-      <ul className="divide-y divide-border" aria-label="Остатки по товарам">{rows.map(({ row, local, external, forecasts }) => {
+      <ul className="divide-y divide-border" aria-label="Остатки по товарам">{rows.map(({ row, local, external, forecasts, nearest, highestSpend, status }) => {
         const unit = category === 'sets' ? 'наб.' : 'шт.'
         const externalUnit = selectedWarehouse ? row.storesUnit || 'ед.' : unit
         const weeklyMax = Math.max(1, ...forecasts.flatMap(estimate => estimate.weeklyOutcomes?.map(week => week.outcome ?? 0) ?? []))
+        const estimate = nearest ?? forecasts[0]
+        const activity = sort === 'weekly' ? highestSpend : estimate
+        const week = activity?.weeklyOutcomes?.[0]
         return <li key={row.id} className="min-w-0 [overflow-wrap:anywhere]">
           <details className="group">
             <summary className="sku-stock-summary rounded-lg group-open:bg-secondary/50">
               <span>
                 <strong>{row.name}</strong>{row.article && <span className="ml-2 text-sm text-muted">{row.article}</span>}
-                {forecasts.map(estimate => <span key={estimate.storeId} className="mt-1 block text-sm font-medium text-accent-foreground">
-                  {warehouseName(estimate.storeId)} · {forecastLabel(estimate)}{estimate.preliminary && estimate.days !== null && ' · предварительно'}
-                </span>)}
+                {forecast && <span className="mt-1 block text-sm">
+                  {estimate ? <span className={status === 'depleted' || status === 'soon' ? 'font-semibold text-danger' : 'font-medium text-accent-foreground'}>
+                    {warehouseName(estimate.storeId)} · {forecastLabel(estimate)}{estimate.preliminary && estimate.days !== null && ' · предварительно'}
+                  </span> : <span className="text-muted">Без оценки запаса</span>}
+                  {activity && week?.outcome != null && <span className="text-muted">
+                    {activity.storeId !== estimate?.storeId && ` · ${warehouseName(activity.storeId)}`}
+                    {' · '}{display(week.outcome, 'наб.')} за {week.daysWithData === 7 ? '7 дней' : `${week.daysWithData} из 7 дней`}
+                  </span>}
+                </span>}
               </span>
               <span className="sku-stock-number"><span className="sku-stock-mobile-label">Дриповщица</span>{display(local, unit)}</span>
               <span className="sku-stock-number"><span className="sku-stock-mobile-label">МойСклад</span>{display(external, externalUnit)}{' '}
@@ -344,6 +389,8 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
           </details>
         </li>
       })}</ul>
-    </div> : result && <p className="text-sm text-muted">Товары не найдены.</p>}
+    </div> : result && <p className="text-sm text-muted">
+      {activeFilter === 'all' ? 'Товары не найдены.' : 'С таким сроком запаса ничего не найдено.'}
+    </p>}
   </Card>
 }

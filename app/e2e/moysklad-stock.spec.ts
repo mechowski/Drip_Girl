@@ -4,11 +4,13 @@ import { moySkladStockScope } from '../src/domain/moySkladAssemblyStock'
 
 test('разделяет сток по складам россыпи и наборов и позволяет выбрать складской дрип для состава', async ({ page }) => {
   const product = (index: number, name: string, category: 'drips' | 'sets' = 'drips'): MoySkladProduct => ({
-    id: '00000000-0000-0000-0000-00000000000' + index,
+    id: '00000000-0000-0000-0000-' + String(index).padStart(12, '0'),
     name, article: 'A-' + index, group: '', unit: 'шт.', type: 'product', active: true, categories: [category],
   })
   const products = [product(1, 'Бразилия'), product(2, 'Кения'), product(3, 'Перу'), product(4, 'Набор', 'sets'),
-    product(8, 'Руанда'), product(9, 'Колумбия'), product(0, 'Закончившийся набор', 'sets')]
+    product(8, 'Руанда'), product(9, 'Колумбия'), product(0, 'Закончившийся набор', 'sets'),
+    product(10, 'Срочный набор', 'sets'),
+    ...Array.from({ length: 50 }, (_, index) => product(11 + index, `Набор без оценки ${index + 1}`, 'sets'))]
   const storeId = '00000000-0000-0000-0000-000000000005'
   const setsStoreId = '00000000-0000-0000-0000-000000000006'
   const commonStoreId = '00000000-0000-0000-0000-000000000007'
@@ -17,7 +19,7 @@ test('разделяет сток по складам россыпи и набо
   const settings = { ...DEFAULT_SETTINGS, moySkladCatalog: { updatedAt: timestamp, products },
     moySkladSources: { drips: source(storeId), sets: source(setsStoreId) } }
   const stock = products.map(({ id, categories }, index) => {
-    const quantity = [12, 0, 0, 60, 0, null, 0][index]
+    const quantity = index < 8 ? [12, 0, 0, 60, 0, null, 0, 14][index] : 20
     return { id, quantity, unit: 'шт.', stores: [
       categories.includes('sets') ? { storeId: setsStoreId, name: 'Склад наборов', quantity }
         : { storeId, name: 'Основной', quantity: index === 4 ? -5 : index === 5 ? 0 : quantity },
@@ -74,7 +76,12 @@ test('разделяет сток по складам россыпи и набо
       weeklyOutcomes: [{ from: '2026-11-24', to: '2026-11-30', daysWithData: 7, outcome: 0 }] },
     { id: products[6].id, storeId: setsStoreId, from: '2026-11-03', to: '2026-11-30', historyDays: 28, outcome: 56, rate: 2,
       available: 0, days: 0, unknownDays: 0, lastOutcome: '2026-11-30', stockoutDays: 0,
-      startsAtFirstMovement: false, unassignedReserve: 0, preliminary: false },
+      startsAtFirstMovement: false, unassignedReserve: 0, preliminary: false,
+      weeklyOutcomes: [{ from: '2026-11-24', to: '2026-11-30', daysWithData: 7, outcome: 14 }] },
+    { id: products[7].id, storeId: setsStoreId, from: '2026-11-03', to: '2026-11-30', historyDays: 28, outcome: 196, rate: 7,
+      available: 14, days: 2, unknownDays: 0, lastOutcome: '2026-11-30', stockoutDays: 0,
+      startsAtFirstMovement: false, unassignedReserve: 0, preliminary: false,
+      weeklyOutcomes: [{ from: '2026-11-24', to: '2026-11-30', daysWithData: 7, outcome: 49 }] },
   ] }
   let forecastRequests = 0
   let forecastFailed = false
@@ -115,57 +122,78 @@ test('разделяет сток по складам россыпи и набо
   await expect(setsTab).toHaveAttribute('aria-pressed', 'true')
   await expect(warehouse.locator('option')).toHaveText(['Все выбранные склады', 'Склад наборов', 'Общий склад'])
   await expect(warehouse).toHaveValue('')
+  const filters = page.getByRole('group', { name: 'Фильтр по сроку запаса' })
+  await expect(filters.getByRole('button', { name: 'Все наборы · 53' })).toBeVisible()
+  await expect(page.getByLabel('Сортировка товаров')).toHaveValue('forecast')
+  await expect(items.first()).toContainText('Склад наборов · Закончился')
+  await expect(items.nth(1)).toContainText('Склад наборов · ≈ 2 дн.')
+  await filters.getByRole('button', { name: 'До 7 дней · 1', exact: true }).click()
   await expect(items).toHaveCount(1)
-  const summary = items.first().locator('summary')
+  await expect(items.first()).toContainText('Срочный набор')
+  await filters.getByRole('button', { name: 'Закончились · 1' }).click()
+  await expect(items).toHaveCount(1)
+  await expect(items.first()).toContainText('Закончившийся набор')
+  await filters.getByRole('button', { name: 'Без оценки · 50' }).click()
+  await expect(items).toHaveCount(50)
+  await page.getByLabel('Поиск товара').fill('A-60')
+  await expect(filters.getByRole('button', { name: 'Без оценки · 1' })).toBeVisible()
+  await expect(items).toHaveCount(1)
+  await page.getByLabel('Поиск товара').clear()
+  await filters.getByRole('button', { name: 'Все наборы · 53' }).click()
+  await page.getByLabel('Сортировка товаров').selectOption({ label: 'По расходу за 7 дней' })
+  await expect(items.first()).toContainText('49 наб. за 7 дней')
+  await page.getByLabel('Сортировка товаров').selectOption({ label: 'По сроку запаса' })
+  const stockedItem = items.filter({ has: page.locator('summary strong', { hasText: /^Набор$/ }) })
+  const summary = stockedItem.locator('summary')
   await expect(summary).toContainText('60 наб.')
   await expect(summary).toContainText('Склад наборов · ≈ 12 дн. · предварительно')
-  await expect(summary).toContainText('Общий склад · За период расхода нет')
+  await expect(summary).toContainText('30 наб. за 6 из 7 дней')
   await warehouse.selectOption({ label: 'Общий склад' })
   await expect(summary).toContainText('Общий склад · За период расхода нет')
   await expect(summary).not.toContainText('≈ 12 дн.')
   await warehouse.selectOption('')
   await summary.focus()
   await summary.press('Enter')
-  await expect(items.first().getByRole('heading', { name: 'МойСклад · принятые остатки' })).toBeVisible()
-  await expect(items.first().getByRole('heading', { name: 'Остатки в учёте' })).toBeVisible()
-  await expect(items.first().getByRole('heading', { name: 'На сколько хватит запаса' })).toBeVisible()
-  await expect(items.first()).toContainText('Период 25.11.2026–30.11.2026')
-  await expect(items.first()).toContainText('5 наб. в день')
-  await expect(items.first()).toContainText('Выбыло за период')
-  await expect(items.first()).toContainText('30 наб.')
-  await expect(items.first()).toContainText('29.11.2026')
-  await expect(items.first().getByText('Доступно', { exact: true })).toBeVisible()
-  await expect(items.first().getByRole('heading', { name: 'Склад наборов', exact: true })).toBeVisible()
-  const weeks = items.first().getByRole('list', { name: 'Расход по неделям · Склад наборов' }).getByRole('listitem')
+  await expect(stockedItem.getByRole('heading', { name: 'МойСклад · принятые остатки' })).toBeVisible()
+  await expect(stockedItem.getByRole('heading', { name: 'Остатки в учёте' })).toBeVisible()
+  await expect(stockedItem.getByRole('heading', { name: 'На сколько хватит запаса' })).toBeVisible()
+  await expect(stockedItem).toContainText('Период 25.11.2026–30.11.2026')
+  await expect(stockedItem).toContainText('5 наб. в день')
+  await expect(stockedItem).toContainText('Выбыло за период')
+  await expect(stockedItem).toContainText('30 наб.')
+  await expect(stockedItem).toContainText('29.11.2026')
+  await expect(stockedItem.getByText('Доступно', { exact: true })).toBeVisible()
+  await expect(stockedItem.getByRole('heading', { name: 'Склад наборов', exact: true })).toBeVisible()
+  const weeks = stockedItem.getByRole('list', { name: 'Расход по неделям · Склад наборов' }).getByRole('listitem')
   await expect(weeks).toHaveCount(4)
   await expect(weeks.nth(0)).toContainText('24.11–30.11')
   await expect(weeks.nth(0)).toContainText('30 наб.')
   await expect(weeks.nth(0)).toContainText('6 из 7 дней с данными')
   await expect(weeks.nth(1)).toContainText('0 наб.')
   await expect(weeks.nth(2)).toContainText('Нет данных')
-  await expect(items.first().getByRole('list', { name: 'Расход по неделям · Общий склад' })).toBeVisible()
+  await expect(stockedItem.getByRole('list', { name: 'Расход по неделям · Общий склад' })).toBeVisible()
   await warehouse.selectOption({ label: 'Общий склад' })
   await expect(weeks).toHaveCount(0)
-  await expect(items.first().getByRole('list', { name: 'Расход по неделям · Общий склад' })).toBeVisible()
+  await expect(stockedItem.getByRole('list', { name: 'Расход по неделям · Общий склад' })).toBeVisible()
   await warehouse.selectOption('')
-  await expect(items.first().getByText('Основной', { exact: true })).toHaveCount(0)
+  await expect(stockedItem.getByText('Основной', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Партии на стоке' })).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
   await page.getByLabel('Сортировка товаров').selectOption({ label: 'По сроку запаса' })
-  await expect(items).toHaveCount(2)
+  await expect(items).toHaveCount(53)
   await expect(items.first()).toContainText('Склад наборов · Закончился')
   forecastFailed = true
   await page.getByRole('button', { name: 'Обновить прогноз' }).click()
   const failed = page.getByRole('status').filter({ hasText: 'Не удалось обновить прогноз' })
   await expect(failed).toContainText('Ошибка истории оборотов')
   await expect(failed).toContainText('Последний успешный расчёт')
-  await expect(items).toHaveCount(2)
+  await expect(items).toHaveCount(53)
   forecastFailed = false
   await page.getByRole('button', { name: 'Повторить загрузку прогноза' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Рассчитано' })).toContainText('оценка для 2 из 2 наборов')
+  await expect(page.getByRole('status').filter({ hasText: 'Рассчитано' })).toContainText('оценка для 3 из 53 наборов')
   await page.reload()
   await expect(setsTab).toHaveAttribute('aria-pressed', 'true')
-  await expect(items).toHaveCount(1)
+  await expect(items).toHaveCount(53)
   await page.goBack()
   await expect(page.getByRole('button', { name: 'Россыпь дрипов', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(warehouse.locator('option')).toHaveText(['Все выбранные склады', 'Основной', 'Общий склад'])
@@ -205,7 +233,7 @@ test('разделяет сток по складам россыпи и набо
   await expect(page.getByRole('button', { name: 'Сохранить состав' })).toBeDisabled()
   const productSearch = page.getByRole('combobox', { name: 'Готовый набор в МоёмСкладе, поиск' })
   await productSearch.fill('A-4')
-  await expect(page.getByRole('option', { name: /Набор/ })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Набор · A-4', exact: true })).toBeVisible()
   await productSearch.press('Enter')
   await expect(page.getByLabel('Название', { exact: true })).toHaveValue(products[3].name)
   await expect(page.getByRole('button', { name: 'Сохранить состав' })).toBeEnabled()
@@ -214,7 +242,7 @@ test('разделяет сток по складам россыпи и набо
   await ingredients.selectOption('mega-lot')
   await expect(page.getByRole('button', { name: 'Сохранить состав' })).toBeDisabled()
   await productSearch.fill('A-4')
-  await expect(page.getByRole('option', { name: /Набор/ })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Набор · A-4', exact: true })).toBeVisible()
   await productSearch.press('Enter')
   await expect(page.getByLabel('Название', { exact: true })).toHaveValue(products[3].name)
   await expect(page.getByRole('button', { name: 'Сохранить состав' })).toBeEnabled()
