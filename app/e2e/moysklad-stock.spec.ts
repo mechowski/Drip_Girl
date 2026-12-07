@@ -3,14 +3,17 @@ import { DEFAULT_SETTINGS, type MoySkladProduct } from '../src/domain/types'
 import { moySkladStockScope } from '../src/domain/moySkladAssemblyStock'
 
 test('разделяет сток по складам россыпи и наборов и позволяет выбрать складской дрип для состава', async ({ page }) => {
-  const product = (index: number, name: string, category: 'drips' | 'sets' = 'drips'): MoySkladProduct => ({
+  const product = (index: number, name: string, category: 'drips' | 'sets' = 'drips', group = ''): MoySkladProduct => ({
     id: '00000000-0000-0000-0000-' + String(index).padStart(12, '0'),
-    name, article: 'A-' + index, group: '', unit: 'шт.', type: 'product', active: true, categories: [category],
+    name, article: 'A-' + index, group, unit: 'шт.', type: 'product', active: true, categories: [category],
   })
-  const products = [product(1, 'Бразилия'), product(2, 'Кения'), product(3, 'Перу'), product(4, 'Набор', 'sets'),
-    product(8, 'Руанда'), product(9, 'Колумбия'), product(0, 'Закончившийся набор', 'sets'),
-    product(10, 'Срочный набор', 'sets'),
-    ...Array.from({ length: 50 }, (_, index) => product(11 + index, `Набор без оценки ${index + 1}`, 'sets'))]
+  const setsPath = 'Готовая продукция/Дрип пакеты/Наборы дрипов'
+  const products = [product(1, 'Бразилия'), product(2, 'Кения'), product(3, 'Перу'), product(4, 'Набор', 'sets', setsPath + '/х16/Новые'),
+    product(8, 'Руанда'), product(9, 'Колумбия'), product(0, 'Закончившийся набор', 'sets', setsPath + '/х6'),
+    product(10, 'Срочный набор', 'sets', setsPath + '/x6'),
+    ...Array.from({ length: 49 }, (_, index) => product(11 + index, `Набор без оценки ${index + 1}`, 'sets',
+      [setsPath, setsPath + '/Другое', setsPath + '/×30', setsPath + '/х6 МЕГА'][index % 4])),
+    product(60, 'Набор без оценки 50', 'sets', 'Готовая продукция/Дрип пакеты/Дрип пакеты Сорт 1')]
   const storeId = '00000000-0000-0000-0000-000000000005'
   const setsStoreId = '00000000-0000-0000-0000-000000000006'
   const commonStoreId = '00000000-0000-0000-0000-000000000007'
@@ -93,8 +96,7 @@ test('разделяет сток по складам россыпи и набо
   })
   await page.goto('/inventory')
 
-  const list = page.getByRole('list', { name: 'Остатки по товарам' })
-  const items = list.locator(':scope > li')
+  const items = page.locator('ul[aria-label^="Остатки по товарам"] > li')
   await expect(items).toHaveCount(4)
   expect(forecastRequests).toBe(0)
   await expect(items.first()).toContainText('Бразилия')
@@ -123,10 +125,21 @@ test('разделяет сток по складам россыпи и набо
   await expect(warehouse.locator('option')).toHaveText(['Все выбранные склады', 'Склад наборов', 'Общий склад'])
   await expect(warehouse).toHaveValue('')
   const filters = page.getByRole('group', { name: 'Фильтр по сроку запаса' })
+  const board = page.getByRole('group', { name: 'Подгруппы наборов' })
+  const x6 = board.getByRole('region', { name: 'x6', exact: true })
+  const x6Items = x6.getByRole('listitem')
   await expect(filters.getByRole('button', { name: 'Все наборы · 53' })).toBeVisible()
+  await expect(board.getByRole('heading', { level: 3 })).toHaveText(['Другое', 'x16', 'x30', 'x6', 'x6 МЕГА'])
+  await expect(board.getByRole('region', { name: 'x16', exact: true })).toContainText('A-4')
+  await expect(page.getByRole('region', { name: 'Вне группы «Наборы дрипов»' })).toContainText('A-60')
+  const columnCount = () => board.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length)
+  await expect.poll(columnCount).toBe(1)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect.poll(columnCount).toBe(5)
+  await page.setViewportSize({ width: 375, height: 812 })
   await expect(page.getByLabel('Сортировка товаров')).toHaveValue('forecast')
-  await expect(items.first()).toContainText('Склад наборов · Закончился')
-  await expect(items.nth(1)).toContainText('Склад наборов · ≈ 2 дн.')
+  await expect(x6Items.first()).toContainText('Склад наборов · Закончился')
+  await expect(x6Items.nth(1)).toContainText('Склад наборов · ≈ 2 дн.')
   await filters.getByRole('button', { name: 'До 7 дней · 1', exact: true }).click()
   await expect(items).toHaveCount(1)
   await expect(items.first()).toContainText('Срочный набор')
@@ -141,7 +154,7 @@ test('разделяет сток по складам россыпи и набо
   await page.getByLabel('Поиск товара').clear()
   await filters.getByRole('button', { name: 'Все наборы · 53' }).click()
   await page.getByLabel('Сортировка товаров').selectOption({ label: 'По расходу за 7 дней' })
-  await expect(items.first()).toContainText('49 наб. за 7 дней')
+  await expect(x6Items.first()).toContainText('49 наб. за 7 дней')
   await page.getByLabel('Сортировка товаров').selectOption({ label: 'По сроку запаса' })
   const stockedItem = items.filter({ has: page.locator('summary strong', { hasText: /^Набор$/ }) })
   const summary = stockedItem.locator('summary')
@@ -179,9 +192,12 @@ test('разделяет сток по складам россыпи и набо
   await expect(stockedItem.getByText('Основной', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Партии на стоке' })).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect.poll(() => board.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+  await page.setViewportSize({ width: 375, height: 812 })
   await page.getByLabel('Сортировка товаров').selectOption({ label: 'По сроку запаса' })
   await expect(items).toHaveCount(53)
-  await expect(items.first()).toContainText('Склад наборов · Закончился')
+  await expect(x6Items.first()).toContainText('Склад наборов · Закончился')
   forecastFailed = true
   await page.getByRole('button', { name: 'Обновить прогноз' }).click()
   const failed = page.getByRole('status').filter({ hasText: 'Не удалось обновить прогноз' })

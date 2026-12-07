@@ -37,6 +37,16 @@ const stockFilters = {
   all: 'Все наборы', depleted: 'Закончились', soon: 'До 7 дней', stocked: 'Больше 7 дней', unknown: 'Без оценки',
 }
 type StockFilter = keyof typeof stockFilters
+const setSubgroups = ['Другое', 'x16', 'x30', 'x6', 'x6 МЕГА']
+
+function setSubgroup(path: string) {
+  const parts = path.split('/').map(part => part.trim())
+  const root = parts.findIndex(part => part.toLocaleLowerCase('ru') === 'наборы дрипов')
+  if (root < 0) return null
+  const name = parts[root + 1] || 'Другое'
+  const normalize = (label: string) => label.toLocaleLowerCase('ru').replace(/^(?:х|×)(?=\d)/, 'x')
+  return setSubgroups.find(label => normalize(label) === normalize(name)) ?? name
+}
 
 const display = (value: number | null, unit: string) => value === null ? 'Нет данных' : `${formatNumber(value)} ${unit}`.trim()
 const moment = (value: string) => new Date(value).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })
@@ -65,7 +75,7 @@ function SetForecastDetails({ row, warehouse, weeklyMax }: { row: SetForecastRow
       <h4 className="font-semibold">{warehouse}</h4>
       <strong className="text-accent-foreground">{forecastLabel(row)}</strong>
     </div>
-    {row.weeklyOutcomes?.length ? <div className="mt-3 rounded-md bg-secondary/50 p-3">
+    {row.weeklyOutcomes?.length ? <div className="mt-3 rounded-md bg-secondary/50 p-2">
       <h5 className="font-semibold">Расход по неделям</h5>
       <p className="mt-0.5 text-xs text-muted">Выбытие со склада, включая перемещения</p>
       <ul className="mt-2 grid grid-cols-[auto_minmax(0,1fr)_auto] gap-2 tabular-nums" aria-label={`Расход по неделям · ${warehouse}`}>
@@ -83,7 +93,7 @@ function SetForecastDetails({ row, warehouse, weeklyMax }: { row: SetForecastRow
         </li>)}
       </ul>
     </div> : null}
-    <dl className="mt-3 grid grid-cols-2 gap-3 tabular-nums sm:grid-cols-4">
+    <dl className="mt-3 grid grid-cols-2 gap-3 tabular-nums">
       {metrics.map(([label, value]) => <div key={label}>
         <dt className="text-muted">{label}</dt><dd className="font-medium">{value}</dd>
       </div>)}
@@ -246,6 +256,91 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
     return sort.endsWith('Asc') ? left - right : right - left
   })
 
+  const columns = new Map<string, typeof rows>(setSubgroups.map(name => [name, []]))
+  const otherRows: typeof rows = []
+  if (category === 'sets') {
+    for (const entry of rows) {
+      const group = setSubgroup(entry.row.group)
+      if (!group) otherRows.push(entry)
+      else if (columns.has(group)) columns.get(group)?.push(entry)
+      else columns.set(group, [entry])
+    }
+  }
+
+  const renderRow = ({ row, local, external, forecasts, nearest, highestSpend, status }: (typeof rows)[number]) => {
+    const unit = category === 'sets' ? 'наб.' : 'шт.'
+    const externalUnit = selectedWarehouse ? row.storesUnit || 'ед.' : unit
+    const weeklyMax = Math.max(1, ...forecasts.flatMap(estimate => estimate.weeklyOutcomes?.map(week => week.outcome ?? 0) ?? []))
+    const estimate = nearest ?? forecasts[0]
+    const activity = sort === 'weekly' ? highestSpend : estimate
+    const week = activity?.weeklyOutcomes?.[0]
+    return <li key={row.id} className="min-w-0 [overflow-wrap:anywhere]">
+      <details className="group">
+        <summary className="sku-stock-summary rounded-lg group-open:bg-secondary/50">
+          <span>
+            <strong>{row.name}</strong>{row.article && <span className="ml-2 text-sm text-muted">{row.article}</span>}
+            {forecast && <span className="mt-1 block text-sm">
+              {estimate ? <span className={status === 'depleted' || status === 'soon' ? 'font-semibold text-danger' : 'font-medium text-accent-foreground'}>
+                {warehouseName(estimate.storeId)} · {forecastLabel(estimate)}{estimate.preliminary && estimate.days !== null && ' · предварительно'}
+              </span> : <span className="text-muted">Без оценки запаса</span>}
+              {activity && week?.outcome != null && <span className="text-muted">
+                {activity.storeId !== estimate?.storeId && ` · ${warehouseName(activity.storeId)}`}
+                {' · '}{display(week.outcome, 'наб.')} за {week.daysWithData === 7 ? '7 дней' : `${week.daysWithData} из 7 дней`}
+              </span>}
+            </span>}
+          </span>
+          <span className="sku-stock-number"><span className="sku-stock-mobile-label">Дриповщица</span>{display(local, unit)}</span>
+          <span className="sku-stock-number"><span className="sku-stock-mobile-label">МойСклад</span>{display(external, externalUnit)}{' '}
+            <ChevronDown size={16} className="inline-block align-middle text-muted group-open:rotate-180" aria-hidden="true" />
+            {!selectedWarehouse && row.available !== null && (row.local !== 0 || row.reserved !== 0) &&
+              <span className="block text-sm font-normal text-muted">Доступно в учёте {display(row.available, unit)}</span>}
+          </span>
+        </summary>
+        <div className="grid gap-3 px-2 pb-4 pt-3 text-sm">
+          <div className="sku-stock-detail-grid grid items-start gap-3">
+            <div className="grid gap-3">
+              <section className="rounded-lg border border-border px-4 pb-1 pt-3">
+                <h4 className="font-semibold">МойСклад · принятые остатки</h4>
+                {row.stores?.length ? <WarehouseStock stores={row.stores} unit={row.storesUnit} />
+                  : <p className="py-2.5 text-muted">{row.physical === null ? 'Нет данных по складам' : 'Без разбивки по складам'}</p>}
+              </section>
+              {row.observedStores?.length ? <section className="rounded-lg border border-border px-4 pb-1 pt-3">
+                <h4 className="font-semibold">МойСклад · ожидает принятия</h4>
+                <WarehouseStock stores={row.observedStores} unit={row.observedUnit} />
+              </section> : null}
+            </div>
+            <section className="rounded-lg border border-border p-3">
+              <h4 className="px-1 font-semibold">Остатки в учёте</h4>
+              <dl className="mt-2 grid grid-cols-2 gap-2 tabular-nums">
+                {([
+                  ['Доступно', row.available], ['Учётный остаток', row.total],
+                  ['Резерв', row.reserved], ['Движения', row.local],
+                ] as const).map(([label, value]) => <div key={label} className={`rounded-md px-2.5 py-2 ${label === 'Доступно' ? 'bg-accent' : 'bg-secondary/50'}`}>
+                  <dt className="text-muted">{label}</dt>
+                  <dd className="mt-0.5 font-semibold">{display(value, unit)}</dd>
+                </div>)}
+              </dl>
+              {row.assembled !== null && <p className="mt-3 px-1 text-muted">Собрано по отчётам · {display(row.assembled, unit)}</p>}
+            </section>
+          </div>
+          {forecasts.length > 0 && <section className="grid gap-2">
+            <h4 className="font-semibold">На сколько хватит запаса</h4>
+            <div className="sku-stock-detail-grid grid gap-3">
+              {forecasts.map(estimate => <SetForecastDetails key={estimate.storeId} row={estimate}
+                warehouse={warehouseName(estimate.storeId)} weeklyMax={weeklyMax} />)}
+            </div>
+            {forecasts[0].unassignedReserve !== 0 && <p className="text-muted">
+              {forecasts[0].unassignedReserve === null
+                ? 'Нет данных о резерве без привязки к складу.'
+                : `Резерв без привязки к складу показан отдельно · ${display(forecasts[0].unassignedReserve, 'наб.')}`}
+            </p>}
+          </section>}
+          <p className="text-muted">Дриповщица ведёт остаток партий общим числом для товара.</p>
+        </div>
+      </details>
+    </li>
+  }
+
   return <Card className="grid gap-3 mb-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="font-semibold">Остатки по товарам</h2>
@@ -314,81 +409,27 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
           {stockFilters[filter]} · {formatNumber(counts[filter])}
         </Button>)}
     </div>}
-    {rows.length ? <div>
+    {rows.length ? category === 'sets' ? <>
+      <div className="sku-stock-board" role="group" aria-label="Подгруппы наборов">
+        {[...columns].map(([group, entries]) => <section key={group} aria-label={group}
+          className="sku-stock-group min-w-0 rounded-lg border border-border">
+          <div className="flex items-center justify-between gap-2 rounded-t-lg bg-secondary/50 px-3 py-2">
+            <h3 className="min-w-0 break-words font-semibold">{group}</h3>
+            <span className="text-sm tabular-nums text-muted" aria-label={`Товаров: ${entries.length}`}>{formatNumber(entries.length)}</span>
+          </div>
+          {entries.length ? <ul className="divide-y divide-border" aria-label={`Остатки по товарам · ${group}`}>
+            {entries.map(renderRow)}
+          </ul> : <p className="px-3 py-2 text-sm text-muted">Нет позиций</p>}
+        </section>)}
+      </div>
+      {otherRows.length > 0 && <section aria-label="Вне группы «Наборы дрипов»">
+        <h3 className="border-b border-border px-2 py-2 font-semibold">Вне группы «Наборы дрипов» · {formatNumber(otherRows.length)}</h3>
+        <div className="sku-stock-heading text-sm text-muted"><span>Товар</span><span>Дриповщица</span><span>МойСклад</span></div>
+        <ul className="divide-y divide-border" aria-label="Остатки по товарам вне группы">{otherRows.map(renderRow)}</ul>
+      </section>}
+    </> : <div>
       <div className="sku-stock-heading text-sm text-muted"><span>Товар</span><span>Дриповщица</span><span>МойСклад</span></div>
-      <ul className="divide-y divide-border" aria-label="Остатки по товарам">{rows.map(({ row, local, external, forecasts, nearest, highestSpend, status }) => {
-        const unit = category === 'sets' ? 'наб.' : 'шт.'
-        const externalUnit = selectedWarehouse ? row.storesUnit || 'ед.' : unit
-        const weeklyMax = Math.max(1, ...forecasts.flatMap(estimate => estimate.weeklyOutcomes?.map(week => week.outcome ?? 0) ?? []))
-        const estimate = nearest ?? forecasts[0]
-        const activity = sort === 'weekly' ? highestSpend : estimate
-        const week = activity?.weeklyOutcomes?.[0]
-        return <li key={row.id} className="min-w-0 [overflow-wrap:anywhere]">
-          <details className="group">
-            <summary className="sku-stock-summary rounded-lg group-open:bg-secondary/50">
-              <span>
-                <strong>{row.name}</strong>{row.article && <span className="ml-2 text-sm text-muted">{row.article}</span>}
-                {forecast && <span className="mt-1 block text-sm">
-                  {estimate ? <span className={status === 'depleted' || status === 'soon' ? 'font-semibold text-danger' : 'font-medium text-accent-foreground'}>
-                    {warehouseName(estimate.storeId)} · {forecastLabel(estimate)}{estimate.preliminary && estimate.days !== null && ' · предварительно'}
-                  </span> : <span className="text-muted">Без оценки запаса</span>}
-                  {activity && week?.outcome != null && <span className="text-muted">
-                    {activity.storeId !== estimate?.storeId && ` · ${warehouseName(activity.storeId)}`}
-                    {' · '}{display(week.outcome, 'наб.')} за {week.daysWithData === 7 ? '7 дней' : `${week.daysWithData} из 7 дней`}
-                  </span>}
-                </span>}
-              </span>
-              <span className="sku-stock-number"><span className="sku-stock-mobile-label">Дриповщица</span>{display(local, unit)}</span>
-              <span className="sku-stock-number"><span className="sku-stock-mobile-label">МойСклад</span>{display(external, externalUnit)}{' '}
-                <ChevronDown size={16} className="inline-block align-middle text-muted group-open:rotate-180" aria-hidden="true" />
-                {!selectedWarehouse && row.available !== null && (row.local !== 0 || row.reserved !== 0) &&
-                  <span className="block text-sm font-normal text-muted">Доступно в учёте {display(row.available, unit)}</span>}
-              </span>
-            </summary>
-            <div className="grid gap-3 px-2 pb-4 pt-3 text-sm">
-              <div className="grid items-start gap-3 md:grid-cols-2">
-                <div className="grid gap-3">
-                  <section className="rounded-lg border border-border px-4 pb-1 pt-3">
-                    <h3 className="font-semibold">МойСклад · принятые остатки</h3>
-                    {row.stores?.length ? <WarehouseStock stores={row.stores} unit={row.storesUnit} />
-                      : <p className="py-2.5 text-muted">{row.physical === null ? 'Нет данных по складам' : 'Без разбивки по складам'}</p>}
-                  </section>
-                  {row.observedStores?.length ? <section className="rounded-lg border border-border px-4 pb-1 pt-3">
-                    <h3 className="font-semibold">МойСклад · ожидает принятия</h3>
-                    <WarehouseStock stores={row.observedStores} unit={row.observedUnit} />
-                  </section> : null}
-                </div>
-                <section className="rounded-lg border border-border p-3">
-                  <h3 className="px-1 font-semibold">Остатки в учёте</h3>
-                  <dl className="mt-2 grid grid-cols-2 gap-2 tabular-nums">
-                    {([
-                      ['Доступно', row.available], ['Учётный остаток', row.total],
-                      ['Резерв', row.reserved], ['Движения', row.local],
-                    ] as const).map(([label, value]) => <div key={label} className={`rounded-md px-2.5 py-2 ${label === 'Доступно' ? 'bg-accent' : 'bg-secondary/50'}`}>
-                      <dt className="text-muted">{label}</dt>
-                      <dd className="mt-0.5 font-semibold">{display(value, unit)}</dd>
-                    </div>)}
-                  </dl>
-                  {row.assembled !== null && <p className="mt-3 px-1 text-muted">Собрано по отчётам · {display(row.assembled, unit)}</p>}
-                </section>
-              </div>
-              {forecasts.length > 0 && <section className="grid gap-2">
-                <h3 className="font-semibold">На сколько хватит запаса</h3>
-                <div className="grid gap-3 md:grid-cols-2">
-                  {forecasts.map(estimate => <SetForecastDetails key={estimate.storeId} row={estimate}
-                    warehouse={warehouseName(estimate.storeId)} weeklyMax={weeklyMax} />)}
-                </div>
-                {forecasts[0].unassignedReserve !== 0 && <p className="text-muted">
-                  {forecasts[0].unassignedReserve === null
-                    ? 'Нет данных о резерве без привязки к складу.'
-                    : `Резерв без привязки к складу показан отдельно · ${display(forecasts[0].unassignedReserve, 'наб.')}`}
-                </p>}
-              </section>}
-              <p className="text-muted">Дриповщица ведёт остаток партий общим числом для товара.</p>
-            </div>
-          </details>
-        </li>
-      })}</ul>
+      <ul className="divide-y divide-border" aria-label="Остатки по товарам">{rows.map(renderRow)}</ul>
     </div> : result && <p className="text-sm text-muted">
       {activeFilter === 'all' ? 'Товары не найдены.' : 'С таким сроком запаса ничего не найдено.'}
     </p>}
