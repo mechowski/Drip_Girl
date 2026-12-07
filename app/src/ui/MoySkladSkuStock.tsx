@@ -9,6 +9,7 @@ import { readServerSetForecast, serverCommand } from '@/persistence/remote'
 import { Button, Card, Input } from './components'
 
 type StockReport = MoySkladSkuReport & { refreshError?: string }
+type WeeklyOutcome = { from: string; to: string; outcome: number | null; daysWithData: number }
 type SetForecastRow = {
   id: string
   storeId: string
@@ -25,6 +26,7 @@ type SetForecastRow = {
   startsAtFirstMovement: boolean
   unassignedReserve: number | null
   preliminary: boolean
+  weeklyOutcomes?: WeeklyOutcome[]
 }
 type SetForecast = { asOf: string; historyThrough: string; historyWarning?: string; rows: SetForecastRow[] }
 type ForecastStage = 'history' | 'balance'
@@ -35,6 +37,7 @@ const stageLabel = { history: 'обороты по складам', balance: 'с
 const display = (value: number | null, unit: string) => value === null ? 'Нет данных' : `${formatNumber(value)} ${unit}`.trim()
 const moment = (value: string) => new Date(value).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })
 const calendarDate = (value: string) => value.split('-').reverse().join('.')
+const shortDate = (value: string) => calendarDate(value).slice(0, 5)
 
 function forecastLabel(row: SetForecastRow) {
   if (row.outcome === null) return 'Недостаточно данных об оборотах'
@@ -46,7 +49,7 @@ function forecastLabel(row: SetForecastRow) {
   return `≈ ${formatNumber(Math.floor(row.days))} дн.`
 }
 
-function SetForecastDetails({ row, warehouse }: { row: SetForecastRow; warehouse: string }) {
+function SetForecastDetails({ row, warehouse, weeklyMax }: { row: SetForecastRow; warehouse: string; weeklyMax: number }) {
   const metrics = [
     ['Свободно на складе', display(row.available, 'наб.')],
     ['Выбыло за период', display(row.outcome, 'наб.')],
@@ -58,6 +61,24 @@ function SetForecastDetails({ row, warehouse }: { row: SetForecastRow; warehouse
       <h4 className="font-semibold">{warehouse}</h4>
       <strong className="text-accent-foreground">{forecastLabel(row)}</strong>
     </div>
+    {row.weeklyOutcomes?.length ? <div className="mt-3 rounded-md bg-secondary/50 p-3">
+      <h5 className="font-semibold">Расход по неделям</h5>
+      <p className="mt-0.5 text-xs text-muted">Выбытие со склада, включая перемещения</p>
+      <ul className="mt-2 grid grid-cols-[auto_minmax(0,1fr)_auto] gap-2 tabular-nums" aria-label={`Расход по неделям · ${warehouse}`}>
+        {row.weeklyOutcomes.map(week => <li key={week.from} className="col-span-3 grid grid-cols-subgrid items-baseline">
+          <span className="whitespace-nowrap text-xs text-muted">
+            <time dateTime={week.from}>{shortDate(week.from)}</time>–<time dateTime={week.to}>{shortDate(week.to)}</time>
+          </span>
+          <span className="h-2 self-center overflow-hidden rounded-full bg-border" aria-hidden="true">
+            {week.outcome !== null && <span className="block h-full rounded-full bg-primary"
+              style={{ width: `${week.outcome / weeklyMax * 100}%` }} />}
+          </span>
+          <span className="justify-self-end whitespace-nowrap text-xs font-semibold">{display(week.outcome, 'наб.')}</span>
+          {week.outcome !== null && week.daysWithData < 7 &&
+            <span className="col-start-2 col-span-2 text-right text-xs text-muted">{week.daysWithData} из 7 дней с данными</span>}
+        </li>)}
+      </ul>
+    </div> : null}
     <dl className="mt-3 grid grid-cols-2 gap-3 tabular-nums sm:grid-cols-4">
       {metrics.map(([label, value]) => <div key={label}>
         <dt className="text-muted">{label}</dt><dd className="font-medium">{value}</dd>
@@ -262,6 +283,7 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
       <ul className="divide-y divide-border" aria-label="Остатки по товарам">{rows.map(({ row, local, external, forecasts }) => {
         const unit = category === 'sets' ? 'наб.' : 'шт.'
         const externalUnit = selectedWarehouse ? row.storesUnit || 'ед.' : unit
+        const weeklyMax = Math.max(1, ...forecasts.flatMap(estimate => estimate.weeklyOutcomes?.map(week => week.outcome ?? 0) ?? []))
         return <li key={row.id} className="min-w-0 [overflow-wrap:anywhere]">
           <details className="group">
             <summary className="sku-stock-summary rounded-lg group-open:bg-secondary/50">
@@ -308,7 +330,8 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
               {forecasts.length > 0 && <section className="grid gap-2">
                 <h3 className="font-semibold">На сколько хватит запаса</h3>
                 <div className="grid gap-3 md:grid-cols-2">
-                  {forecasts.map(estimate => <SetForecastDetails key={estimate.storeId} row={estimate} warehouse={warehouseName(estimate.storeId)} />)}
+                  {forecasts.map(estimate => <SetForecastDetails key={estimate.storeId} row={estimate}
+                    warehouse={warehouseName(estimate.storeId)} weeklyMax={weeklyMax} />)}
                 </div>
                 {forecasts[0].unassignedReserve !== 0 && <p className="text-muted">
                   {forecasts[0].unassignedReserve === null

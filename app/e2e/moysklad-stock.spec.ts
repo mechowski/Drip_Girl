@@ -62,10 +62,16 @@ test('разделяет сток по складам россыпи и набо
   const forecast = { asOf: timestamp, historyThrough: '2026-11-30', rows: [
     { id: products[3].id, storeId: setsStoreId, from: '2026-11-25', to: '2026-11-30', historyDays: 6, outcome: 30, rate: 5,
       available: 60, days: 12, unknownDays: 0, lastOutcome: '2026-11-29', stockoutDays: 0,
-      startsAtFirstMovement: false, unassignedReserve: 0, preliminary: true },
+      startsAtFirstMovement: false, unassignedReserve: 0, preliminary: true, weeklyOutcomes: [
+        { from: '2026-11-24', to: '2026-11-30', daysWithData: 6, outcome: 30 },
+        { from: '2026-11-17', to: '2026-11-23', daysWithData: 7, outcome: 0 },
+        { from: '2026-11-10', to: '2026-11-16', daysWithData: 0, outcome: null },
+        { from: '2026-11-03', to: '2026-11-09', daysWithData: 0, outcome: null },
+      ] },
     { id: products[3].id, storeId: commonStoreId, from: '2026-11-25', to: '2026-11-30', historyDays: 6, outcome: 0, rate: 0,
       available: 0, days: null, unknownDays: 0, lastOutcome: null, stockoutDays: 0,
-      startsAtFirstMovement: false, unassignedReserve: 0, preliminary: true },
+      startsAtFirstMovement: false, unassignedReserve: 0, preliminary: true,
+      weeklyOutcomes: [{ from: '2026-11-24', to: '2026-11-30', daysWithData: 7, outcome: 0 }] },
     { id: products[6].id, storeId: setsStoreId, from: '2026-11-03', to: '2026-11-30', historyDays: 28, outcome: 56, rate: 2,
       available: 0, days: 0, unknownDays: 0, lastOutcome: '2026-11-30', stockoutDays: 0,
       startsAtFirstMovement: false, unassignedReserve: 0, preliminary: false },
@@ -81,7 +87,7 @@ test('разделяет сток по складам россыпи и набо
   await page.goto('/inventory')
 
   const list = page.getByRole('list', { name: 'Остатки по товарам' })
-  const items = list.getByRole('listitem')
+  const items = list.locator(':scope > li')
   await expect(items).toHaveCount(4)
   expect(forecastRequests).toBe(0)
   await expect(items.first()).toContainText('Бразилия')
@@ -130,6 +136,18 @@ test('разделяет сток по складам россыпи и набо
   await expect(items.first()).toContainText('29.11.2026')
   await expect(items.first().getByText('Доступно', { exact: true })).toBeVisible()
   await expect(items.first().getByRole('heading', { name: 'Склад наборов', exact: true })).toBeVisible()
+  const weeks = items.first().getByRole('list', { name: 'Расход по неделям · Склад наборов' }).getByRole('listitem')
+  await expect(weeks).toHaveCount(4)
+  await expect(weeks.nth(0)).toContainText('24.11–30.11')
+  await expect(weeks.nth(0)).toContainText('30 наб.')
+  await expect(weeks.nth(0)).toContainText('6 из 7 дней с данными')
+  await expect(weeks.nth(1)).toContainText('0 наб.')
+  await expect(weeks.nth(2)).toContainText('Нет данных')
+  await expect(items.first().getByRole('list', { name: 'Расход по неделям · Общий склад' })).toBeVisible()
+  await warehouse.selectOption({ label: 'Общий склад' })
+  await expect(weeks).toHaveCount(0)
+  await expect(items.first().getByRole('list', { name: 'Расход по неделям · Общий склад' })).toBeVisible()
+  await warehouse.selectOption('')
   await expect(items.first().getByText('Основной', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Партии на стоке' })).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)

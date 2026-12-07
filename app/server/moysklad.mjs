@@ -474,6 +474,20 @@ function forecastSet(id, storeId, { units, dates }, reports, free, reserved) {
   const unassignedReserve = Number.isSafeInteger(reserveValue) ? reserveValue : null
 
   const dayRows = dates.map(day => reports.get(`${storeId}/${day}`)?.get(id))
+  const quantities = dayRows.map(row => {
+    const quantity = unit && Number.isFinite(row?.outcome) ? row.outcome * unit : null
+    return Number.isSafeInteger(quantity) ? quantity : null
+  })
+  const weeklyOutcomes = []
+  for (let weekEnd = dates.length; weekEnd > 0; weekEnd -= 7) {
+    const weekStart = weekEnd - 7
+    const known = quantities.slice(weekStart, weekEnd).filter(quantity => quantity !== null)
+    const total = known.reduce((sum, quantity) => sum + quantity, 0)
+    weeklyOutcomes.push({
+      from: dates[weekStart], to: dates[weekEnd - 1], daysWithData: known.length,
+      outcome: known.length && Number.isSafeInteger(total) ? total : null,
+    })
+  }
   const exposed = dayRows.map(row => row?.opening > 0 || row?.closing > 0 || row?.income > 0)
   const start = dayRows.findIndex((row, index) => exposed[index] || row?.outcome > 0)
   const startsAtFirstMovement = start >= 0 && !exposed[start]
@@ -485,8 +499,8 @@ function forecastSet(id, storeId, { units, dates }, reports, free, reserved) {
 
   for (let index = Math.max(start, 0); index < dates.length; index++) {
     const row = dayRows[index]
-    const quantity = unit && Number.isFinite(row?.outcome) ? row.outcome * unit : null
-    if (Number.isSafeInteger(quantity) && Number.isSafeInteger(outcomeTotal + quantity) && (exposed[index] || quantity > 0)) {
+    const quantity = quantities[index]
+    if (quantity !== null && Number.isSafeInteger(outcomeTotal + quantity) && (exposed[index] || quantity > 0)) {
       outcomeTotal += quantity
       historyDays++
       if (quantity > 0) lastOutcome = dates[index]
@@ -502,7 +516,7 @@ function forecastSet(id, storeId, { units, dates }, reports, free, reserved) {
   return {
     id, storeId, from: dates[start] ?? null, to: dates.at(-1), historyDays, outcome, rate, available,
     days: rate > 0 && available !== null ? available / rate : null,
-    unknownDays, stockoutDays, lastOutcome, unassignedReserve, startsAtFirstMovement,
+    unknownDays, stockoutDays, lastOutcome, unassignedReserve, startsAtFirstMovement, weeklyOutcomes,
     preliminary: historyDays < 7 || unknownDays > 0 || startsAtFirstMovement || unassignedReserve !== 0,
   }
 }

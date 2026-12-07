@@ -224,6 +224,12 @@ test('прогноз по оборотам учитывает короткую �
     id: product, storeId: store, from: '2026-12-01', to: '2026-12-06', historyDays: 6,
     outcome: 30, rate: 5, available: 60, days: 12, preliminary: true, unknownDays: 0,
     stockoutDays: 0, lastOutcome: '2026-12-03', startsAtFirstMovement: false, unassignedReserve: 4,
+    weeklyOutcomes: [
+      { from: '2026-11-30', to: '2026-12-06', daysWithData: 7, outcome: 30 },
+      { from: '2026-11-23', to: '2026-11-29', daysWithData: 7, outcome: 0 },
+      { from: '2026-11-16', to: '2026-11-22', daysWithData: 7, outcome: 0 },
+      { from: '2026-11-09', to: '2026-11-15', daysWithData: 7, outcome: 0 },
+    ],
   })
   assert.equal(result.historyThrough, '2026-12-06')
   assert.equal(row(product, other).available, 8)
@@ -238,6 +244,12 @@ test('прогноз по оборотам учитывает короткую �
   assert.equal(row(unknown, store).unknownDays, 1)
   assert.equal(row(unknown, store).historyDays, 27)
   assert.equal(row(unknown, other).outcome, null)
+  assert.deepEqual(row(unknown, store).weeklyOutcomes[0], {
+    from: '2026-11-30', to: '2026-12-06', daysWithData: 6, outcome: 6,
+  })
+  assert.deepEqual(row(unknown, other).weeklyOutcomes[0], {
+    from: '2026-11-30', to: '2026-12-06', daysWithData: 0, outcome: null,
+  })
   const revised = await read(settings)
   assert.equal(revised.rows.find(row => row.id === product && row.storeId === store).unassignedReserve, 2)
   assert.equal(historyRequests, 56)
