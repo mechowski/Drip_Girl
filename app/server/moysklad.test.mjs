@@ -86,6 +86,7 @@ test('предпросмотр различает нулевой и отсутс
   const source = { groups: [{id: other, includeSubgroups: true}], storeIds: [store, other] }
   const missing = 'dddddddd-dddd-dddd-dddd-dddddddddddd'
   const products = await previewMoySkladSource(source, 'test-token', async url => {
+    if (url.pathname.endsWith('/stock/bystore')) return new Response(null, { status: 403 })
     if (url.pathname.endsWith('/store')) return Response.json({ rows: [{ id: store, name: 'Основной' }, { id: other, name: 'Резервный' }] })
     if (url.pathname.endsWith('/assortment')) {
       assert.match(url.searchParams.get('filter'), /archived=false;withSubFolders=true/)
@@ -109,6 +110,35 @@ test('предпросмотр различает нулевой и отсутс
   assert.equal(acceptedSkuQuantity({ ...products[0], unit: 'упак.' }, 10), 110)
   assert.equal(acceptedSkuQuantity({ ...products[0], unit: 'упак.' }), null)
   assert.equal(products[0].article, 'Код')
+})
+
+test('расширенный отчёт заполняет только пропуски и подтверждает нули', async () => {
+  const zero = 'dddddddd-dddd-dddd-dddd-dddddddddddd'
+  const unknown = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'
+  const recalculating = 'ffffffff-ffff-ffff-ffff-ffffffffffff'
+  const source = { groups: [{ id: other, includeSubgroups: true }], storeIds: [store, other] }
+  const meta = (type, id) => ({ href: `https://api.moysklad.ru/api/remap/1.2/entity/${type}/${id}` })
+  const item = (id, values) => ({ meta: meta('product', id),
+    stockByStore: values.map(([store, stock]) => ({ meta: meta('store', store), stock })) })
+  const paths = []
+  const result = await previewMoySkladSource(source, 'test-token', async (url, request) => {
+    paths.push(url.pathname)
+    assert.equal(request.method, 'GET')
+    if (url.pathname.endsWith('/assortment')) return Response.json({ rows: [product, zero, unknown, recalculating]
+      .map((id, index) => ({ id, name: `Товар ${index}`, uom: { name: 'шт.' } })) })
+    if (url.pathname.endsWith('/current')) return Response.json([
+      { assortmentId: product, storeId: store, stock: 5 },
+      { assortmentId: recalculating, storeId: other, stock: null },
+    ])
+    if (url.searchParams.has('offset')) return Response.json({ meta: { size: 3 }, rows: [
+      item(zero, [[store, 0], [other, 0]]), item(recalculating, [[store, 3], [other, 0]]),
+    ] })
+    assert.match(url.searchParams.get('filter'), /productFolder=.*;stockMode=all$/)
+    return Response.json({ meta: { size: 3, nextHref: '?offset=1' }, rows: [item(product, [[store, 99], [other, 0]])] })
+  }, new Map())
+  assert.equal(paths.filter(path => path.endsWith('/stock/bystore')).length, 2)
+  assert.deepEqual(result.map(row => row.stores.map(store => store.quantity)), [[5, 0], [0, 0], [null, null], [3, null]])
+  assert.deepEqual(result.map(row => acceptedSkuQuantity(row)), [5, 0, null, null])
 })
 
 test('обороты читаются отдельно по складам и оставляют только товары из словаря', async () => {
@@ -144,7 +174,7 @@ test('прогноз считает короткую историю, резер�
   const position = (id, sku, quantity) => ({ id, assortment: meta('variant', sku), quantity })
   const shortSale = position(demand, product, 6)
   const retailSale = position(retail, product, 3)
-  const settings = { moySkladSources: { sets: { storeIds: [store, other] } },
+  const settings = { moySkladSources: { sets: { storeIds: [store, other], groups: [{ id: other, includeSubgroups: true }] } },
     moySkladUnitsPerItem: { [product]: 2 },
     moySkladCatalog: { products: [product, depleted, unknown, newSet].map(id => ({ id, unit: 'шт.', active: true, categories: ['sets'] })) } }
   let historyRequests = 0
@@ -180,12 +210,15 @@ test('прогноз считает короткую историю, резер�
       return Response.json({ rows: [turnover(product, date >= '2026-12-01' && firstStore ? 2 : 0),
         turnover(depleted, date !== '2026-11-25' && firstStore ? 2 : 0)] })
     }
+    if (url.pathname.endsWith('/stock/bystore')) return Response.json({ rows: [{
+      ...meta('variant', product), stockByStore: [{ ...meta('store', other), stock: 7, reserve: 3, inTransit: 100 }],
+    }] })
     assert.match(url.pathname, /\/stock\/bystore\/current$/)
     assert.equal(url.searchParams.get('stockType'), 'freeStock')
     assert.match(filter, /^assortmentId=/)
     freeRequests++
     const free = (id, storeId, freeStock) => ({ assortmentId: id, storeId, freeStock })
-    return Response.json([free(product, store, 10), free(product, other, 4), free(product, null, -1),
+    return Response.json([free(product, store, 10), free(product, null, -1),
       free(depleted, store, 0), free(depleted, other, 0), free(unknown, store, 2),
       free(newSet, store, 5), free(newSet, other, 0)])
   }

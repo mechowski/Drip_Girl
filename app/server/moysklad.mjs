@@ -204,40 +204,72 @@ export async function readMoySkladStoreNames(storeIds, token, fetchImpl = fetch)
   return new Map(storeIds.map(id => [id, byId.get(id) ?? id]))
 }
 
+async function fillMissingStoreStock(groups, stores, balances, readValue, token, fetchImpl) {
+  if (!groups?.length || [...balances.values()].every(row => stores.every(id => row.has(id)))) return
+
+  const selected = new Set(stores)
+  const confirmed = new Map()
+  for (const { id } of groups) {
+    const folder = `${apiOrigin}/api/remap/1.2/entity/productfolder/${id}`
+    let rows
+    try {
+      rows = await readPages('report/stock/bystore', token, fetchImpl, {
+        filter: `productFolder=${folder};stockMode=all`, limit: '1000',
+      }, {}, row => Boolean(idFromMeta(row?.meta)))
+    } catch (error) {
+      if (!(error instanceof MoySkladConnectionError)) throw error
+      // The short report remains usable if the extended report is unavailable.
+      continue
+    }
+    for (const row of rows) {
+      const product = idFromMeta(row.meta)
+      const known = balances.get(product)
+      if (!known || !Array.isArray(row.stockByStore)) continue
+      let candidates = confirmed.get(product)
+      if (!candidates) confirmed.set(product, candidates = new Map())
+      for (const entry of row.stockByStore) {
+        const store = idFromMeta(entry?.meta)
+        if (!selected.has(store) || known.has(store)) continue
+        const value = readValue(entry)
+        if (!Number.isFinite(value)) continue
+        candidates.set(store, !candidates.has(store) || candidates.get(store) === value ? value : null)
+      }
+    }
+  }
+  for (const [product, candidates] of confirmed) {
+    const row = balances.get(product)
+    for (const [store, value] of candidates) if (value !== null) row.set(store, value)
+  }
+}
+
 export async function previewMoySkladSource(source, token, fetchImpl = fetch, storeNames) {
   if (!source?.storeIds?.length) throw new MoySkladConnectionError('Выберите хотя бы один склад')
   const rows = await readCatalogGroup(source, token, fetchImpl)
   if (!rows.length) return []
-  const products = new Set(rows.map(row => row.id))
+  const byStore = new Map(rows.map(row => [row.id, new Map()]))
   const url = new URL(endpoint)
   url.search = new URLSearchParams({ stockType: 'stock', include: 'zeroLines', withRecalculate: 'true', filter: `storeId=${source.storeIds.join(',')}` })
   const response = await readMoySklad(url, token, fetchImpl)
   const stock = await response.json().catch(() => null)
   if (!Array.isArray(stock)) throw new MoySkladConnectionError('Неизвестный формат отчёта об остатках МоегоСклада')
   const selected = new Set(source.storeIds)
-  const totals = new Map()
-  const seen = new Set()
-  const byStore = new Map()
   for (const row of stock) {
-    if (!products.has(row?.assortmentId) || !selected.has(row.storeId)) continue
-    const key = row.assortmentId + '/' + row.storeId
-    if (!Number.isFinite(row.stock) || seen.has(key)) {
+    const stores = byStore.get(row?.assortmentId)
+    if (!stores || !selected.has(row.storeId)) continue
+    if ((row.stock !== null && !Number.isFinite(row.stock)) || stores.has(row.storeId)) {
       throw new MoySkladConnectionError('В отчёте есть дубли или неизвестные значения остатков')
     }
-    seen.add(key)
-    const current = totals.get(row.assortmentId) ?? { quantity: 0, rows: 0 }
-    totals.set(row.assortmentId, { quantity: current.quantity + row.stock, rows: current.rows + 1 })
-    let stores = byStore.get(row.assortmentId)
-    if (!stores) byStore.set(row.assortmentId, stores = new Map())
     stores.set(row.storeId, row.stock)
   }
+  await fillMissingStoreStock(source.groups, source.storeIds, byStore, entry => entry.stock, token, fetchImpl)
   const names = storeNames ?? await readMoySkladStoreNames(source.storeIds, token, fetchImpl).catch(() => new Map())
-  return rows.map(row => ({
-    ...row,
-    quantity: totals.get(row.id)?.quantity ?? null,
-    complete: totals.get(row.id)?.rows === selected.size,
-    stores: source.storeIds.map(storeId => ({ storeId, name: names.get(storeId) ?? storeId, quantity: byStore.get(row.id)?.get(storeId) ?? null })),
-  }))
+  return rows.map(row => {
+    const values = byStore.get(row.id)
+    const stores = source.storeIds.map(storeId => ({ storeId, name: names.get(storeId) ?? storeId, quantity: values.get(storeId) ?? null }))
+    const known = [...values.values()].filter(Number.isFinite)
+    return { ...row, quantity: known.length ? known.reduce((sum, value) => sum + value, 0) : null,
+      complete: known.length === selected.size, stores }
+  })
 }
 
 export function acceptedSkuQuantity(row, unitsPerItem) {
@@ -389,7 +421,7 @@ async function readSetAvailabilityHistory({ stores, units, dates, token, fetchIm
   return history
 }
 
-async function readFreeSets({ stores, units, token, fetchImpl }) {
+async function readFreeSets({ stores, units, token, fetchImpl, groups }) {
   const free = new Map([...units.keys()].map(id => [id, new Map()]))
   const ids = [...units.keys()]
   for (let offset = 0; offset < ids.length; offset += 40) {
@@ -404,6 +436,8 @@ async function readFreeSets({ stores, units, token, fetchImpl }) {
       byStore.set(row.storeId, !byStore.has(row.storeId) && Number.isFinite(row.freeStock) ? row.freeStock : null)
     }
   }
+  await fillMissingStoreStock(groups, stores, free, entry =>
+    Number.isFinite(entry.stock) && Number.isFinite(entry.reserve) ? entry.stock - entry.reserve : null, token, fetchImpl)
   return free
 }
 
@@ -468,7 +502,7 @@ export function createMoySkladSetForecastReader({ token, fetchImpl = fetch, now 
       cachedDemand = pending
     }
     const { sales, history } = await cachedDemand.result
-    const free = await readFreeSets(options)
+    const free = await readFreeSets({ ...options, groups: settings.moySkladSources?.sets?.groups })
     const reserved = await readLocalReservations()
     return { asOf: now().toISOString(), rows: products.map(({ id }) => forecastSet(id, options, sales, history, free, reserved)) }
   }
