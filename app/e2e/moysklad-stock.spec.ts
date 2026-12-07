@@ -59,17 +59,19 @@ test('разделяет сток по складам россыпи и набо
   })
   await page.route('**/api/repository/snapshot', route => route.fulfill({ json: snapshot }))
   await page.route('**/api/repository/command/readMoySkladSkuStock', route => route.fulfill({ json: report }))
-  const forecast = { asOf: timestamp, rows: [
+  const forecast = { asOf: timestamp, salesThrough: '2026-11-30', rows: [
     { id: products[3].id, from: '2026-11-25', to: '2026-11-30', historyDays: 6, sold: 18, rate: 3,
-      available: 24, days: 8, unknownDays: 0, preliminary: true },
+      available: 24, days: 8, unknownDays: 0, lastSale: '2026-11-29', stockoutDays: 0, startsAtFirstSale: false, preliminary: true },
     { id: products[6].id, from: '2026-11-03', to: '2026-11-30', historyDays: 28, sold: 56, rate: 2,
-      available: 0, days: 0, unknownDays: 0, preliminary: false },
+      available: 0, days: 0, unknownDays: 0, lastSale: '2026-11-30', stockoutDays: 0, startsAtFirstSale: false, preliminary: false },
   ] }
   let forecastRequests = 0
   let forecastFailed = false
-  await page.route('**/api/repository/command/readMoySkladSetForecast', route => {
+  await page.route(url => url.pathname === '/api/repository/set-forecast', route => {
     forecastRequests++
-    return forecastFailed ? route.fulfill({ status: 422, json: { error: 'Ошибка истории продаж' } }) : route.fulfill({ json: forecast })
+    expect(route.request().method()).toBe('GET')
+    if (forecastRequests === 1) return route.fulfill({ json: { stage: 'sales' } })
+    return route.fulfill({ json: forecastFailed ? { error: { stage: 'sales', message: 'Ошибка истории продаж' } } : { report: forecast } })
   })
   await page.goto('/inventory')
 
@@ -98,6 +100,7 @@ test('разделяет сток по складам россыпи и набо
 
   const setsTab = page.getByRole('button', { name: 'Наборы дрипов', exact: true })
   await setsTab.click()
+  await expect(page.getByRole('status').filter({ hasText: 'Загружаем продажи' })).toBeVisible()
   await expect(setsTab).toHaveAttribute('aria-pressed', 'true')
   await expect(warehouse.locator('option')).toHaveText(['Все выбранные склады', 'Склад наборов', 'Общий склад'])
   await expect(warehouse).toHaveValue('')
@@ -112,6 +115,9 @@ test('разделяет сток по складам россыпи и набо
   await expect(items.first().getByRole('heading', { name: 'На сколько хватит запаса' })).toBeVisible()
   await expect(items.first()).toContainText('Период 25.11.2026–30.11.2026')
   await expect(items.first()).toContainText('3 наб. в день')
+  await expect(items.first()).toContainText('Продано за период')
+  await expect(items.first()).toContainText('18 наб.')
+  await expect(items.first()).toContainText('29.11.2026')
   await expect(items.first().getByText('Доступно', { exact: true })).toBeVisible()
   await expect(items.first().getByText('Склад наборов', { exact: true })).toBeVisible()
   await expect(items.first().getByText('Основной', { exact: true })).toHaveCount(0)
@@ -122,12 +128,13 @@ test('разделяет сток по складам россыпи и набо
   await expect(items.first()).toContainText('Прогноз · Закончился')
   forecastFailed = true
   await page.getByRole('button', { name: 'Обновить прогноз' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Прогноз недоступен' })).toContainText('Ошибка истории продаж')
-  await expect(items).toHaveCount(1)
-  await expect(items.first()).toContainText('24 наб.')
-  forecastFailed = false
-  await page.getByRole('button', { name: 'Обновить прогноз' }).click()
+  const failed = page.getByRole('status').filter({ hasText: 'Не удалось обновить прогноз' })
+  await expect(failed).toContainText('Ошибка истории продаж')
+  await expect(failed).toContainText('Последний успешный расчёт')
   await expect(items).toHaveCount(2)
+  forecastFailed = false
+  await page.getByRole('button', { name: 'Повторить загрузку прогноза' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Рассчитано' })).toContainText('оценка для 2 из 2 наборов')
   await page.reload()
   await expect(setsTab).toHaveAttribute('aria-pressed', 'true')
   await expect(items).toHaveCount(1)

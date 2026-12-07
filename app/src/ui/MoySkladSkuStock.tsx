@@ -5,7 +5,7 @@ import { formatNumber } from '@/domain/calculations'
 import type { CatalogCategory, MoySkladSkuStoreStock } from '@/domain/types'
 import type { AppData } from '@/hooks/useAppData'
 import type { MoySkladSkuReport } from '@/persistence/moySkladSku'
-import { serverCommand } from '@/persistence/remote'
+import { readServerSetForecast, serverCommand } from '@/persistence/remote'
 import { Button, Card, Input } from './components'
 
 type StockReport = MoySkladSkuReport & { refreshError?: string }
@@ -19,20 +19,59 @@ type SetForecastRow = {
   available: number | null
   days: number | null
   unknownDays: number
+  stockoutDays: number
+  lastSale: string | null
+  startsAtFirstSale: boolean
   preliminary: boolean
 }
-type SetForecast = { asOf: string; rows: SetForecastRow[] }
+type SetForecast = { asOf: string; salesThrough: string; historyWarning?: string; rows: SetForecastRow[] }
+type ForecastStage = 'sales' | 'history' | 'balance'
+type ForecastLoad = { stage?: ForecastStage; report?: SetForecast; error?: { stage?: ForecastStage; message: string } }
+
+const stageLabel = { sales: 'продажи', history: 'историю наличия', balance: 'свободный остаток' }
 
 const display = (value: number | null, unit: string) => value === null ? 'Нет данных' : `${formatNumber(value)} ${unit}`.trim()
 const moment = (value: string) => new Date(value).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })
 const calendarDate = (value: string) => value.split('-').reverse().join('.')
 
 function forecastLabel(row: SetForecastRow) {
+  if (row.sold === null) return 'Нет данных о продажах'
   if (row.sold === 0) return 'Пока нет продаж'
-  if (row.days === null) return 'Нет данных'
+  if (row.available === null) return 'Нет данных об остатке'
+  if (row.days === null) return 'Недостаточно данных'
   if (row.available === 0) return 'Закончился'
   if (row.days < 1) return 'Меньше дня'
   return `≈ ${formatNumber(Math.floor(row.days))} дн.`
+}
+
+function SetForecastDetails({ row }: { row: SetForecastRow }) {
+  const metrics = [
+    ['Свободно с учётом резервов', display(row.available, 'наб.')],
+    ['Продано за период', display(row.sold, 'наб.')],
+    ['Средние продажи', display(row.rate, 'наб. в день')],
+    ['Последняя продажа', row.lastSale ? calendarDate(row.lastSale) : 'Нет данных'],
+  ]
+  return <section className="rounded-lg border border-border p-3">
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <h3 className="font-semibold">На сколько хватит запаса</h3>
+      <strong className="text-accent-foreground">{forecastLabel(row)}</strong>
+    </div>
+    <dl className="mt-3 grid grid-cols-2 gap-3 tabular-nums sm:grid-cols-4">
+      {metrics.map(([label, value]) => <div key={label}>
+        <dt className="text-muted">{label}</dt><dd className="font-medium">{value}</dd>
+      </div>)}
+    </dl>
+    {row.from && <p className="mt-3 text-muted">
+      Период {calendarDate(row.from)}–{calendarDate(row.to)} · дней в расчёте {formatNumber(row.historyDays)}
+      {row.stockoutDays > 0 && ` · исключено дней без наличия ${formatNumber(row.stockoutDays)}`}
+    </p>}
+    {row.days !== null && row.preliminary && <p className="mt-1 text-muted">
+      Предварительный прогноз
+      {row.startsAtFirstSale && ' · период начат с первой продажи'}
+      {row.historyDays < 7 && ' · меньше недели наблюдений'}
+      {row.unknownDays > 0 && ` · дней с неизвестным наличием ${formatNumber(row.unknownDays)}`}
+    </p>}
+  </section>
 }
 
 function WarehouseStock({ stores, unit }: { stores: MoySkladSkuStoreStock[]; unit?: string }) {
@@ -48,9 +87,7 @@ function WarehouseStock({ stores, unit }: { stores: MoySkladSkuStoreStock[]; uni
 
 export function MoySkladSkuStock({ data, category }: { data: AppData; category: CatalogCategory }) {
   const [result, setResult] = useState<StockReport>()
-  const [forecastResult, setForecast] = useState<{ revision: string; report: SetForecast }>()
-  const [forecastBusy, setForecastBusy] = useState(false)
-  const [forecastError, setForecastError] = useState('')
+  const [forecastResult, setForecast] = useState<{ revision: string; status: ForecastLoad }>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
@@ -58,14 +95,15 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
   const [warehouse, setWarehouse] = useState('')
   const [sort, setSort] = useState('name')
   const request = useRef(0)
-  const forecastRequest = useRef(0)
+  const forecastRequest = useRef<AbortController | null>(null)
   const { moySkladSources, moySkladUnitsPerItem, moySkladSkuSnapshot } = data.settings
   const settingsRevision = JSON.stringify([moySkladSources, moySkladUnitsPerItem, moySkladSkuSnapshot?.startedAt])
   const source = moySkladSources?.[category]
   const configured = Boolean(source?.groups.length && source.storeIds.length)
   const forecastEnabled = category === 'sets' && configured
   const forecastRevision = JSON.stringify([source, moySkladUnitsPerItem, data.settings.moySkladCatalog?.updatedAt])
-  const forecast = forecastResult?.revision === forecastRevision ? forecastResult.report : undefined
+  const forecastStatus = forecastResult?.revision === forecastRevision ? forecastResult.status : undefined
+  const forecast = forecastStatus?.report
   const load = useCallback(async (refresh = false) => {
     const current = ++request.current
     setBusy(true)
@@ -80,25 +118,36 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
     }
   }, [])
   useEffect(() => { void load() }, [load, settingsRevision])
-  const loadForecast = useCallback(async () => {
-    const current = ++forecastRequest.current
-    setForecast(undefined)
-    setForecastError('')
-    if (!forecastEnabled) {
-      setForecastBusy(false)
-      return
+  const loadForecast = useCallback(async (refresh = false) => {
+    if (!forecastEnabled) return
+    forecastRequest.current?.abort()
+    const controller = new AbortController()
+    forecastRequest.current = controller
+    const { signal } = controller
+    const show = (next: ForecastLoad) => {
+      if (signal.aborted) return
+      setForecast(previous => ({ revision: forecastRevision, status: { ...next,
+        report: next.report ?? (previous?.revision === forecastRevision ? previous.status.report : undefined),
+      } }))
     }
-    setForecastBusy(true)
+    show({ stage: 'sales' })
     try {
-      const report = await serverCommand<SetForecast>('readMoySkladSetForecast', [])
-      if (current === forecastRequest.current) setForecast({ revision: forecastRevision, report })
+      let next = await readServerSetForecast<ForecastLoad>(refresh, signal)
+      show(next)
+      while (next.stage && !signal.aborted) {
+        await new Promise(resolve => window.setTimeout(resolve, 2_500))
+        if (signal.aborted) return
+        next = await readServerSetForecast<ForecastLoad>(false, signal)
+        show(next)
+      }
     } catch (reason) {
-      if (current === forecastRequest.current) setForecastError(reason instanceof Error ? reason.message : 'Не удалось загрузить прогноз')
-    } finally {
-      if (current === forecastRequest.current) setForecastBusy(false)
+      show({ error: { message: reason instanceof Error ? reason.message : 'Не удалось загрузить прогноз' } })
     }
   }, [forecastEnabled, forecastRevision])
-  useEffect(() => { void loadForecast() }, [loadForecast])
+  useEffect(() => {
+    void loadForecast()
+    return () => forecastRequest.current?.abort()
+  }, [loadForecast])
   const query = search.trim().toLocaleLowerCase('ru')
   const forecastsById = new Map(forecast?.rows.map(row => [row.id, row]))
   const storeIds = source?.storeIds ?? []
@@ -151,15 +200,26 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
     {configured && !result?.snapshotAt && !busy && <p className="text-sm text-muted">Снимок остатков ещё не загружен.</p>}
     {(error || result?.refreshError) && <p role="alert">{error || result?.refreshError}</p>}
     {result?.observedAt && <p className="text-sm text-muted">Получено {moment(result.observedAt)}{result.staleObserved && ' при прежних настройках'} · ожидает принятия в учёт.</p>}
-    {forecastEnabled && <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-      <p className="text-muted" role="status">
-        {forecastBusy ? 'Считаем прогноз по наборам…' : forecastError ? `Прогноз недоступен. ${forecastError}` :
-          forecast ? `Прогноз по всем выбранным складам · данные от ${moment(forecast.asOf)}` : ''}
-      </p>
-      <Button size="sm" variant="secondary" disabled={forecastBusy} onClick={() => void loadForecast()}>
-        Обновить прогноз
-      </Button>
-    </div>}
+    {forecastEnabled && <section className="grid gap-2 rounded-lg border border-border p-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold">Прогноз по всем настроенным складам наборов</h3>
+        <Button size="sm" variant="secondary" disabled={Boolean(forecastStatus?.stage)} onClick={() => void loadForecast(true)}>
+          {forecastStatus?.error ? 'Повторить загрузку прогноза' : 'Обновить прогноз'}
+        </Button>
+      </div>
+      <div className="grid gap-1 text-muted" role="status" aria-atomic="true">
+        {forecastStatus?.stage && <p>Загружаем {stageLabel[forecastStatus.stage]}…{!forecast && ' Первый расчёт может занять несколько минут.'}</p>}
+        {forecastStatus?.error && <p>
+          {forecast ? 'Не удалось обновить прогноз' : 'Прогноз недоступен'}
+          {forecastStatus.error.stage && ` · этап «${stageLabel[forecastStatus.error.stage]}»`}. {forecastStatus.error.message}
+        </p>}
+        {forecast && <p>
+          {forecastStatus?.error || forecastStatus?.stage ? 'Последний успешный расчёт' : 'Рассчитано'} {moment(forecast.asOf)}
+          {' · '}продажи по {calendarDate(forecast.salesThrough)} · оценка для {formatNumber(forecast.rows.filter(row => row.days !== null).length)} из {formatNumber(forecast.rows.length)} наборов
+        </p>}
+        {forecast?.historyWarning && <p>История наличия загружена частично. {forecast.historyWarning}</p>}
+      </div>
+    </section>}
     <div className="flex flex-wrap items-end gap-3">
       <label className="grid min-w-0 flex-1 basis-48 gap-1 text-sm">Товар
         <Input className="field-control compact" aria-label="Поиск товара" placeholder="Название или артикул" value={search} onChange={event => setSearch(event.target.value)} />
@@ -230,20 +290,7 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
                   {row.assembled !== null && <p className="mt-3 px-1 text-muted">Собрано по отчётам · {display(row.assembled, unit)}</p>}
                 </section>
               </div>
-              {forecastRow && <section className="rounded-lg border border-border p-3">
-                <h3 className="font-semibold">На сколько хватит запаса</h3>
-                <dl className="mt-2 grid grid-cols-2 gap-3 tabular-nums sm:grid-cols-4">
-                  <div><dt className="text-muted">Оценка</dt><dd className="font-semibold">{forecastLabel(forecastRow)}</dd></div>
-                  <div><dt className="text-muted">Свободно с учётом резервов</dt><dd>{display(forecastRow.available, 'наб.')}</dd></div>
-                  <div><dt className="text-muted">Темп продаж</dt><dd>{display(forecastRow.rate, 'наб. в день')}</dd></div>
-                  <div><dt className="text-muted">Дней в расчёте</dt><dd>{formatNumber(forecastRow.historyDays)}</dd></div>
-                </dl>
-                {forecastRow.from && <p className="mt-2 text-muted">
-                  Период {calendarDate(forecastRow.from)}–{calendarDate(forecastRow.to)}
-                  {forecastRow.preliminary && ' · предварительный прогноз'}
-                  {forecastRow.unknownDays > 0 && ` · дней с неизвестным наличием ${formatNumber(forecastRow.unknownDays)}`}
-                </p>}
-              </section>}
+              {forecastRow && <SetForecastDetails row={forecastRow} />}
               <p className="text-muted">Дриповщица ведёт остаток партий общим числом для товара.</p>
             </div>
           </details>

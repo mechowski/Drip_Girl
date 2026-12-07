@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { acceptedSkuQuantity, checkMoySkladConnection, createMoySkladSetForecastReader, createStockService, fetchMoySkladCatalog, fetchMoySkladStock, previewMoySkladSource, readMoySkladHistory, readMoySkladStoreNames, validateConfig } from './moysklad.mjs'
+import { acceptedSkuQuantity, checkMoySkladConnection, createMoySkladSetForecastReader, createSetForecastJob, createStockService, fetchMoySkladCatalog, fetchMoySkladStock, previewMoySkladSource, readMoySkladHistory, readMoySkladStoreNames, validateConfig } from './moysklad.mjs'
 import { createPool } from './db.mjs'
 import { createRepositoryApi } from './repository-api.mjs'
 import { expectedSchemaVersion, listMigrations, schemaStatus } from './schema.mjs'
@@ -152,20 +152,24 @@ if (serverStorage) {
   if (token) syncStock()
   stopServerIntegrations = () => { clearInterval(sheetTimer); clearInterval(stockTimer) }
   const forecastSets = createMoySkladSetForecastReader({ token })
-  const readSetForecast = async () => {
-    const { settings } = await repository.readAppSnapshot()
-    return forecastSets(settings, async () => {
-      const current = await repository.readAppSnapshot()
-      if (repository.moySkladStockScope(current.settings) !== repository.moySkladStockScope(settings) ||
-        current.settings.moySkladCatalog?.updatedAt !== settings.moySkladCatalog?.updatedAt) {
-        throw new Error('Настройки изменились. Обновите прогноз ещё раз.')
-      }
-      return new Map(repository.moySkladSkuReport(current).rows.map(row => [row.id, row.reserved]))
-    })
+  const forecastScope = settings => JSON.stringify([repository.moySkladStockScope(settings), settings.moySkladCatalog?.updatedAt])
+  const forecastJob = createSetForecastJob()
+  const readForecastSettings = async () => (await store.transaction('r', () => store.settings.get('settings'))) ?? {}
+  const calculateForecast = (settings, onStage) => forecastSets(settings, async () => {
+    const current = await repository.readAppSnapshot()
+    if (forecastScope(current.settings) !== forecastScope(settings)) {
+      throw new Error('Настройки изменились. Обновите прогноз ещё раз.')
+    }
+    return new Map(repository.moySkladSkuReport(current).rows.map(row => [row.id, row.reserved]))
+  }, onStage)
+  const readSetForecast = async () => calculateForecast(await readForecastSettings())
+  const readSetForecastStatus = async (refresh) => {
+    const settings = await readForecastSettings()
+    return forecastJob(forecastScope(settings), onStage => calculateForecast(settings, onStage), refresh)
   }
   repositoryApi = createRepositoryApi({
     pool, repository, store, json, origin, passwordless, operatorPassword, adminPassword, refreshMoySklad,
-    refreshCatalog, refreshSkuStock, readSetForecast,
+    refreshCatalog, refreshSkuStock, readSetForecast, readSetForecastStatus,
     readHistory: async options => readMoySkladHistory(options, (await repository.readAppSnapshot()).settings, token),
     checkMoySklad: () => checkMoySkladConnection(token),
     previewMoySklad: source => previewMoySkladSource(source, token),

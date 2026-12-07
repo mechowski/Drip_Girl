@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { acceptedSkuQuantity, checkMoySkladConnection, createMoySkladSetForecastReader, createStockService, fetchMoySkladStock, HOUR, previewMoySkladSource, readMoySkladHistory, validateConfig } from './moysklad.mjs'
+import { acceptedSkuQuantity, checkMoySkladConnection, createMoySkladSetForecastReader, createSetForecastJob, createStockService, fetchMoySkladStock, HOUR, MoySkladConnectionError, previewMoySkladSource, readMoySkladHistory, validateConfig } from './moysklad.mjs'
 
 const store = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 const other = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
@@ -226,8 +226,11 @@ test('прогноз считает короткую историю, резер�
   const result = await read(settings, () => new Map([[product, 2]]))
   const byId = new Map(result.rows.map(row => [row.id, row]))
   assert.deepEqual(byId.get(product), { id: product, from: '2026-12-01', to: '2026-12-06', historyDays: 6,
-    sold: 18, rate: 3, available: 24, days: 8, preliminary: true, unknownDays: 0 })
+    sold: 18, rate: 3, available: 24, days: 8, preliminary: true, unknownDays: 0,
+    stockoutDays: 0, lastSale: '2026-12-06', startsAtFirstSale: false })
+  assert.equal(result.salesThrough, '2026-12-06')
   assert.equal(byId.get(depleted).historyDays, 27)
+  assert.equal(byId.get(depleted).stockoutDays, 1)
   assert.equal(byId.get(depleted).days, 0)
   assert.equal(byId.get(depleted).preliminary, false)
   assert.equal(byId.get(unknown).available, null)
@@ -249,4 +252,53 @@ test('ошибка страницы продаж не превращается �
   const read = createMoySkladSetForecastReader({ token: 'test-token',
     fetchImpl: async () => Response.json({ rows: [], meta: { size: 1 } }) })
   await assert.rejects(read(settings), /неполный список/)
+})
+
+test('прогноз повторяет только упавшую страницу продаж и возвращает отметку о неполных оборотах', async () => {
+  const settings = { moySkladSources: { sets: { storeIds: [store] } },
+    moySkladCatalog: { products: [{ id: product, unit: 'шт.', active: true, categories: ['sets'] }] } }
+  const paths = [], pauses = [], stages = []
+  let secondPage = 0
+  const read = createMoySkladSetForecastReader({ token: 'test-token', wait: async delay => { pauses.push(delay) },
+    fetchImpl: async (url, request) => {
+      assert.equal(request.method, 'GET')
+      paths.push(url.pathname.split('/').at(-1) + url.searchParams.get('offset'))
+      if (url.pathname.endsWith('/demand')) {
+        if (!url.searchParams.has('offset')) return Response.json({ rows: [], meta: { nextHref: '?offset=2' } })
+        if (++secondPage === 1) return new Response(null, { status: 503 })
+      }
+      if (url.pathname.endsWith('/all')) return new Response(null, { status: 403 })
+      if (url.pathname.endsWith('/current')) return Response.json([{ assortmentId: product, storeId: store, freeStock: 5 }])
+      return Response.json({ rows: [] })
+    }, now: () => new Date('2026-12-06T21:15:00Z') })
+  const result = await read(settings, undefined, stage => stages.push(stage))
+  assert.deepEqual(paths.slice(0, 3), ['demandnull', 'demand2', 'demand2'])
+  assert.equal(paths.filter(path => path === 'allnull').length, 1)
+  assert.deepEqual(pauses, [750])
+  assert.deepEqual(stages, ['sales', 'history', 'balance'])
+  assert.match(result.historyWarning, /нет доступа/)
+  assert.equal(result.rows[0].available, 5)
+})
+
+test('фоновый прогноз объединяет запросы, сохраняет результат при сбое и разделяет настройки', async () => {
+  const job = createSetForecastJob(() => 0)
+  const settled = () => new Promise(resolve => setImmediate(resolve))
+  const report = { asOf: '2026-12-06T20:00:00Z', rows: [] }
+  let calls = 0
+  const read = async onStage => { calls++; onStage('history'); return report }
+  assert.equal(job('склад', read).stage, 'sales')
+  assert.equal(job('склад', read, true).stage, 'sales')
+  await settled()
+  assert.equal(calls, 1)
+  assert.equal(job('склад', read).report, report)
+  job('склад', async onStage => {
+    onStage('balance')
+    throw new MoySkladConnectionError('Нет связи с МоимСкладом')
+  }, true)
+  await settled()
+  const failed = job('склад', read)
+  assert.equal(failed.report, report)
+  assert.deepEqual(failed.error, { stage: 'balance', message: 'Нет связи с МоимСкладом' })
+  assert.equal(job('другой склад', read).report, undefined)
+  await settled()
 })

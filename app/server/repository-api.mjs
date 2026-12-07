@@ -16,7 +16,7 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-export function createRepositoryApi({ pool, repository, store, origin, passwordless, operatorPassword, adminPassword, json, refreshMoySklad, checkMoySklad, previewMoySklad, refreshCatalog, readHistory, readSetForecast, refreshSkuStock }) {
+export function createRepositoryApi({ pool, repository, store, origin, passwordless, operatorPassword, adminPassword, json, refreshMoySklad, checkMoySklad, previewMoySklad, refreshCatalog, readHistory, readSetForecast, readSetForecastStatus, refreshSkuStock }) {
   const sessions = new Map()
   const passwords = passwordless ? null : { operator: digest(operatorPassword), admin: digest(adminPassword) }
   const { host, protocol } = new URL(origin)
@@ -112,6 +112,11 @@ export function createRepositoryApi({ pool, repository, store, origin, passwordl
       const snapshot = await repository.readAppSnapshot()
       const { adminPassword: _password, ...settings } = snapshot.settings
       return reply(200, { ...snapshot, settings, role })
+    }
+    if (path === '/api/repository/set-forecast' && req.method === 'GET') {
+      if (role !== 'admin') return reply(403, { error: 'Требуются права администратора' })
+      const refresh = new URL(req.url, origin).searchParams.get('refresh') === '1'
+      return reply(200, await readSetForecastStatus(refresh))
     }
 
     const match = /^\/api\/repository\/command\/([A-Za-z]+)$/.exec(path)

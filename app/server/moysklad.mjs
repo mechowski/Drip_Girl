@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, rename, writeFile } from 'node:fs/promises'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 export const HOUR = 60 * 60 * 1000
 const endpoint = 'https://api.moysklad.ru/api/remap/1.2/report/stock/bystore/current'
@@ -340,6 +341,26 @@ function forecastDates(today) {
   return Array.from({ length: 28 }, (_, index) => new Date(midnight - (28 - index) * 24 * HOUR).toISOString().slice(0, 10))
 }
 
+function retryForecastRead(fetchImpl, wait = sleep) {
+  return async (url, options) => {
+    for (let attempt = 0; ; attempt++) {
+      let response
+      try {
+        response = await fetchImpl(url, { ...options, signal: AbortSignal.timeout(20_000) })
+      } catch (error) {
+        if (attempt === 2) throw error
+      }
+      if (response && (attempt === 2 || ![408, 429, 500, 502, 503, 504].includes(response.status))) return response
+      const retryAfter = response?.headers.get('Retry-After')
+      const delay = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000
+        : retryAfter ? Date.parse(retryAfter) - Date.now() : 0
+      if (delay > 15_000) return response
+      await response?.body?.cancel().catch(() => undefined)
+      await wait(Math.max((attempt + 1) * 750, delay || 0))
+    }
+  }
+}
+
 async function readSetSales({ stores, units, dates, today, token, fetchImpl, headers }) {
   const sales = new Map([...units.keys()].map(id => [id, new Map()]))
   const invalid = new Set()
@@ -386,7 +407,7 @@ async function readSetAvailabilityHistory({ stores, units, dates, token, fetchIm
     for (const store of stores) {
       try {
         const rows = await readPages('report/turnover/all', token, fetchImpl, {
-          filter: `store=${apiOrigin}/api/remap/1.2/entity/store/${store}`, groupBy: 'variant',
+          filter: `store=${apiOrigin}/api/remap/1.2/entity/store/${store}`, groupBy: 'variant', limit: '1000',
           momentFrom: `${day} 00:00:00`, momentTo: `${day} 23:59:59`,
         }, headers)
         const byId = new Map()
@@ -414,11 +435,11 @@ async function readSetAvailabilityHistory({ stores, units, dates, token, fetchIm
       } catch (error) {
         if (!(error instanceof MoySkladConnectionError)) throw error
         // The remainder stays unknown if turnover is unavailable or rate limited.
-        return history
+        return { history, historyWarning: error.message }
       }
     }
   }
-  return history
+  return { history }
 }
 
 async function readFreeSets({ stores, units, token, fetchImpl, groups }) {
@@ -454,30 +475,39 @@ function forecastSet(id, options, sales, history, free, reserved) {
   let sold = dailySales && unit ? 0 : null
   let historyDays = 0
   let unknownDays = 0
+  let stockoutDays = 0
+  let lastSale = null
   if (from) {
     for (const day of dates.slice(dates.indexOf(from))) {
       const quantity = dailySales.get(day) ?? 0
       const statuses = dailyHistory.get(day) ?? []
       if (!quantity && !statuses.includes(true)) {
-        if (statuses.length === stores.length) continue
+        if (statuses.length === stores.length) {
+          stockoutDays++
+          continue
+        }
         unknownDays++
       }
+      if (quantity > 0) lastSale = day
       sold += quantity
       historyDays++
     }
   }
   if (sold !== null && !Number.isSafeInteger(sold)) sold = null
   const rate = sold !== null && historyDays ? sold / historyDays : null
+  const startsAtFirstSale = Boolean(from && !dailyHistory.get(from)?.includes(true))
   return {
-    id, from: from || null, to: dates.at(-1), historyDays, sold, rate, available, unknownDays,
+    id, from: from || null, to: dates.at(-1), historyDays, sold, rate, available, unknownDays, stockoutDays,
+    lastSale, startsAtFirstSale,
     days: rate > 0 && available !== null ? available / rate : null,
-    preliminary: historyDays < 7 || unknownDays > 0 || Boolean(from && !dailyHistory.get(from)?.includes(true)),
+    preliminary: historyDays < 7 || unknownDays > 0 || startsAtFirstSale,
   }
 }
 
-export function createMoySkladSetForecastReader({ token, fetchImpl = fetch, now = () => new Date() }) {
+export function createMoySkladSetForecastReader({ token, fetchImpl = fetch, now = () => new Date(), wait } = {}) {
   let cachedDemand
-  return async (settings, readLocalReservations = () => new Map()) => {
+  const readWithRetry = retryForecastRead(fetchImpl, wait)
+  return async (settings, readLocalReservations = () => new Map(), onStage = () => {}) => {
     if (!token?.trim()) throw new MoySkladConnectionError('Для прогноза нужен токен МоегоСклада с правами на чтение')
     const stores = [...new Set(settings.moySkladSources?.sets?.storeIds ?? [])].sort()
     const products = (settings.moySkladCatalog?.products ?? []).filter(row => row.active && row.categories.includes('sets'))
@@ -486,24 +516,51 @@ export function createMoySkladSetForecastReader({ token, fetchImpl = fetch, now 
       settings.moySkladUnitsPerItem?.[product.id])]))
     const start = now()
     const today = moscowTime(start).toISOString().slice(0, 10)
-    const options = { stores, units, today, dates: forecastDates(today), token, fetchImpl, headers: moscowHeaders(start) }
+    const options = { stores, units, today, dates: forecastDates(today), token, fetchImpl: readWithRetry, headers: moscowHeaders(start) }
     const key = JSON.stringify([today, stores, [...units].sort()])
     if (cachedDemand?.key !== key || start.valueOf() >= cachedDemand.expires) {
-      const pending = { key, expires: Infinity, result: undefined }
+      const pending = { key, stage: 'sales', expires: Infinity, result: undefined }
       pending.result = (async () => {
         const sales = await readSetSales(options)
-        const history = await readSetAvailabilityHistory(options)
-        pending.expires = now().valueOf() + HOUR
-        return { sales, history }
+        pending.stage = 'history'
+        onStage(pending.stage)
+        const { history, historyWarning } = await readSetAvailabilityHistory(options)
+        pending.expires = now().valueOf() + (historyWarning ? HOUR / 6 : HOUR)
+        return { sales, history, historyWarning, salesThrough: options.dates.at(-1) }
       })().catch(error => {
         if (cachedDemand === pending) cachedDemand = undefined
         throw error
       })
       cachedDemand = pending
     }
-    const { sales, history } = await cachedDemand.result
+    onStage(cachedDemand.stage)
+    const { sales, history, historyWarning, salesThrough } = await cachedDemand.result
+    onStage('balance')
     const free = await readFreeSets({ ...options, groups: settings.moySkladSources?.sets?.groups })
     const reserved = await readLocalReservations()
-    return { asOf: now().toISOString(), rows: products.map(({ id }) => forecastSet(id, options, sales, history, free, reserved)) }
+    return { asOf: now().toISOString(), salesThrough, historyWarning,
+      rows: products.map(({ id }) => forecastSet(id, options, sales, history, free, reserved)) }
+  }
+}
+
+export function createSetForecastJob(now = Date.now) {
+  let current
+  return (key, read, refresh = false) => {
+    if (current?.key !== key) current = { key }
+    const job = current
+    const retryDue = job.completedAt === undefined || now() - job.completedAt >= 60_000
+    if (!job.stage && (refresh || retryDue)) {
+      job.stage = 'sales'
+      job.error = undefined
+      void Promise.resolve().then(() => read(stage => { job.stage = stage })).then(report => {
+        job.report = report
+      }, error => {
+        job.error = { stage: job.stage, message: error instanceof MoySkladConnectionError ? error.message : 'Не удалось рассчитать прогноз. Повторите попытку.' }
+      }).finally(() => {
+        job.completedAt = now()
+        job.stage = undefined
+      })
+    }
+    return { stage: job.stage, report: job.report, error: job.error }
   }
 }
