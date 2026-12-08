@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { formatNumber } from '@/domain/calculations'
@@ -6,7 +6,7 @@ import type { CatalogCategory, MoySkladSkuStoreStock } from '@/domain/types'
 import type { AppData } from '@/hooks/useAppData'
 import type { MoySkladSkuReport } from '@/persistence/moySkladSku'
 import { readServerSetForecast, serverCommand } from '@/persistence/remote'
-import { Button, Card, Input } from './components'
+import { Button, Card, Input, Modal } from './components'
 
 type StockReport = MoySkladSkuReport & { refreshError?: string }
 type WeeklyOutcome = { from: string; to: string; outcome: number | null; daysWithData: number }
@@ -133,6 +133,7 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
   const [warehouse, setWarehouse] = useState('')
   const [sortChoice, setSort] = useState('')
   const [stockFilter, setStockFilter] = useState<StockFilter>('all')
+  const [selectedProductId, setSelectedProductId] = useState<string>()
   const request = useRef(0)
   const forecastRequest = useRef<AbortController | null>(null)
   const { moySkladSources, moySkladUnitsPerItem, moySkladSkuSnapshot } = data.settings
@@ -236,6 +237,7 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
   for (const { status } of matchingRows) counts[status]++
   const activeFilter = forecast ? stockFilter : 'all'
   const rows = matchingRows.filter(row => activeFilter === 'all' || row.status === activeFilter)
+  const selectedProduct = rows.find(({ row }) => row.id === selectedProductId)
   rows.sort((a, b) => {
     const byName = a.row.name.localeCompare(b.row.name, 'ru') || a.row.article.localeCompare(b.row.article, 'ru')
     if (sort === 'forecast') {
@@ -270,75 +272,80 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
   const renderRow = ({ row, local, external, forecasts, nearest, highestSpend, status }: (typeof rows)[number]) => {
     const unit = category === 'sets' ? 'наб.' : 'шт.'
     const externalUnit = selectedWarehouse ? row.storesUnit || 'ед.' : unit
-    const weeklyMax = Math.max(1, ...forecasts.flatMap(estimate => estimate.weeklyOutcomes?.map(week => week.outcome ?? 0) ?? []))
     const estimate = nearest ?? forecasts[0]
     const activity = sort === 'weekly' ? highestSpend : estimate
     const week = activity?.weeklyOutcomes?.[0]
     return <li key={row.id} className="min-w-0 [overflow-wrap:anywhere]">
-      <details className="group">
-        <summary className="sku-stock-summary rounded-lg group-open:bg-secondary/50">
-          <span>
-            <strong>{row.name}</strong>{row.article && <span className="ml-2 text-sm text-muted">{row.article}</span>}
-            {forecast && <span className="mt-1 block text-sm">
-              {estimate ? <span className={status === 'depleted' || status === 'soon' ? 'font-semibold text-danger' : 'font-medium text-accent-foreground'}>
-                {warehouseName(estimate.storeId)} · {forecastLabel(estimate)}{estimate.preliminary && estimate.days !== null && ' · предварительно'}
-              </span> : <span className="text-muted">Без оценки запаса</span>}
-              {activity && week?.outcome != null && <span className="text-muted">
-                {activity.storeId !== estimate?.storeId && ` · ${warehouseName(activity.storeId)}`}
-                {' · '}{display(week.outcome, 'наб.')} за {week.daysWithData === 7 ? '7 дней' : `${week.daysWithData} из 7 дней`}
-              </span>}
+      <button type="button" className="sku-stock-summary rounded-lg" aria-haspopup="dialog"
+        onClick={() => setSelectedProductId(row.id)}>
+        <span>
+          <strong>{row.name}</strong>{row.article && <span className="ml-2 text-sm text-muted">{row.article}</span>}
+          {forecast && <span className="mt-1 block text-sm">
+            {estimate ? <span className={status === 'depleted' || status === 'soon' ? 'font-semibold text-danger' : 'font-medium text-accent-foreground'}>
+              {warehouseName(estimate.storeId)} · {forecastLabel(estimate)}{estimate.preliminary && estimate.days !== null && ' · предварительно'}
+            </span> : <span className="text-muted">Без оценки запаса</span>}
+            {activity && week?.outcome != null && <span className="text-muted">
+              {activity.storeId !== estimate?.storeId && ` · ${warehouseName(activity.storeId)}`}
+              {' · '}{display(week.outcome, 'наб.')} за {week.daysWithData === 7 ? '7 дней' : `${week.daysWithData} из 7 дней`}
             </span>}
-          </span>
-          <span className="sku-stock-number"><span className="sku-stock-mobile-label">Дриповщица</span>{display(local, unit)}</span>
-          <span className="sku-stock-number"><span className="sku-stock-mobile-label">МойСклад</span>{display(external, externalUnit)}{' '}
-            <ChevronDown size={16} className="inline-block align-middle text-muted group-open:rotate-180" aria-hidden="true" />
-            {!selectedWarehouse && row.available !== null && (row.local !== 0 || row.reserved !== 0) &&
-              <span className="block text-sm font-normal text-muted">Доступно в учёте {display(row.available, unit)}</span>}
-          </span>
-        </summary>
-        <div className="grid gap-3 px-2 pb-4 pt-3 text-sm">
-          <div className="sku-stock-detail-grid grid items-start gap-3">
-            <div className="grid gap-3">
-              <section className="rounded-lg border border-border px-4 pb-1 pt-3">
-                <h4 className="font-semibold">МойСклад · принятые остатки</h4>
-                {row.stores?.length ? <WarehouseStock stores={row.stores} unit={row.storesUnit} />
-                  : <p className="py-2.5 text-muted">{row.physical === null ? 'Нет данных по складам' : 'Без разбивки по складам'}</p>}
-              </section>
-              {row.observedStores?.length ? <section className="rounded-lg border border-border px-4 pb-1 pt-3">
-                <h4 className="font-semibold">МойСклад · ожидает принятия</h4>
-                <WarehouseStock stores={row.observedStores} unit={row.observedUnit} />
-              </section> : null}
-            </div>
-            <section className="rounded-lg border border-border p-3">
-              <h4 className="px-1 font-semibold">Остатки в учёте</h4>
-              <dl className="mt-2 grid grid-cols-2 gap-2 tabular-nums">
-                {([
-                  ['Доступно', row.available], ['Учётный остаток', row.total],
-                  ['Резерв', row.reserved], ['Движения', row.local],
-                ] as const).map(([label, value]) => <div key={label} className={`rounded-md px-2.5 py-2 ${label === 'Доступно' ? 'bg-accent' : 'bg-secondary/50'}`}>
-                  <dt className="text-muted">{label}</dt>
-                  <dd className="mt-0.5 font-semibold">{display(value, unit)}</dd>
-                </div>)}
-              </dl>
-              {row.assembled !== null && <p className="mt-3 px-1 text-muted">Собрано по отчётам · {display(row.assembled, unit)}</p>}
-            </section>
-          </div>
-          {forecasts.length > 0 && <section className="grid gap-2">
-            <h4 className="font-semibold">На сколько хватит запаса</h4>
-            <div className="sku-stock-detail-grid grid gap-3">
-              {forecasts.map(estimate => <SetForecastDetails key={estimate.storeId} row={estimate}
-                warehouse={warehouseName(estimate.storeId)} weeklyMax={weeklyMax} />)}
-            </div>
-            {forecasts[0].unassignedReserve !== 0 && <p className="text-muted">
-              {forecasts[0].unassignedReserve === null
-                ? 'Нет данных о резерве без привязки к складу.'
-                : `Резерв без привязки к складу показан отдельно · ${display(forecasts[0].unassignedReserve, 'наб.')}`}
-            </p>}
-          </section>}
-          <p className="text-muted">Дриповщица ведёт остаток партий общим числом для товара.</p>
-        </div>
-      </details>
+          </span>}
+        </span>
+        <span className="sku-stock-number"><span className="sku-stock-mobile-label">Дриповщица</span>{display(local, unit)}</span>
+        <span className="sku-stock-number"><span className="sku-stock-mobile-label">МойСклад</span>{display(external, externalUnit)}{' '}
+          <ChevronRight size={16} className="inline-block align-middle text-muted" aria-hidden="true" />
+          {!selectedWarehouse && row.available !== null && (row.local !== 0 || row.reserved !== 0) &&
+            <span className="block text-sm font-normal text-muted">Доступно в учёте {display(row.available, unit)}</span>}
+        </span>
+      </button>
     </li>
+  }
+
+  const renderDetails = ({ row, forecasts }: (typeof rows)[number]) => {
+    const unit = category === 'sets' ? 'наб.' : 'шт.'
+    const weeklyMax = Math.max(1, ...forecasts.flatMap(estimate => estimate.weeklyOutcomes?.map(week => week.outcome ?? 0) ?? []))
+    return <Modal title={row.name} onClose={() => setSelectedProductId(undefined)} wide>
+      <div className="grid gap-3 text-sm">
+        <div className="sku-stock-detail-grid grid items-start gap-3">
+          <div className="grid gap-3">
+            <section className="rounded-lg border border-border px-4 pb-1 pt-3">
+              <h4 className="font-semibold">МойСклад · принятые остатки</h4>
+              {row.stores?.length ? <WarehouseStock stores={row.stores} unit={row.storesUnit} />
+                : <p className="py-2.5 text-muted">{row.physical === null ? 'Нет данных по складам' : 'Без разбивки по складам'}</p>}
+            </section>
+            {row.observedStores?.length ? <section className="rounded-lg border border-border px-4 pb-1 pt-3">
+              <h4 className="font-semibold">МойСклад · ожидает принятия</h4>
+              <WarehouseStock stores={row.observedStores} unit={row.observedUnit} />
+            </section> : null}
+          </div>
+          <section className="rounded-lg border border-border p-3">
+            <h4 className="px-1 font-semibold">Остатки в учёте</h4>
+            <dl className="mt-2 grid grid-cols-2 gap-2 tabular-nums">
+              {([
+                ['Доступно', row.available], ['Учётный остаток', row.total],
+                ['Резерв', row.reserved], ['Движения', row.local],
+              ] as const).map(([label, value]) => <div key={label} className={`rounded-md px-2.5 py-2 ${label === 'Доступно' ? 'bg-accent' : 'bg-secondary/50'}`}>
+                <dt className="text-muted">{label}</dt>
+                <dd className="mt-0.5 font-semibold">{display(value, unit)}</dd>
+              </div>)}
+            </dl>
+            {row.assembled !== null && <p className="mt-3 px-1 text-muted">Собрано по отчётам · {display(row.assembled, unit)}</p>}
+          </section>
+        </div>
+        {forecasts.length > 0 && <section className="grid gap-2">
+          <h4 className="font-semibold">На сколько хватит запаса</h4>
+          <div className="sku-stock-detail-grid grid gap-3">
+            {forecasts.map(estimate => <SetForecastDetails key={estimate.storeId} row={estimate}
+              warehouse={warehouseName(estimate.storeId)} weeklyMax={weeklyMax} />)}
+          </div>
+          {forecasts[0].unassignedReserve !== 0 && <p className="text-muted">
+            {forecasts[0].unassignedReserve === null
+              ? 'Нет данных о резерве без привязки к складу.'
+              : `Резерв без привязки к складу показан отдельно · ${display(forecasts[0].unassignedReserve, 'наб.')}`}
+          </p>}
+        </section>}
+        <p className="text-muted">Дриповщица ведёт остаток партий общим числом для товара.</p>
+      </div>
+    </Modal>
   }
 
   return <Card className="grid gap-3 mb-5">
@@ -433,5 +440,6 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
     </div> : result && <p className="text-sm text-muted">
       {activeFilter === 'all' ? 'Товары не найдены.' : 'С таким сроком запаса ничего не найдено.'}
     </p>}
+    {selectedProduct && renderDetails(selectedProduct)}
   </Card>
 }
