@@ -54,6 +54,16 @@ export interface MoySkladCatalog {
   products: MoySkladProduct[]
 }
 
+export interface StockFact {
+  workshopQuantity?: number
+  workshopDate?: string
+  workshopAddress?: string
+  warehouseDate?: string
+  warehouseAddress?: string
+}
+
+export type StockFacts = Record<string, StockFact>
+
 export interface AppSettings {
   id: 'settings'
   schemaVersion: number
@@ -72,6 +82,7 @@ export interface AppSettings {
   moySkladSkuSnapshot?: MoySkladSkuSnapshot
   moySkladSnapshotId?: string
   moySkladExcludedProducts?: string[]
+  stockFacts?: StockFacts
 }
 
 export interface CoffeeLot {

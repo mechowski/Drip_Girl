@@ -73,6 +73,7 @@ export function createRepositoryApi({ pool, repository, store, origin, passwordl
     readProductivity: [1, true],
     previewBackup: [1, true],
     updateSettings: [1],
+    updateStockFact: [2, true],
   }
 
   return async function route(req, res, path) {

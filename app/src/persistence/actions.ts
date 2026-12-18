@@ -24,6 +24,7 @@ export const clearDemoData = routed('clearDemoData', local0.clearDemoData)
 export const seedDemoData = routed('seedDemoData', local0.seedDemoData)
 export const updateSettings = routed('updateSettings', local0.updateSettings)
 export const setMoySkladDripExcluded = routed('setMoySkladDripExcluded', local0.setMoySkladDripExcluded)
+export const updateStockFact = routed('updateStockFact', local0.updateStockFact)
 import * as local1 from './compositions'
 export const addManualComposition = routed('addManualComposition', local1.addManualComposition)
 export const deleteComposition = routed('deleteComposition', local1.deleteComposition)

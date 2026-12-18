@@ -1,4 +1,4 @@
-import { moySkladCatalogSchema, moySkladExcludedSchema, moySkladSourcesSchema, moySkladUnitsSchema } from './backupSchema'
+import { moySkladCatalogSchema, moySkladExcludedSchema, moySkladSourcesSchema, moySkladUnitsSchema, stockFactsSchema } from './backupSchema'
 import { addDays, format, parseISO } from 'date-fns'
 import { db, tableNames } from './db'
 import { consumeReservedInventory, releaseExpectedReservations, reportAgainstExpected, reserveInventory, restoreExpectedDeduction, settleExpectedReservations } from './stockReservations'
@@ -11,7 +11,8 @@ export { addManualComposition, saveAlias, saveImportedCompositions, toggleCompos
 import { available, buildProductionTasks, coffeeDiscrepancy, coffeeKey, compareStockFifo, describeShortage, isPrivateLabel, lotHasProductionActivity, matchesTaskAllocation, needsStockReassignment, normalizeCoffeeName, plannedOutput, plannedTaskSchedule, productionScheduleWarning, productionTaskKey, purposesForFormat, remainingCoffee, sameSchedule, splitProductionReceipt, uid, validateAllocations } from '@/domain/calculations'
 import { moySkladSetName, singleLotSetName } from '@/domain/compositions'
 import { assertDegassingDays, isCalendarDate, nextShiftDate, parseCalendarSource, scheduleDegassing } from '@/domain/calendar'
-import { DEFAULT_SETTINGS, SCHEMA_VERSION, type AppSettings, type AssemblyTask, type CalendarSource, type CoffeeLot, type DailyReport, type AssemblyReport, type CompositionItem, type Employee, type FormatId, type ImportedComposition, type InventoryLot, type LotAllocation, type ManualComposition, type ProductionEntry, type ProductionTask } from '@/domain/types'
+import { DEFAULT_SETTINGS, SCHEMA_VERSION, type AppSettings, type AssemblyTask, type CalendarSource, type CoffeeLot, type DailyReport, type AssemblyReport, type CompositionItem, type Employee, type FormatId, type ImportedComposition, type InventoryLot, type LotAllocation, type ManualComposition, type ProductionEntry, type ProductionTask, type StockFact } from '@/domain/types'
+import { normalizeStockFact, stockFactIsEmpty } from '@/domain/stockFacts'
 
 const allTables = () => db.tables
 const today = () => format(new Date(), 'yyyy-MM-dd')
@@ -45,6 +46,24 @@ export async function setMoySkladDripExcluded(productId: string, excluded: boole
   })
 }
 
+export async function updateStockFact(productId: string, input: unknown) {
+  if (typeof productId !== 'string' || !productId.trim()) throw new Error('Укажите товар')
+  const id = productId.trim()
+  const fact: StockFact = normalizeStockFact(input)
+  await db.transaction('rw', [db.settings, db.auditEvents], async () => {
+    const settings = await getSettings()
+    const product = settings.moySkladCatalog?.products.find(row => row.id === id)
+    if (!product) throw new Error('Товар отсутствует в словаре МоегоСклада')
+    const facts = { ...(settings.stockFacts ?? {}) }
+    const next = stockFactIsEmpty(fact) ? undefined : fact
+    if (JSON.stringify(facts[id] ?? null) === JSON.stringify(next ?? null)) return
+    if (next) facts[id] = next
+    else delete facts[id]
+    await db.settings.put({ ...settings, stockFacts: Object.keys(facts).length ? facts : undefined, updatedAt: new Date().toISOString() })
+    await audit('update', 'stock-fact', id, `Карточка товара «${product.name}»: ${next ? 'сохранены данные факта' : 'данные факта очищены'}`)
+  })
+}
+
 export async function updateSettings(patch: Partial<AppSettings>) {
   if (patch.moySkladSources !== undefined && !moySkladSourcesSchema.safeParse(patch.moySkladSources).success) {
     throw new Error('Некорректный выбор групп или складов МоегоСклада')
@@ -57,6 +76,9 @@ export async function updateSettings(patch: Partial<AppSettings>) {
   }
   if (patch.moySkladExcludedProducts !== undefined && !moySkladExcludedSchema.safeParse(patch.moySkladExcludedProducts).success) {
     throw new Error('Некорректный список исключённых товаров МоегоСклада')
+  }
+  if (patch.stockFacts !== undefined && !stockFactsSchema.safeParse(patch.stockFacts).success) {
+    throw new Error('Некорректные данные факта по товарам')
   }
   await db.transaction('rw', [db.settings, db.auditEvents, db.expectedReservations, db.productionTasks, db.allocations, db.productionEntries, db.manualCompositions, db.lots, db.inventory], async () => {
     const current = await getSettings()

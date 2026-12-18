@@ -35,6 +35,16 @@ export const moySkladUnitsSchema = z.record(moySkladId, positiveCount)
 export const moySkladExcludedSchema = z.array(moySkladId)
   .refine((ids) => new Set(ids).size === ids.length, 'Исключённые товары не должны повторяться')
 
+export const stockFactSchema = z.strictObject({
+  workshopQuantity: count.optional(),
+  workshopDate: date.optional(),
+  workshopAddress: label.optional(),
+  warehouseDate: date.optional(),
+  warehouseAddress: label.optional(),
+})
+
+export const stockFactsSchema = z.record(id, stockFactSchema)
+
 const moySkladStoreStock = z.strictObject({
   storeId: moySkladId,
   name: text,
@@ -127,7 +137,7 @@ export const rowSchemas = {
   }),
   auditEvents: z.looseObject({ ...created, action: label, entityType: label, entityId: id, description: label }),
   settings: z.looseObject({
-    id: z.literal('settings'), schemaVersion: positiveCount, theme: z.enum(['light', 'dark']), adminPassword: text, updatedAt: timestamp, moySkladSyncedAt: timestamp.optional(), moySkladSnapshotId: id.optional(), moySkladSources: moySkladSourcesSchema.optional(), moySkladCatalog: moySkladCatalogSchema.optional(), moySkladUnitsPerItem: moySkladUnitsSchema.optional(), moySkladSkuSnapshot: moySkladSkuSnapshotSchema.optional(), moySkladExcludedProducts: moySkladExcludedSchema.optional(),
+    id: z.literal('settings'), schemaVersion: positiveCount, theme: z.enum(['light', 'dark']), adminPassword: text, updatedAt: timestamp, moySkladSyncedAt: timestamp.optional(), moySkladSnapshotId: id.optional(), moySkladSources: moySkladSourcesSchema.optional(), moySkladCatalog: moySkladCatalogSchema.optional(), moySkladUnitsPerItem: moySkladUnitsSchema.optional(), moySkladSkuSnapshot: moySkladSkuSnapshotSchema.optional(), moySkladExcludedProducts: moySkladExcludedSchema.optional(), stockFacts: stockFactsSchema.optional(),
     formats: z.array(z.looseObject({ id: formatId, name: label, coefficient, unit: z.literal('шт.') })).length(4)
       .refine((formats) => new Set(formats.map((item) => item.id)).size === 4, 'Форматы должны содержать четыре разных идентификатора'),
     purposes: z.array(label).min(1), nonWorkingDays: z.array(date), workingOverrides: z.array(date),

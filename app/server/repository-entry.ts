@@ -4,7 +4,7 @@ export {
   addEmployee, createLot, updateLot, deleteLot, updateLotDegassing, approveSchedule,
   markBU, produce, writeOffProduction, adjustInventory, reassignInventory,
   createAssemblyPlan, confirmAssemblyPlan, reportAssembly, cancelAssemblyTask,
-  closeProductionDay, correctAssemblyReport, setMoySkladDripExcluded, updateSettings,
+  closeProductionDay, correctAssemblyReport, setMoySkladDripExcluded, updateSettings, updateStockFact,
 } from '../src/persistence/repository'
 export { correctProductionEntry } from '../src/persistence/productionCorrection'
 export { applyMoySkladSnapshot } from '../src/persistence/moySklad'
