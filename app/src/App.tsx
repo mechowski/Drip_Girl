@@ -48,7 +48,12 @@ function LoginModal() {
   if (!loginOpen) return null
   return <Modal title="Доступ администратора" onClose={() => { setLoginOpen(false); setPassword(''); setError('') }}><form className="grid gap-4" onSubmit={(event) => {
     event.preventDefault()
-    void loginServer('admin', password).then(() => window.location.reload()).catch(reason => setError(reason.message))
+    void loginServer('admin', password).then(() => {
+      setLoginOpen(false)
+      setPassword('')
+      setError('')
+      window.dispatchEvent(new Event(storageChanged))
+    }).catch(reason => setError(reason.message))
   }}><Field label="Пароль" error={error}><Input autoFocus type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Введите пароль" /></Field><Button>Войти</Button></form></Modal>
 }
 

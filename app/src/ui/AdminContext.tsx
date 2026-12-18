@@ -27,10 +27,11 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     try {
       if (role === 'admin') await loginServer('admin')
       else await logoutServer()
-      window.location.reload()
+      window.dispatchEvent(new Event(storageChanged))
     } catch (error) {
-      setSwitchingRole(false)
       toast.error(error instanceof Error ? error.message : 'Не удалось переключить роль')
+    } finally {
+      setSwitchingRole(false)
     }
   }
   const lock = () => {

@@ -49,8 +49,10 @@ test('два профиля видят выпуск, а последний ос�
     expect((await command(admin.request, 'importServerBackup', [empty], importKey)).status()).toBe(200)
     expect((await command(admin.request, 'importServerBackup', [empty])).status()).toBe(422)
 
+    await first.evaluate(() => { (window as unknown as { roleSwitchMarker?: string }).roleSwitchMarker = 'kept' })
     await first.getByRole('button', { name: 'Режим администратора' }).click()
     await expect(first.getByRole('link', { name: 'Админпанель' })).toBeVisible()
+    expect(await first.evaluate(() => (window as unknown as { roleSwitchMarker?: string }).roleSwitchMarker)).toBe('kept')
     const employee = await command(admin.request, 'addEmployee', ['Тест', employeeName])
     expect(employee.status()).toBe(200)
 
@@ -107,9 +109,11 @@ test('два профиля видят выпуск, а последний ос�
     expect(await first.evaluate(async () => (await indexedDB.databases()).map(database => database.name))).not.toContain('drip-girl-production')
 
     await first.getByRole('link', { name: 'Админпанель' }).click()
+    await first.evaluate(() => { (window as unknown as { roleSwitchMarker?: string }).roleSwitchMarker = 'kept' })
     await first.getByRole('button', { name: 'Режим администратора' }).click()
     await expect(first).toHaveURL(/\/today$/)
     await expect(first.getByRole('button', { name: 'Режим администратора' })).toHaveAttribute('aria-pressed', 'false')
+    expect(await first.evaluate(() => (window as unknown as { roleSwitchMarker?: string }).roleSwitchMarker)).toBe('kept')
     expect((await command(operator.request, 'exportServerBackup')).status()).toBe(403)
   } finally {
     await Promise.all([operator.close(), admin.close()])
