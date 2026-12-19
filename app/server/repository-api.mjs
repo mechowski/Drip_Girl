@@ -1,8 +1,12 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { isIP } from 'node:net'
 import { OperationConflict, runOperation } from './operations.mjs'
 
 const digest = value => createHash('sha256').update(value).digest()
 const sessionDuration = 8 * 60 * 60 * 1000
+const loginWindow = 15 * 60 * 1000
+const maxLoginAttempts = 5
+const maxLoginAttemptAddresses = 5000
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 async function readBody(req) {
@@ -16,8 +20,30 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-export function createRepositoryApi({ pool, repository, store, origin, passwordless, operatorPassword, adminPassword, json, refreshMoySklad, checkMoySklad, previewMoySklad, refreshCatalog, readHistory, readSetForecast, readSetForecastStatus, refreshSkuStock }) {
+export function createRepositoryApi({ pool, repository, store, origin, passwordless, operatorPassword, adminPassword, trustProxy = 0, json, refreshMoySklad, checkMoySklad, previewMoySklad, refreshCatalog, readHistory, readSetForecast, readSetForecastStatus, refreshSkuStock }) {
   const sessions = new Map()
+  const loginFailures = new Map()
+  const clientAddress = req => {
+    const fallback = req.socket.remoteAddress ?? 'unknown'
+    if (trustProxy > 0) {
+      const chain = String(req.headers['x-forwarded-for'] ?? '').split(',').map(value => value.trim()).filter(Boolean)
+      const candidate = chain.at(-trustProxy)
+      if (candidate && isIP(candidate)) return candidate
+    }
+    return fallback
+  }
+  const pruneLoginFailures = now => {
+    for (const [address, entry] of loginFailures) if (entry.expires <= now) loginFailures.delete(address)
+  }
+  const recordLoginFailure = (address, now) => {
+    pruneLoginFailures(now)
+    const entry = loginFailures.get(address)
+    if (entry) entry.count += 1
+    else {
+      if (loginFailures.size >= maxLoginAttemptAddresses) loginFailures.delete(loginFailures.keys().next().value)
+      loginFailures.set(address, { count: 1, expires: now + loginWindow })
+    }
+  }
   const passwords = passwordless ? null : { operator: digest(operatorPassword), admin: digest(adminPassword) }
   const { host, protocol } = new URL(origin)
   const secure = protocol === 'https:' ? '; Secure' : ''
@@ -84,15 +110,36 @@ export function createRepositoryApi({ pool, repository, store, origin, passwordl
     if (passwordless && req.headers.host !== host) return reply(403, { error: 'Откройте приложение по локальному адресу' })
     if (req.method === 'POST' && req.headers.origin !== origin) return reply(403, { error: 'Недопустимый источник запроса' })
 
+    if (path === '/api/repository/logout' && req.method === 'POST') {
+      sessions.delete(token)
+      res.setHeader('Set-Cookie', `drip_session=; HttpOnly; SameSite=Strict; Path=/api/repository/; Max-Age=0${secure}`)
+      return reply(204)
+    }
+
     if (path === '/api/repository/login' && req.method === 'POST') {
-      const input = JSON.parse(await readBody(req))
+      let input
+      try {
+        input = JSON.parse(await readBody(req))
+      } catch {
+        return reply(400, { error: 'Некорректный запрос' })
+      }
       const role = input?.role
       if (role !== 'operator' && role !== 'admin') return reply(400, { error: 'Неизвестная роль' })
+      const now = Date.now()
+      pruneLoginFailures(now)
+      const attemptKey = `${clientAddress(req)}\0${role}`
+      const failures = loginFailures.get(attemptKey)
+      if (failures && failures.count >= maxLoginAttempts) {
+        res.setHeader('Retry-After', String(Math.max(1, Math.ceil((failures.expires - now) / 1000))))
+        return reply(429, { error: 'Слишком много попыток входа. Попробуйте позже.' })
+      }
       if (passwords && (typeof input.password !== 'string' || !timingSafeEqual(passwords[role], digest(input.password)))) {
+        recordLoginFailure(attemptKey, Date.now())
         return reply(401, { error: 'Неверные данные входа' })
       }
       for (const [key, value] of sessions) if (value.expires <= Date.now()) sessions.delete(key)
       if (sessions.size >= 1000) return reply(503, { error: 'Слишком много активных сеансов' })
+      loginFailures.delete(attemptKey)
       if (token) sessions.delete(token)
       const next = randomBytes(32).toString('hex')
       sessions.set(next, { role, expires: Date.now() + sessionDuration })
@@ -104,11 +151,6 @@ export function createRepositoryApi({ pool, repository, store, origin, passwordl
     if (!activeSession && !passwordless) return reply(401, { error: 'Войдите в приложение' })
     const role = activeSession?.role ?? 'operator'
     if (path === '/api/repository/session' && req.method === 'GET') return reply(200, { role })
-    if (path === '/api/repository/logout' && req.method === 'POST') {
-      sessions.delete(token)
-      res.setHeader('Set-Cookie', `drip_session=; HttpOnly; SameSite=Strict; Path=/api/repository/; Max-Age=0${secure}`)
-      return reply(204)
-    }
     if (path === '/api/repository/snapshot' && req.method === 'GET') {
       const snapshot = await repository.readAppSnapshot()
       const { adminPassword: _password, ...settings } = snapshot.settings

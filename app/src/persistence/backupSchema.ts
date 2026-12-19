@@ -120,6 +120,7 @@ export const rowSchemas = {
   assemblyReports: z.looseObject({
     ...created, taskId: id, employeeId: id.optional(), recordedBy: z.literal('administrator').optional(), participantIds: z.array(id).refine((ids) => new Set(ids).size === ids.length).optional(), originalQuantity: count.optional(), quantity: count, createdAt: timestamp, productionDate: date, comment: text.optional(),
     correctionComment: text.optional(), correctedAt: timestamp.optional(), previousQuantity: count.optional(),
+    moySkladLink: z.httpUrl().optional(),
     deductions: z.array(z.looseObject({ inventoryLotId: id, reservationId: id, quantity: positiveCount, manufacturedAt: timestamp })),
   }).refine((row) => (row.participantIds?.length ?? (row.employeeId ? 1 : 0)) > 0 ||
     (row.recordedBy === 'administrator' && row.quantity === 0),

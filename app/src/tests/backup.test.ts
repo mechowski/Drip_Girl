@@ -45,6 +45,19 @@ describe('резервная копия IndexedDB', () => {
     expect((await exportBackup()).data).toEqual(original.data)
   })
 
+  it('отклоняет опасную ссылку МоегоСклада в отчёте сборки', async () => {
+    await db.open()
+    const original = await exportBackup()
+    const report = {
+      id: 'report', taskId: 'task', employeeId: 'person', quantity: 1, createdAt: stamp, productionDate: '2026-01-07',
+      deductions: [], moySkladLink: 'javascript:alert(1)',
+    }
+    original.data.assemblyReports.push(report)
+    expect(() => validateBackup(original)).toThrow('moySkladLink')
+    ;(original.data.assemblyReports[0] as Record<string, unknown>).moySkladLink = 'https://online.moysklad.ru/app/#processing'
+    expect(validateBackup(original)).toEqual(original)
+  })
+
   it('восстанавливает схему 2, отдельную дату Б/у и историю', async () => {
     await db.open()
     const data: Record<string, unknown[]> = Object.fromEntries(tableNames.map((name) => [name, []]))

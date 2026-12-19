@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { acceptedSkuQuantity, checkMoySkladConnection, createMoySkladSetForecastReader, createSetForecastJob, createStockService, fetchMoySkladCatalog, fetchMoySkladStock, previewMoySkladSource, readMoySkladHistory, readMoySkladStoreNames, validateConfig } from './moysklad.mjs'
 import { createPool } from './db.mjs'
 import { createRepositoryApi } from './repository-api.mjs'
+import { parseTrustProxy, validateServerAuth } from './auth-config.mjs'
 import { expectedSchemaVersion, listMigrations, schemaStatus } from './schema.mjs'
 
 const root = fileURLToPath(new URL('../dist', import.meta.url))
@@ -41,8 +42,16 @@ async function health() {
   }
 }
 
+const securityHeaders = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://docs.google.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+}
+
 function json(res, status, body) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+  res.writeHead(status, { ...securityHeaders, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
   res.end(body !== undefined ? JSON.stringify(body) : undefined)
 }
 
@@ -55,12 +64,7 @@ let stopServerIntegrations
 const serverStorage = process.env.DRIP_STORAGE_MODE === 'server' || Boolean(operatorPassword || adminPassword) || passwordless
 if (serverStorage) {
   if (!pool) throw new Error('Для серверного хранения нужен DATABASE_URL')
-  if (passwordless && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(origin).hostname)) {
-    throw new Error('Режим без паролей требует локальный APP_ORIGIN')
-  }
-  if (!passwordless && (!operatorPassword || !adminPassword || operatorPassword === adminPassword)) {
-    throw new Error('Для входа в серверное приложение нужны два разных пароля')
-  }
+  validateServerAuth({ origin, passwordless, operatorPassword, adminPassword })
   const repository = await import('../server-dist/repository.mjs')
   const store = repository.configureStore(pool)
   const refreshMoySklad = async (force = true) => {
@@ -168,7 +172,9 @@ if (serverStorage) {
     return forecastJob(forecastScope(settings), onStage => calculateForecast(settings, onStage), refresh)
   }
   repositoryApi = createRepositoryApi({
-    pool, repository, store, json, origin, passwordless, operatorPassword, adminPassword, refreshMoySklad,
+    pool, repository, store, json, origin, passwordless, operatorPassword, adminPassword,
+    trustProxy: parseTrustProxy(process.env.DRIP_TRUST_PROXY),
+    refreshMoySklad,
     refreshCatalog, refreshSkuStock, readSetForecast, readSetForecastStatus,
     readHistory: async options => readMoySkladHistory(options, (await repository.readAppSnapshot()).settings, token),
     checkMoySklad: () => checkMoySkladConnection(token),
@@ -193,12 +199,13 @@ const server = createServer(async (req, res) => {
       return json(res, code, body)
     }
     if (pathname === '/api/moysklad/stock') {
+      if (repositoryApi) return json(res, 404, { error: 'Маршрут недоступен в серверном режиме' })
       if (req.method === 'GET') {
         const snapshot = stock?.latest()
         return snapshot ? json(res, 200, snapshot) : json(res, 204)
       }
       if (req.method !== 'POST') return json(res, 405, { error: 'Метод не поддерживается' })
-      if (req.headers['sec-fetch-site'] === 'cross-site' || (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)) {
+      if (req.headers['sec-fetch-site'] === 'cross-site' || !req.headers.origin || new URL(req.headers.origin).host !== req.headers.host) {
         return json(res, 403, { error: 'Обновите сток из приложения' })
       }
       if (!stock) return json(res, 503, { error: 'Серверное подключение МоегоСклада не настроено' })
@@ -212,10 +219,10 @@ const server = createServer(async (req, res) => {
     if (extname(pathname)) {
       const body = await readFile(path).catch(() => undefined)
       if (!body) return json(res, 404)
-      res.writeHead(200, { 'Content-Type': mime[extname(pathname)] ?? 'application/octet-stream' })
+      res.writeHead(200, { ...securityHeaders, 'Content-Type': mime[extname(pathname)] ?? 'application/octet-stream' })
       return res.end(req.method === 'HEAD' ? undefined : body)
     }
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.writeHead(200, { ...securityHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' })
     res.end(req.method === 'HEAD' ? undefined : index)
   } catch {
     json(res, 400, { error: 'Некорректный запрос' })

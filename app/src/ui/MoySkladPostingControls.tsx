@@ -14,8 +14,9 @@ export function PostingQuantityButton({ onClick }: { onClick: () => void }) {
 }
 
 export function PostingLink({ href, onEdit }: { href: string; onEdit?: () => void }) {
+  const safeHref = /^https?:\/\//i.test(href) ? href : ''
   return <>
-    {href && <a className="text-sm underline" href={href} target="_blank" rel="noreferrer">Техоперация в МоемСкладе</a>}
+    {safeHref && <a className="text-sm underline" href={safeHref} target="_blank" rel="noreferrer">Техоперация в МоемСкладе</a>}
     {onEdit && <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={onEdit}>
       {href ? 'Изменить ссылку' : 'Добавить ссылку на техоперацию'}
     </Button>}
