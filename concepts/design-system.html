@@ -1,0 +1,744 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Дриповщица — дизайн-система</title>
+  <meta name="description" content="Дизайн-система Дриповщицы: палитра, типографика, сетка, именованные компоненты, состояния, запреты и система-тест.">
+  <link rel="stylesheet" href="concept.css">
+  <style>
+    .ds-body { padding-bottom: 0; }
+    .ds-header { position: sticky; top: 0; z-index: 30; border-bottom: 1px solid var(--border); background: var(--bg); }
+    .ds-header-in { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; min-height: 64px; padding-top: 12px; padding-bottom: 12px; }
+    .ds-header .brand-mark { width: 34px; height: 34px; }
+    .ds-header .brand-mark svg { width: 20px; height: 20px; }
+    .ds-header .brand-text strong { font-size: 16px; }
+    .ds-header .brand-text span { margin-top: 3px; font-size: 7.5px; letter-spacing: .13em; }
+    .ds-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-left: auto; min-width: 0; font-size: 12px; }
+    .ds-nav a { color: var(--muted-strong); text-decoration: none; white-space: nowrap; border-radius: 2px; }
+    .ds-nav a:hover { color: var(--text); text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+    .ds-main { padding-top: 32px; padding-bottom: 64px; }
+    .ds-section { scroll-margin-top: 84px; }
+    .ds-lead { max-width: 840px; margin: 0; font-size: 13px; line-height: 1.65; color: var(--muted-strong); }
+    .ds-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+    .ds-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+    .ds-step, .ds-card { border: 1px solid var(--border); border-radius: var(--r); background: var(--bg); padding: 16px; min-width: 0; }
+    .ds-step-num { display: inline-grid; place-items: center; width: 24px; height: 22px; margin-bottom: 10px; border-radius: 2px; background: var(--accent-soft); color: var(--accent-strong); font-size: 10px; font-weight: 700; letter-spacing: .04em; }
+    .ds-step h3, .ds-card h3 { margin: 0 0 5px; font-size: 14px; font-weight: 600; line-height: 1.4; }
+    .ds-step p, .ds-card p { margin: 0; font-size: 12px; line-height: 1.55; color: var(--muted-strong); }
+    .ds-card-label { margin: 0 0 7px; font-size: 10px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted-strong); }
+    .ds-card strong { display: block; margin-bottom: 4px; font-size: 18px; font-weight: 600; line-height: 1.3; }
+    code, .ds-code { border-radius: 2px; background: var(--surface); padding: 2px 5px; font-family: var(--font); font-size: 11px; font-weight: 500; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+    .ds-token { white-space: nowrap; }
+    .ds-swatches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+    .ds-swatch { min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--r); background: var(--bg); }
+    .ds-swatch-color { height: 60px; border-bottom: 1px solid var(--border); }
+    .ds-swatch-meta { padding: 10px 11px 11px; }
+    .ds-swatch-meta code { display: inline-block; padding: 0; background: transparent; font-size: 12px; font-weight: 600; }
+    .ds-swatch-hex { display: block; margin: 2px 0 5px; font-size: 11px; font-weight: 500; color: var(--muted-strong); }
+    .ds-swatch-meta p { margin: 0; font-size: 11px; line-height: 1.45; color: var(--muted-strong); }
+    .ds-font-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 20px; align-items: start; margin-top: 16px; padding: 18px; border: 1px solid var(--border); border-radius: var(--r); background: var(--bg); }
+    .ds-font-card h3 { margin: 0 0 4px; font-size: 20px; font-weight: 600; line-height: 1.3; }
+    .ds-font-card p { margin: 0; font-size: 12px; line-height: 1.55; color: var(--muted-strong); }
+    .ds-weights { display: grid; gap: 6px; }
+    .ds-weight-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+    .ds-weight-row:last-child { border-bottom: 0; }
+    .ds-weight-row span:first-child { font-size: 12px; color: var(--muted-strong); }
+    .ds-weight-row span:last-child { font-size: 16px; line-height: 1.4; white-space: nowrap; }
+    .ds-component { margin-top: 16px; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--r); background: var(--bg); }
+    .ds-component-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 6px; }
+    .ds-component-head h3 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.35; }
+    .ds-component-head code { background: var(--accent-soft); color: var(--accent-strong); }
+    .ds-component > p { margin: 0 0 12px; font-size: 12px; line-height: 1.55; color: var(--muted-strong); }
+    .ds-demo { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 18px; padding: 14px; border: 1px dashed var(--border); border-radius: var(--r); background: var(--bg); min-width: 0; }
+    .ds-demo--stack { display: grid; gap: 12px; }
+    .ds-demo--block { display: block; }
+    .ds-demo--dialog { display: block; }
+    .ds-state { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+    .ds-state-label { font-size: 9px; font-weight: 600; line-height: 1.3; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-strong); }
+    .ds-spec { margin: 12px 0 0; font-size: 11px; line-height: 1.6; color: var(--muted-strong); }
+    .ds-spec strong { color: var(--text); font-weight: 600; }
+    .ds-form-demo { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; width: 100%; }
+    .ds-form-demo .search { max-width: none; }
+    .ds-state-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; }
+    .ds-demo .dialog-card { width: 100%; max-height: none; box-shadow: var(--shadow-pop); }
+    .ds-demo .product-grid { width: 100%; }
+    .ds-demo .toast { position: static; max-width: 100%; opacity: 1; pointer-events: auto; transform: none; }
+    .ds-demo .tabs { max-width: 100%; }
+    .ds-spacing { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+    .ds-rule-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+    .ds-rule-card { padding: 18px; border: 1px solid var(--border); border-radius: var(--r); background: var(--bg); min-width: 0; }
+    .ds-rule-card--ok { border-top: 3px solid var(--accent-strong); }
+    .ds-rule-card--no { border-top: 3px solid var(--danger); }
+    .ds-rule-card h3 { margin: 0 0 10px; font-size: 15px; font-weight: 600; line-height: 1.4; }
+    .ds-rule-card ul, .ds-checklist { margin: 0; padding: 0; list-style: none; }
+    .ds-rule-card li { position: relative; margin: 0 0 8px; padding-left: 18px; font-size: 12px; line-height: 1.55; color: var(--muted-strong); }
+    .ds-rule-card li:last-child { margin-bottom: 0; }
+    .ds-rule-card li::before { content: '✓'; position: absolute; left: 0; top: 0; font-size: 11px; font-weight: 700; color: var(--accent-strong); }
+    .ds-rule-card--no li::before { content: '×'; color: var(--danger); font-size: 14px; line-height: 1.25; }
+    .ds-rule-box { margin-top: 16px; }
+    .ds-rule-box .ds-code { display: block; margin-top: 8px; padding: 11px 13px; background: var(--bg); border: 1px solid var(--border); line-height: 1.6; }
+    .ds-check-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; margin-top: 16px; }
+    .ds-checklist { display: grid; gap: 10px; }
+    .ds-checklist li { position: relative; padding-left: 24px; font-size: 12px; line-height: 1.55; color: var(--muted-strong); }
+    .ds-checklist li::before { content: '☐'; position: absolute; left: 0; top: -1px; font-size: 14px; line-height: 1.3; color: var(--accent-strong); }
+    .ds-checklist strong { color: var(--text); font-weight: 600; }
+    .ds-state-focus { outline: 3px solid var(--text); outline-offset: 3px; }
+    .btn.is-demo-hover { background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; }
+    .btn--secondary.is-demo-hover { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+    .icon-btn.is-demo-hover { background: var(--surface); }
+    .chip.is-demo-hover { background: var(--accent-soft); border-color: var(--accent); }
+    .text-link.is-demo-hover { box-shadow: inset 0 -1px 0 var(--accent); }
+    .nav-link.is-demo-hover { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 6px; }
+    .ds-footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--border); font-size: 11px; line-height: 1.55; color: var(--muted-strong); }
+    .ds-footer a { color: var(--text); }
+    @media (max-width: 900px) {
+      .ds-header-in { padding-top: 10px; padding-bottom: 10px; gap: 10px 16px; }
+      .ds-header-cta { margin-left: auto; }
+      .ds-nav { order: 3; width: 100%; flex-wrap: nowrap; margin-left: 0; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+      .ds-nav::-webkit-scrollbar { display: none; }
+      .ds-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .ds-swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .ds-font-card { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+      .ds-form-demo { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .ds-rule-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 700px) {
+      .ds-component { padding: 16px; }
+      .ds-rule-card { padding: 16px; }
+      .ds-check-grid { grid-template-columns: minmax(0, 1fr); }
+      .ds-state-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 560px) {
+      .ds-grid-4 { grid-template-columns: minmax(0, 1fr); }
+      .ds-grid-2 { grid-template-columns: minmax(0, 1fr); }
+      .ds-form-demo { grid-template-columns: minmax(0, 1fr); }
+      .ds-weight-row { flex-direction: column; align-items: flex-start; gap: 2px; }
+      .ds-weight-row span:last-child { white-space: normal; }
+    }
+  </style>
+</head>
+<body class="ds-body">
+  <a class="skip-link" href="#ds-main">К содержанию</a>
+
+  <header class="ds-header">
+    <div class="wrap ds-header-in">
+      <a class="brand" href="index.html" aria-label="Дриповщица — концепт интерфейса">
+        <span class="brand-mark" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M12 3.2c3.4 4.5 5.8 7.4 5.8 10.8a5.8 5.8 0 0 1-11.6 0c0-3.4 2.4-6.3 5.8-10.8Z"/><path d="M12 10.2c1.6 2.2 2.6 3.5 2.6 5a2.6 2.6 0 0 1-5.2 0c0-1.5 1-2.8 2.6-5Z" fill="#49b5e4" stroke="none"/></svg>
+        </span>
+        <span class="brand-text"><strong>Дриповщица</strong><span>дизайн-система</span></span>
+      </a>
+      <nav class="ds-nav" aria-label="Разделы дизайн-системы">
+        <a href="#principles">Как пользоваться</a>
+        <a href="#tokens">Палитра</a>
+        <a href="#type">Типографика</a>
+        <a href="#layout">Сетка</a>
+        <a href="#components">Компоненты</a>
+        <a href="#prohibitions">Запреты</a>
+        <a href="#checklist">Система-тест</a>
+      </nav>
+      <a class="btn btn--secondary btn--sm ds-header-cta" href="index.html">К концепту</a>
+    </div>
+  </header>
+
+  <main id="ds-main" class="wrap ds-main">
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">Design system · v1 · 19.12.2026</p>
+        <h1>Дизайн-система Дриповщицы</h1>
+        <p class="page-sub">Светлая витрина в духе submarine: белое поле, графитовый текст, тонкие линии и один голубой акцент. Страница — справочник именованных компонентов и проверок для агентов и людей.</p>
+      </div>
+      <div class="page-actions">
+        <a class="btn btn--secondary btn--sm" href="index.html">Концепт экранов</a>
+      </div>
+    </div>
+
+    <section class="section ds-section" id="principles" aria-labelledby="principles-title">
+      <div class="section-head">
+        <div>
+          <h2 id="principles-title">Как пользоваться системой</h2>
+          <p>Система-тест: агент собирает результат из именованных компонентов и сверяет его с правилами до показа.</p>
+        </div>
+      </div>
+      <div class="ds-grid-4">
+        <article class="ds-step">
+          <span class="ds-step-num">01</span>
+          <h3>Ищи по имени</h3>
+          <p>Перед версткой проверь таблицу компонентов в <code>Design.md</code> и эту страницу.</p>
+        </article>
+        <article class="ds-step">
+          <span class="ds-step-num">02</span>
+          <h3>Используй класс</h3>
+          <p>Если компонент есть, бери его класс и вариант из <code>concepts/concept.css</code>. Не пиши новый стиль.</p>
+        </article>
+        <article class="ds-step">
+          <span class="ds-step-num">03</span>
+          <h3>Закрой дыру</h3>
+          <p>Если компонента нет, предложи его, добавь в <code>concept.css</code>, <code>Design.md</code> и сюда, затем используй.</p>
+        </article>
+        <article class="ds-step">
+          <span class="ds-step-num">04</span>
+          <h3>Сверь результат</h3>
+          <p>Пройди проверки ниже: палитра, шрифт, отступы, состояния, 375 px, фокус и консоль.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section ds-section" id="tokens" aria-labelledby="tokens-title">
+      <div class="section-head">
+        <div>
+          <h2 id="tokens-title">Палитра</h2>
+          <p>Цвет в интерфейсе несут только эти токены. Иллюстрации и рекламные баннеры живут в собственной палитре.</p>
+        </div>
+      </div>
+      <div class="ds-swatches">
+        <article class="ds-swatch">
+          <div class="ds-swatch-color" style="background: var(--bg)"></div>
+          <div class="ds-swatch-meta"><code>--bg</code><span class="ds-swatch-hex">#ffffff</span><p>Фон страницы, карточек и полей ввода</p></div>
+        </article>
+        <article class="ds-swatch">
+          <div class="ds-swatch-color" style="background: var(--surface)"></div>
+          <div class="ds-swatch-meta"><code>--surface</code><span class="ds-swatch-hex">#f6f7f7</span><p>Панели, чипсы, hover ячеек, итоги</p></div>
+        </article>
+        <article class="ds-swatch">
+          <div class="ds-swatch-color" style="background: var(--text)"></div>
+          <div class="ds-swatch-meta"><code>--text</code><span class="ds-swatch-hex">#343837</span><p>Основной текст, заголовки, главная кнопка</p></div>
+        </article>
+        <article class="ds-swatch">
+          <div class="ds-swatch-color" style="background: var(--muted)"></div>
+          <div class="ds-swatch-meta"><code>--muted</code><span class="ds-swatch-hex">#747878</span><p>Подписи и вторичный текст, не мельче 12 px</p></div>
+        </article>
+        <article class="ds-swatch">
+          <div class="ds-swatch-color" style="background: var(--muted-strong)"></div>
+          <div class="ds-swatch-meta"><code>--muted-strong</code><span class="ds-swatch-hex">#666b6a</span><p>Мелкие подписи и служебный текст</p></div>
+        </article>
+        <article class="ds-swatch">
+          <div class="ds-swatch-color" style="background: var(--border)"></div>
+          <div class="ds-swatch-meta"><code>--border</code><span class="ds-swatch-hex">#e4e7e7</span><p>Волосяные рамки и разделители</p></div>
+        </article>
+        <article class="ds-swatch">
+          <div class="ds-swatch-color" style="background: var(--control-border)"></div>
+          <div class="ds-swatch-meta"><code>--control-border</code><span class="ds-swatch-hex">#8b9393</span><p>Рамки полей и селектов, контраст 3:1</p></div>
+        </article>
+        <article class="ds-swatch">
+          <div class="ds-swatch-color" style="background: var(--accent)"></div>
+          <div class="ds-swatch-meta"><code>--accent</code><span class="ds-swatch-hex">#49b5e4</span><p>Декор, фокус на тёмном, подчёркивания</p></div>
+        </article>
+        <article class="ds-swatch">
+          <div class="ds-swatch-color" style="background: var(--accent-strong)"></div>
+          <div class="ds-swatch-meta"><code>--accent-strong</code><span class="ds-swatch-hex">#16799f</span><p>Hover главной кнопки, значимые плашки</p></div>
+        </article>
+        <article class="ds-swatch">
+          <div class="ds-swatch-color" style="background: var(--accent-soft)"></div>
+          <div class="ds-swatch-meta"><code>--accent-soft</code><span class="ds-swatch-hex">#edf8fd</span><p>Выбранное, уведомления, hover вторичных</p></div>
+        </article>
+        <article class="ds-swatch">
+          <div class="ds-swatch-color" style="background: var(--danger)"></div>
+          <div class="ds-swatch-meta"><code>--danger</code><span class="ds-swatch-hex">#b92a4e</span><p>Ошибки, удаление, предупреждения</p></div>
+        </article>
+        <article class="ds-swatch">
+          <div class="ds-swatch-color" style="background: var(--danger-soft)"></div>
+          <div class="ds-swatch-meta"><code>--danger-soft</code><span class="ds-swatch-hex">#fff7f9</span><p>Фон предупреждений и ошибок</p></div>
+        </article>
+      </div>
+      <div class="note note--muted" style="margin-top: 16px">
+        <p style="margin: 0">Исключения: подвал использует фиксированные <code>#333</code>, <code>#aaa</code>, <code>#626262</code> и <code>#494949</code>. Белый текст поверх <code>--accent</code> не проходит по контрасту — для значимых плашек бери <code>--accent-strong</code>.</p>
+      </div>
+    </section>
+
+    <section class="section ds-section" id="type" aria-labelledby="type-title">
+      <div class="section-head">
+        <div>
+          <h2 id="type-title">Типографика</h2>
+          <p>Одно семейство — Proxima Soft Site, локальные файлы woff2 с sbmrne.ru, веса 300–700.</p>
+        </div>
+      </div>
+      <div class="ds-font-card">
+        <div>
+          <h3>Proxima Soft Site</h3>
+          <p>Подключается в <code>concept.css</code> через <code>@font-face</code> из папки <code>concepts/fonts/</code>. Другие семейства не подключай.</p>
+        </div>
+        <div class="ds-weights">
+          <div class="ds-weight-row"><span>300 · Light</span><span style="font-weight: 300">Производство дрип-кофе · 0123456789</span></div>
+          <div class="ds-weight-row"><span>400 · Regular</span><span style="font-weight: 400">Производство дрип-кофе · 0123456789</span></div>
+          <div class="ds-weight-row"><span>500 · Medium</span><span style="font-weight: 500">Производство дрип-кофе · 0123456789</span></div>
+          <div class="ds-weight-row"><span>600 · Semibold</span><span style="font-weight: 600">Производство дрип-кофе · 0123456789</span></div>
+          <div class="ds-weight-row"><span>700 · Bold</span><span style="font-weight: 700">Производство дрип-кофе · 0123456789</span></div>
+        </div>
+      </div>
+      <article class="panel" style="margin-top: 16px">
+        <div class="table-scroll">
+          <table class="table">
+            <thead>
+              <tr><th>Роль</th><th>Размер и вес</th><th>Где применяется</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-label="Роль"><strong>H1</strong></td>
+                <td data-label="Размер и вес">32 px / 1.2, вес 500; 28 px до 700 px</td>
+                <td data-label="Где применяется">Заголовок страницы, один на экран</td>
+              </tr>
+              <tr>
+                <td data-label="Роль"><strong>H2</strong></td>
+                <td data-label="Размер и вес">28 px / 1.25, вес 500; 23 px до 700 px</td>
+                <td data-label="Где применяется">Заголовок секции</td>
+              </tr>
+              <tr>
+                <td data-label="Роль"><strong>H3</strong></td>
+                <td data-label="Размер и вес">18 px / 1.35, вес 500</td>
+                <td data-label="Где применяется">Заголовок панели, карточки, задачи</td>
+              </tr>
+              <tr>
+                <td data-label="Роль"><strong>Основной текст</strong></td>
+                <td data-label="Размер и вес">14 px / 1.65, вес 400</td>
+                <td data-label="Где применяется"><code>body</code>, абзацы и описания</td>
+              </tr>
+              <tr>
+                <td data-label="Роль"><strong>Рабочий текст</strong></td>
+                <td data-label="Размер и вес">11–13 px / 1.4–1.6, вес 400–500</td>
+                <td data-label="Где применяется">Таблицы, подписи, метаданные, формы</td>
+              </tr>
+              <tr>
+                <td data-label="Роль"><strong>Надзаголовок</strong></td>
+                <td data-label="Размер и вес">10 px / 1.4, вес 600, прописные, трекинг .13em</td>
+                <td data-label="Где применяется"><code>.eyebrow</code>, <code>.stat-label</code>, <code>.filter-title</code></td>
+              </tr>
+              <tr>
+                <td data-label="Роль"><strong>Кнопка</strong></td>
+                <td data-label="Размер и вес">12 px / 1.2, вес 600; small — 11 px</td>
+                <td data-label="Где применяется"><code>.btn</code>, <code>.btn--sm</code>, <code>.text-link</code></td>
+              </tr>
+              <tr>
+                <td data-label="Роль"><strong>Микро-подписи</strong></td>
+                <td data-label="Размер и вес">9–10 px, вес 500–600</td>
+                <td data-label="Где применяется">Стикеры, бейджи, счётчики; не для абзацев</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+      <div class="note" style="margin-top: 16px">
+        <p style="margin: 0"><strong>Дробный вес</strong> в формах — только <code>input type="text" inputMode="decimal"</code> со строковым состоянием: запятая заменяется точкой, пустая строка и промежуточное <code>0.</code> допустимы.</p>
+      </div>
+    </section>
+
+    <section class="section ds-section" id="layout" aria-labelledby="layout-title">
+      <div class="section-head">
+        <div>
+          <h2 id="layout-title">Сетка, отступы, радиусы и тени</h2>
+          <p>Плотная витрина на линиях 1 px. Тени только у всплывающих элементов и карточек при наведении.</p>
+        </div>
+      </div>
+      <div class="ds-grid-2">
+        <article class="ds-card">
+          <p class="ds-card-label">Контейнер</p>
+          <strong>.wrap</strong>
+          <p>До 1500 px; поля 32 px, до 900 px — 22 px, до 420 px — 16 px. Брейкпоинты в CSS: 1150, 900, 700 и 420 px; для сенсорных — <code>pointer: coarse</code>.</p>
+        </article>
+        <article class="ds-card">
+          <p class="ds-card-label">Секции и панели</p>
+          <strong>50 / 20 / 18–22 px</strong>
+          <p>Между секциями 50 px (36 px до 700 px), между колонками и карточками 20 px, внутренний отступ панели 18–22 px (16 px до 700 px).</p>
+        </article>
+        <article class="ds-card">
+          <p class="ds-card-label">Радиусы</p>
+          <strong>3 / 2 / 4 / 0 px</strong>
+          <p>Почти везде 3 px (<code>--r</code>), стикеры и счётчики — 2 px, диалоги и шторки — 4 px, карточки товаров и ячейки сетки — 0. Круги — только точки, аватары и индикаторы.</p>
+        </article>
+        <article class="ds-card">
+          <p class="ds-card-label">Тени</p>
+          <strong>3 токена</strong>
+          <p><code>--shadow-card</code> — карточка при наведении; <code>--shadow-pop</code> — меню и тост; <code>--shadow-dialog</code> — диалог и шторка. Других теней нет.</p>
+        </article>
+      </div>
+      <div class="ds-card" style="margin-top: 12px">
+        <p class="ds-card-label">Шкала отступов на практике</p>
+        <div class="ds-spacing">
+          <span class="tag tag--surface">4</span><span class="tag tag--surface">6</span><span class="tag tag--surface">8</span><span class="tag tag--surface">10</span><span class="tag tag--surface">12</span><span class="tag tag--surface">14</span><span class="tag tag--surface">16</span><span class="tag tag--surface">18</span><span class="tag tag--surface">20</span><span class="tag tag--surface">22</span><span class="tag tag--surface">24</span><span class="tag tag--surface">32</span><span class="tag tag--surface">40</span><span class="tag tag--surface">50 px</span>
+        </div>
+        <p style="margin-top: 12px">Если нужного значения нет в шкале — не добавляй новое «на глаз»: возьми ближайшее из существующих и объясни выбор.</p>
+      </div>
+    </section>
+
+    <section class="section ds-section" id="components" aria-labelledby="components-title">
+      <div class="section-head">
+        <div>
+          <h2 id="components-title">Именованные компоненты</h2>
+          <p>Классы определены в <code>concepts/concept.css</code>. Ссылайся на компонент по имени, а не описывай кнопку или карточку заново.</p>
+        </div>
+      </div>
+
+      <article class="ds-component">
+        <div class="ds-component-head"><h3>Кнопки</h3><code>.btn</code> <code>.btn--secondary</code> <code>.btn--sm</code> <code>.btn--block</code></div>
+        <p>Главная кнопка тёмная; вторичная — белая с рамкой. Иконка внутри — SVG 16 px, без эмодзи.</p>
+        <div class="ds-demo">
+          <div class="ds-state"><span class="ds-state-label">Обычная</span><button class="btn" type="button">Новый лот</button></div>
+          <div class="ds-state"><span class="ds-state-label">Наведение</span><button class="btn is-demo-hover" type="button">Новый лот</button></div>
+          <div class="ds-state"><span class="ds-state-label">Фокус</span><button class="btn ds-state-focus" type="button">Новый лот</button></div>
+          <div class="ds-state"><span class="ds-state-label">Недоступна</span><button class="btn" type="button" disabled>Новый лот</button></div>
+          <div class="ds-state"><span class="ds-state-label">Вторичная</span><button class="btn btn--secondary" type="button">Отмена</button></div>
+          <div class="ds-state"><span class="ds-state-label">Малая</span><button class="btn btn--sm" type="button">Произвести</button></div>
+        </div>
+        <p class="ds-spec"><strong>Состояния:</strong> hover — <code>--accent-strong</code> и белый текст; focus-visible — контур 3 px <code>--text</code> с отступом 3 px; disabled — <code>opacity: .45</code> и <code>cursor: not-allowed</code>. На сенсорном экране минимальная высота 44 px.</p>
+      </article>
+
+      <article class="ds-component">
+        <div class="ds-component-head"><h3>Иконочная кнопка</h3><code>.icon-btn</code> <code>.dialog-close</code></div>
+        <p>Только для действия без подписи. Обязателен <code>aria-label</code>; размер 40×40 px, на сенсорном — 44×44 px.</p>
+        <div class="ds-demo">
+          <div class="ds-state"><span class="ds-state-label">Обычная</span><button class="icon-btn" type="button" aria-label="Поиск"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button></div>
+          <div class="ds-state"><span class="ds-state-label">Наведение</span><button class="icon-btn is-demo-hover" type="button" aria-label="Поиск"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button></div>
+          <div class="ds-state"><span class="ds-state-label">Фокус</span><button class="icon-btn ds-state-focus" type="button" aria-label="Поиск"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button></div>
+          <div class="ds-state"><span class="ds-state-label">Недоступна</span><button class="icon-btn" type="button" aria-label="Поиск" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button></div>
+        </div>
+      </article>
+
+      <article class="ds-component">
+        <div class="ds-component-head"><h3>Текстовая ссылка</h3><code>.text-link</code></div>
+        <p>Мелкая прописная ссылка-действие в заголовке секции или панели. Не заменяй ею обычную текстовую ссылку в абзаце.</p>
+        <div class="ds-demo">
+          <div class="ds-state"><span class="ds-state-label">Обычная</span><button class="text-link" type="button">Показать ещё</button></div>
+          <div class="ds-state"><span class="ds-state-label">Наведение</span><button class="text-link is-demo-hover" type="button">Показать ещё</button></div>
+          <div class="ds-state"><span class="ds-state-label">Фокус</span><button class="text-link ds-state-focus" type="button">Показать ещё</button></div>
+        </div>
+      </article>
+
+      <article class="ds-component">
+        <div class="ds-component-head"><h3>Бейджи</h3><code>.badge</code> <code>--info</code> <code>--soft</code> <code>--muted</code> <code>--warn</code> <code>--outline</code></div>
+        <p>Короткий статус или метка. Для значимого текста на цветном фоне — <code>--info</code> или <code>--soft</code>, не белый на <code>--accent</code>.</p>
+        <div class="ds-demo">
+          <span class="badge badge--info">Смена открыта</span>
+          <span class="badge badge--soft">Готов к фасовке</span>
+          <span class="badge badge--muted">Обновлено 13:42</span>
+          <span class="badge badge--warn">Ждёт решения</span>
+          <span class="badge badge--outline">Черновик</span>
+        </div>
+      </article>
+
+      <article class="ds-component">
+        <div class="ds-component-head"><h3>Теги и стикеры</h3><code>.tag</code> <code>.tag--surface</code> <code>.tag--dark</code> <code>.sticker</code></div>
+        <p>Теги — характеристики и фильтры; стикеры — цветные метки на карточках товаров (новинка, скидка, сорт недели).</p>
+        <div class="ds-demo">
+          <span class="tag">Эфиопия</span>
+          <span class="tag tag--surface">Мытый</span>
+          <span class="tag tag--dark">Выбрано</span>
+          <span class="sticker sticker--green">Новинка</span>
+          <span class="sticker sticker--blue">Сорт недели</span>
+          <span class="sticker sticker--warn">Скидка</span>
+        </div>
+      </article>
+
+      <article class="ds-component">
+        <div class="ds-component-head"><h3>Чипсы-переключатели</h3><code>.chip</code> <code>aria-pressed</code></div>
+        <p>Выбор одного или нескольких фильтров. Выбранный чипс инвертируется: фон <code>--text</code>, белый текст.</p>
+        <div class="ds-demo">
+          <div class="ds-state"><span class="ds-state-label">Обычный</span><button class="chip" type="button" aria-pressed="false">Эфиопия <small>4</small></button></div>
+          <div class="ds-state"><span class="ds-state-label">Выбран</span><button class="chip" type="button" aria-pressed="true">Эфиопия <small>4</small></button></div>
+          <div class="ds-state"><span class="ds-state-label">Наведение</span><button class="chip is-demo-hover" type="button" aria-pressed="false">Эфиопия <small>4</small></button></div>
+          <div class="ds-state"><span class="ds-state-label">Фокус</span><button class="chip ds-state-focus" type="button" aria-pressed="false">Эфиопия <small>4</small></button></div>
+          <div class="ds-state"><span class="ds-state-label">Недоступен</span><button class="chip" type="button" aria-pressed="false" disabled>Эфиопия <small>4</small></button></div>
+        </div>
+      </article>
+
+      <article class="ds-component">
+        <div class="ds-component-head"><h3>Вкладки</h3><code>.tabs</code> <code>.tab</code> <code>aria-selected</code></div>
+        <p>Переключение разделов внутри панели. Активная вкладка получает нижнюю линию 2 px <code>--text</code> и вес 600; лента скроллится внутри себя.</p>
+        <div class="ds-demo">
+          <div class="tabs" role="tablist" aria-label="Пример вкладок">
+            <button class="tab" type="button" role="tab" aria-selected="true">Сегодня <span class="tab-count">3</span></button>
+            <button class="tab" type="button" role="tab" aria-selected="false">Задачи <span class="tab-count">2</span></button>
+            <button class="tab" type="button" role="tab" aria-selected="false">История</button>
+          </div>
+        </div>
+      </article>
+
+      <article class="ds-component">
+        <div class="ds-component-head"><h3>Поля, селект и поиск</h3><code>.field</code> <code>.select</code> <code>.search</code></div>
+        <p>У поля всегда видимая подпись. Для дробного веса — строковое состояние и <code>inputMode="decimal"</code>.</p>
+        <div class="ds-demo">
+          <div class="ds-form-demo">
+            <div class="field">
+              <label for="ds-weight">Вес лота, кг</label>
+              <input id="ds-weight" type="text" inputMode="decimal" value="12,5" autocomplete="off">
+              <p class="field-hint">Запятая или точка; пустое и «0.» допустимы.</p>
+            </div>
+            <div class="field">
+              <label for="ds-grind">Помол</label>
+              <select id="ds-grind">
+                <option>В зёрнах</option>
+                <option>Средний</option>
+                <option>Мелкий</option>
+              </select>
+              <p class="field-hint">Вариант из справочника.</p>
+            </div>
+            <div class="field">
+              <label for="ds-search">Поиск по лотам</label>
+              <div class="search">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+                <input id="ds-search" type="search" placeholder="Название или страна">
+              </div>
+              <p class="field-hint">Иконка слева, высота 36 px.</p>
+            </div>
+            <div class="field">
+              <label for="ds-disabled">Недоступное поле</label>
+              <input id="ds-disabled" type="text" value="Заблокировано" disabled>
+            </div>
+          </div>
+        </div>
+        <p class="ds-spec"><strong>Состояния:</strong> hover — рамка <code>--text</code>; focus-visible — общий контур 3 px; disabled — фон <code>--surface</code>, текст <code>--muted-strong</code>.</p>
+      </article>
+
+      <article class="ds-component">
+        <div class="ds-component-head"><h3>Панель</h3><code>.panel</code> <code>.panel-head</code> <code>.panel-body</code> <code>.panel-footnote</code></div>
+        <p>Базовая поверхность для рабочего блока: рамка 1 px, радиус 3 px, белый фон. Заголовок — H3 с необязательным счётчиком.</p>
+        <div class="ds-demo ds-demo--block">
+          <section class="panel" aria-labelledby="ds-panel-title">
+            <div class="panel-head">
+              <h2 id="ds-panel-title">Производство дрипов<span class="panel-count">3</span></h2>
+              <button class="text-link" type="button">Все задачи</button>
+            </div>
+            <div class="panel-body">
+              <div class="task-row">
+                <div class="task-row-main">
+                  <strong>Эфиопия / Гуджи</strong>
+                  <p class="task-sub"><span class="status">Готово к выпуску</span><span>Срок 19.12.2026</span></p>
+                </div>
+                <span class="task-qty">48<small>шт.</small></span>
+                <button class="btn btn--sm" type="button">Произвести</button>
+              </div>
+              <div class="task-row">
+                <div class="task-row-main">
+                  <strong>Колумбия / Уила</strong>
+                  <p class="task-sub"><span class="status status--warn">Ждёт подтверждения даты</span><span>Срок не подтверждён</span></p>
+                </div>
+                <span class="task-qty">20<small>шт.</small></span>
+                <button class="btn btn--secondary btn--sm" type="button">Подтвердить дату</button>
+              </div>
+            </div>
+            <p class="panel-footnote" style="padding: 0 22px 18px; margin: 0">Итоги пересчитываются после каждого прихода.</p>
+          </section>
+        </div>
+      </article>
+
+      <article class="ds-component">
+        <div class="ds-component-head"><h3>Статусы и прогресс</h3><code>.status</code> <code>.progress</code> <code>.progress-label</code></div>
+        <p>Точка статуса — 5 px; цвет не единственный носитель смысла, рядом всегда текст.</p>
+        <div class="ds-demo ds-demo--stack">
+          <div style="display: flex; flex-wrap: wrap; gap: 8px 18px">
+            <span class="status">Готово к выпуску</span>
+            <span class="status status--muted">Черновик</span>
+            <span class="status status--warn">Ждёт решения</span>
+          </div>
+          <div>
+            <div class="progress" role="progressbar" aria-label="Пример прогресса" aria-valuemin="0" aria-valuemax="100" aria-valuenow="60"><span style="width: 60%"></span></div>
+            <p class="progress-label">Собрано 60% · 12 из 20 наборов</p>
+          </div>
+        </div>
+      </article>
+
+      <article class="ds-component">
+        <div class="ds-component-head"><h3>Примечания и пустое состояние</h3><code>.note</code> <code>.note--muted</code> <code>.empty-msg</code></div>
+        <p>Голубая полоса слева — для подсказки и уведомления, серая — для нейтрального пояснения. Пустое состояние не рисует отдельную иллюстрацию.</p>
+        <div class="ds-demo ds-demo--stack">
+          <div class="note"><p style="margin: 0">После изготовления можно списать остаток кофе — это завершит задачу.</p></div>
+          <div class="note note--muted"><p style="margin: 0">Снимок МоегоСклада обновлён в 13:42.</p></div>
+          <div class="empty-msg" style="border: 1px solid var(--border); border-radius: var(--r)">По выбранным фильтрам лотов нет</div>
+        </div>
+      </article>
+
+      <article class="ds-component">
+        <div class="ds-component-head"><h3>Таблица</h3><code>.table-scroll</code> <code>.table</code> <code>.cell-note</code> <code>.num</code></div>
+        <p>Плотные строки с линиями 1 px; числовые столбцы выравниваются вправо и получают <code>tabular-nums</code>. До 700 px таблица складывается в карточки через <code>data-label</code>.</p>
+        <div class="ds-demo ds-demo--block">
+          <div class="panel">
+            <div class="table-scroll">
+              <table class="table">
+                <thead><tr><th>Лот</th><th>Назначение</th><th class="num">Вес, кг</th><th class="row-action">Действие</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <th><strong>Эфиопия / Гуджи</strong><span class="cell-note">Лот № 0412</span></th>
+                    <td data-label="Назначение">Обычный дрип · ×16</td>
+                    <td class="num" data-label="Вес, кг">12,5</td>
+                    <td class="row-action"><button class="btn btn--secondary btn--sm" type="button">Открыть</button></td>
+                  </tr>
+                  <tr>
+                    <th><strong>Колумбия / Уила</strong><span class="cell-note">Лот № 0413</span></th>
+                    <td data-label="Назначение">Набор ×30</td>
+                    <td class="num" data-label="Вес, кг">8,0</td>
+                    <td class="row-action"><button class="btn btn--secondary btn--sm" type="button">Открыть</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="ds-component">
+        <div class="ds-component-head"><h3>Карточка лота</h3><code>.product-grid</code> <code>.lot-card</code> <code>.sticker</code> <code>.lot-specs</code></div>
+        <p>Плотная сетка: 3 колонки, до 900 px — 2, до 700 px — 1. Рамки рисует сетка, а не тени; тень появляется только при наведении.</p>
+        <div class="ds-demo ds-demo--block">
+          <div class="product-grid">
+            <article class="lot-card">
+              <div class="lot-card-top"><span class="sticker sticker--green">Новинка</span><span class="lot-number">№ 0412</span></div>
+              <h3>Эфиопия / Гуджи</h3>
+              <p class="lot-card-sub">Мытый · цветочный профиль</p>
+              <ul class="lot-specs">
+                <li><span>Формат</span><strong>×16</strong></li>
+                <li><span>Остаток</span><strong>38 шт.</strong></li>
+              </ul>
+              <div class="lot-card-foot">
+                <span class="lot-price">12,5<small>кг</small></span>
+                <button class="btn btn--sm" type="button">Открыть</button>
+              </div>
+            </article>
+            <article class="lot-card">
+              <div class="lot-card-top"><span class="sticker sticker--blue">Сорт недели</span><span class="lot-number">№ 0413</span></div>
+              <h3>Колумбия / Уила</h3>
+              <p class="lot-card-sub">Натуральный · карамель и ягоды</p>
+              <ul class="lot-specs">
+                <li><span>Формат</span><strong>×30</strong></li>
+                <li><span>Остаток</span><strong>14 шт.</strong></li>
+              </ul>
+              <div class="lot-card-foot">
+                <span class="lot-price">8,0<small>кг</small></span>
+                <button class="btn btn--sm" type="button">Открыть</button>
+              </div>
+            </article>
+            <article class="lot-card">
+              <div class="lot-card-top"><span class="sticker sticker--warn">Скидка</span><span class="lot-number">№ 0414</span></div>
+              <h3>Бразилия / Серрадо</h3>
+              <p class="lot-card-sub">Пульпированный · орех и какао</p>
+              <ul class="lot-specs">
+                <li><span>Формат</span><strong>×6</strong></li>
+                <li><span>Остаток</span><strong>9 шт.</strong></li>
+              </ul>
+              <div class="lot-card-foot">
+                <span class="lot-price">4,5<small>кг</small></span>
+                <button class="btn btn--sm" type="button">Открыть</button>
+              </div>
+            </article>
+          </div>
+        </div>
+      </article>
+
+      <article class="ds-component">
+        <div class="ds-component-head"><h3>Итоги смены</h3><code>.stat-grid</code> <code>.stat</code> <code>.stat--accent</code></div>
+        <p>Четыре показателя в ряд; до 700 px — 2×2. Цифры крупные, вес 500, табличные.</p>
+        <div class="ds-demo ds-demo--block">
+          <div class="stat-grid" style="margin-top: 0">
+            <div class="stat"><p class="stat-label">Выпущено дрипов</p><p class="stat-value">160<small>шт.</small></p><p class="stat-note">3 операции за смену</p></div>
+            <div class="stat"><p class="stat-label">Собрано наборов</p><p class="stat-value">24<small>наб.</small></p><p class="stat-note">2 задания закрыто</p></div>
+            <div class="stat"><p class="stat-label">В резерве</p><p class="stat-value">120<small>шт.</small></p><p class="stat-note">Подтверждённые задания</p></div>
+            <div class="stat stat--accent"><p class="stat-label">Предупреждения</p><p class="stat-value">1</p><p class="stat-note">Требует решения</p></div>
+          </div>
+        </div>
+      </article>
+
+      <article class="ds-component">
+        <div class="ds-component-head"><h3>Диалог и тост</h3><code>.dialog-card</code> <code>.dialog-head</code> <code>.dialog-foot</code> <code>.toast</code></div>
+        <p>Диалог — белая карточка с радиусом 4 px и тенью <code>--shadow-dialog</code>; фокус остаётся внутри, закрытие возвращает фокус на кнопку-источник. Тост — тёмная плашка внизу по центру, показывается классом <code>.is-visible</code>.</p>
+        <div class="ds-demo ds-demo--dialog">
+          <div class="dialog-card">
+            <div class="dialog-head">
+              <div>
+                <p class="eyebrow" style="margin-bottom: 4px">Подтверждение</p>
+                <h2>Произвести 48 шт.?</h2>
+              </div>
+              <button class="dialog-close" type="button" aria-label="Закрыть диалог"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+            </div>
+            <p class="dialog-copy">Будет создан приход стока и запись о выпуске для лота «Эфиопия / Гуджи».</p>
+            <div class="dialog-foot">
+              <button class="btn btn--secondary" type="button">Отмена</button>
+              <button class="btn" type="button">Произвести</button>
+            </div>
+          </div>
+        </div>
+        <div class="ds-demo" style="margin-top: 12px">
+          <div class="toast is-visible" role="status">Демо-концепт: действие не подключено</div>
+        </div>
+      </article>
+
+      <article class="ds-component">
+        <div class="ds-component-head"><h3>Навигация и подвал</h3><code>.utility</code> <code>.mainbar</code> <code>.nav-link</code> <code>.drop-menu</code> <code>.bottom-nav</code> <code>.site-footer</code></div>
+        <p>Шапка двухъярусная: служебная строка 56 px и основная 105 px; до 900 px меню уходит в бургер, снизу появляется <code>.bottom-nav</code>. Полная разметка — в <code>concepts/index.html</code>.</p>
+        <div class="ds-demo">
+          <div class="ds-state"><span class="ds-state-label">Ссылка</span><a class="nav-link" href="#components">Сегодня</a></div>
+          <div class="ds-state"><span class="ds-state-label">Наведение</span><a class="nav-link is-demo-hover" href="#components">Сегодня</a></div>
+          <div class="ds-state"><span class="ds-state-label">Активна</span><a class="nav-link is-active" href="#components" aria-current="page">Сегодня</a></div>
+          <div class="ds-state"><span class="ds-state-label">Фокус</span><a class="nav-link ds-state-focus" href="#components">Сегодня</a></div>
+        </div>
+        <p class="ds-spec"><strong>Подвал:</strong> тёмный фон <code>#333</code>, 4 колонки на концепте, ссылки <code>#aaa</code>, hover — белые с подчёркиванием; до 420 px — одна колонка. <strong>Выпадающее меню:</strong> 280 px, белая панель, рамка и <code>--shadow-pop</code>.</p>
+      </article>
+    </section>
+
+    <section class="section ds-section" id="prohibitions" aria-labelledby="prohibitions-title">
+      <div class="section-head">
+        <div>
+          <h2 id="prohibitions-title">Правила и запреты</h2>
+          <p>Если чего-то нет в правилах, это не пустота, а место для фантазии агента. Поэтому спорное сначала фиксируем в системе.</p>
+        </div>
+      </div>
+      <div class="note ds-rule-box">
+        <p style="margin: 0"><strong>Сначала проверь существующий компонент.</strong> Найди его по имени в таблице <code>Design.md</code> и на этой странице. Если подходящего нет — предложи новый компонент, добавь его в <code>concept.css</code>, <code>Design.md</code> и сюда, и только потом используй.<span class="ds-code">компонент → сетка → палитра → типографика</span></p>
+      </div>
+      <div class="ds-rule-grid">
+        <article class="ds-rule-card ds-rule-card--ok">
+          <h3>Можно и нужно</h3>
+          <ul>
+            <li>Брать цвета только из токенов <code>:root</code>.</li>
+            <li>Использовать Proxima Soft Site 300–700 из <code>concepts/fonts/</code>.</li>
+            <li>Повторять существующие классы <code>concept.css</code> и их состояния.</li>
+            <li>Держать один голубой акцент и нейтральное белое поле.</li>
+            <li>Проверять hover, focus-visible, disabled и selected у интерактивных элементов.</li>
+            <li>Добавлять новый компонент после ошибки: имя, класс, состояния, пример сюда.</li>
+          </ul>
+        </article>
+        <article class="ds-rule-card ds-rule-card--no">
+          <h3>Запрещено</h3>
+          <ul>
+            <li>Подключать Manrope, Inter, Playfair Display и другие семейства.</li>
+            <li>Вводить новые цвета, градиенты и тени вне токенов (кроме иллюстраций и баннеров).</li>
+            <li>Придумывать новую кнопку, бейдж, поле или карточку, если есть именованный компонент.</li>
+            <li>Ставить белый текст на <code>--accent</code> для значимых плашек.</li>
+            <li>Задавать отступы, радиусы и размеры «на глаз» вне шкалы и правил.</li>
+            <li>Использовать эмодзи вместо SVG-иконок и менять общий <code>concept.css</code> под одну страницу.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="section ds-section" id="checklist" aria-labelledby="checklist-title">
+      <div class="section-head">
+        <div>
+          <h2 id="checklist-title">Система-тест перед сдачей</h2>
+          <p>Пройди список до того, как показать результат. Если пункт не выполнен — исправь по системе, а не «сделай лучше».</p>
+        </div>
+      </div>
+      <div class="ds-card">
+        <div class="ds-check-grid">
+          <ul class="ds-checklist">
+            <li><strong>Палитра.</strong> Все цвета — токены из этого списка; нет случайных hex и градиентов.</li>
+            <li><strong>Шрифт.</strong> Только Proxima Soft Site; файлы загружаются без ошибок.</li>
+            <li><strong>Компоненты.</strong> Каждый элемент — именованный класс из <code>Design.md</code> и этой страницы.</li>
+            <li><strong>Состояния.</strong> У действий есть hover, focus-visible, disabled; у выбора — selected.</li>
+            <li><strong>Фокус.</strong> Контур 3 px видим, не обрезан и не перекрыт.</li>
+          </ul>
+          <ul class="ds-checklist">
+            <li><strong>Сетка.</strong> Отступы по шкале; секции 50 px (36 px до 700 px), панели 18–22 px.</li>
+            <li><strong>Радиусы и тени.</strong> 3 / 2 / 4 / 0 px и только три токена тени.</li>
+            <li><strong>375 px.</strong> Нет горизонтальной прокрутки страницы; ленты скроллятся внутри.</li>
+            <li><strong>Контраст.</strong> Текст ≥ 4.5:1; рамки полей и фокус ≥ 3:1; мелкий текст — <code>--muted-strong</code>.</li>
+            <li><strong>Проверка.</strong> Консоль без ошибок, нет HTTP-ошибок; при reduced-motion анимации отключены.</li>
+          </ul>
+        </div>
+        <div class="note" style="margin-top: 18px">
+          <p style="margin: 0"><strong>Если компонента не хватает</strong> — это не повод рисовать его заново на странице. Зафиксируй: чего не хватило → какое правило отсутствовало → добавь имя, класс, состояния и пример в систему → используй в задаче.</p>
+        </div>
+      </div>
+      <p class="ds-footer">Связанные файлы: <code>Design.md</code> · <code>concepts/concept.css</code> · <code>concepts/index.html</code> · <a href="index.html">открыть концепт экранов</a>. Визуальный референс — submarine (sbmrne.ru) и Blue Bottle Coffee Japan.</p>
+    </section>
+  </main>
+</body>
+</html>
