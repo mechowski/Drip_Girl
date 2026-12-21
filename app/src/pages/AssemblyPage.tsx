@@ -135,7 +135,7 @@ export default function AssemblyPage() {
             const validQuantity = isPlanQuantity(quantity)
             const short = validQuantity && quantity > capacity.maximum
             const requested = validQuantity && !short ? allocateStock([...otherDemands, ...matchDemands(composition.items, quantity, composition.kind)], inventory) : undefined
-            return <Card key={composition.id}>
+            return <Card key={composition.id} className="flex flex-col">
               <p className="eyebrow">{kindLabels[composition.kind]}</p>
               <h3 className="card-title">{composition.name}</h3>
               <div className="my-4 flex flex-wrap items-end justify-between gap-2">
@@ -146,25 +146,29 @@ export default function AssemblyPage() {
               <ul className="mb-3 grid gap-1 text-sm">{capacity.matches.map(({ item, matched, ambiguous, available }) =>
                 <li key={item.id} className={matched && !ambiguous ? 'text-muted' : 'text-danger'}>{item.country} / {item.coffeeName} · {ambiguous ? 'требуется сопоставление' : matched ? `${formatNumber(available)} шт. доступно` : 'лот не сопоставлен'}</li>)}</ul>
               {requested?.moves.length && !requested.shortages.length ? <p className="mb-2 text-sm text-muted">Понадобится подтверждение использования другого назначения.</p> : null}
-              <div className="flex flex-wrap items-end gap-2">
-                <div className="min-w-0 flex-1">
-                  <Field label="Количество наборов">
-                    <Input aria-label={`Количество ${composition.name}`} aria-invalid={!validQuantity} type="number" min="1" step="1" value={rawQuantity} onChange={(event) => {
-                      const value = event.target.value
-                      setQuantities((current) => ({ ...current, [composition.id]: value }))
-                    }} />
-                  </Field>
+              <div className="mt-auto grid gap-2">
+                {needsProduct && <Link className="inline-block text-sm underline" to={`/compositions?composition=${encodeURIComponent(composition.id)}`}>Привязать готовый набор в МоёмСкладе</Link>}
+                <div className="flex flex-wrap items-end gap-2">
+                  <div className="min-w-0 flex-1">
+                    <Field label="Количество наборов">
+                      <Input aria-label={`Количество ${composition.name}`} aria-invalid={!validQuantity} type="number" min="1" step="1" value={rawQuantity} onChange={(event) => {
+                        const value = event.target.value
+                        setQuantities((current) => ({ ...current, [composition.id]: value }))
+                      }} />
+                    </Field>
+                  </div>
+                  <Button variant="secondary" disabled={!selected && (!validQuantity || needsProduct)} onClick={() => setPlan((current) => selected
+                    ? current.filter((entry) => entry.composition.id !== composition.id)
+                    : [...current, { composition }])}>
+                    {selected ? <Minus size={17} aria-hidden="true" /> : <Plus size={17} aria-hidden="true" />}
+                    {selected ? 'Убрать из плана' : 'В план'}
+                  </Button>
                 </div>
-                <Button variant="secondary" disabled={!selected && (!validQuantity || needsProduct)} onClick={() => setPlan((current) => selected
-                  ? current.filter((entry) => entry.composition.id !== composition.id)
-                  : [...current, { composition }])}>
-                  {selected ? <Minus size={17} aria-hidden="true" /> : <Plus size={17} aria-hidden="true" />}
-                  {selected ? 'Убрать из плана' : 'В план'}
-                </Button>
-              </div>
-              {needsProduct && <Link className="mt-2 inline-block text-sm underline" to={`/compositions?composition=${encodeURIComponent(composition.id)}`}>Привязать готовый набор в МоёмСкладе</Link>}
-              <div role="status" className="mt-2 text-sm text-danger empty:hidden">
-                {!validQuantity ? 'Введите целое положительное количество' : short ? shortageLabel(capacity.maximum, quantity) : null}
+                <div className="min-h-10 text-sm text-danger">
+                  <div role="status" className="empty:hidden">
+                    {!validQuantity ? 'Введите целое положительное количество' : short ? shortageLabel(capacity.maximum, quantity) : null}
+                  </div>
+                </div>
               </div>
             </Card>
           })}</div>}
