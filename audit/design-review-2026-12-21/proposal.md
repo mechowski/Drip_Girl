@@ -6,6 +6,8 @@
 
 Готовая версия с предлагаемыми правками: [Design.proposed.md](./Design.proposed.md) (208 строк, +42 / −5 к исходнику).
 
+PDF-версия со скриншотами: [Design-md-review.pdf](./Design-md-review.pdf).
+
 ## Коротко
 
 Протокол не нужно переписывать: в нём уже есть главное — компонент раньше вкуса, токены, контраст, видимый фокус, состояния, проверка в браузере. Но он написан так, будто у проекта одна витрина. На «Дриповщице» стало видно шесть мест, где агент может либо нарушить протокол, либо сделать неверный вывод:
@@ -132,6 +134,7 @@
 
 ## Что лежит рядом
 
+- [Design-md-review.pdf](./Design-md-review.pdf) — эта записка со скриншотами одним файлом; собирается из `proposal.md` скриптом [build-pdf.cjs](./build-pdf.cjs).
 - [Design.proposed.md](./Design.proposed.md) — полная копия глобального протокола с предлагаемыми вставками и заменами. Исходный `~/.agents/Design.md` не изменён.
 - [capture-screens.cjs](./capture-screens.cjs) — воспроизводимый сценарий съёмки. Требует запущенного `http://127.0.0.1:3000`; запуск из корня проекта: `node audit/design-review-2026-12-21/capture-screens.cjs`. Данные заполняются кнопкой демо в отдельном контексте.
 - Скриншоты: `02-today-1440-light.png`, `10-today-1440-dark.png`, `03-lots-1440-light.png`, `04-production-1440-light.png`, `05-inventory-1440-light.png`, `06-compositions-1440-light.png`, `07-assembly-1440-light.png`, `08-calendar-1440-light.png`, `09-reports-1440-light.png`, `23-admin-1440-light.png`, `24-employees-1440-light.png`, `11-inventory-1440-dark.png`, `12-new-lot-dialog-1440.png`, `01-today-empty-1440.png`; мобильные — `13…18`, `19-new-lot-dialog-375.png`, `20-mobile-menu-375.png`, `14-inventory-375-detail.png`; система — `21-concept-system-1440.png`, `21-concept-system-1440-viewport.png`, `22-concept-system-375.png`.
