@@ -4,7 +4,7 @@ test('сквозной производственный сценарий с со
   const errors: string[] = []
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
   await page.goto('/')
-  await page.getByRole('button', { name: 'Режим администратора' }).click()
+  await page.getByRole('button', { name: 'Войти как администратор' }).click()
 
   await page.getByRole('link', { name: 'Админпанель' }).click()
   await page.getByRole('button', { name: 'Заполнить тестовыми данными' }).click()

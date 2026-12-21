@@ -26,8 +26,8 @@ export function Card({ children, className = '' }: { children: ReactNode; classN
   return <div className={`surface ${className}`}>{children}</div>
 }
 
-export function Empty({ title, text, action }: { title: string; text: string; action?: ReactNode }) {
-  return <div className="empty-state"><div className="empty-mark" aria-hidden="true"><PackageOpen size={22} strokeWidth={1.5} absoluteStrokeWidth /></div><h3>{title}</h3><p>{text}</p>{action}</div>
+export function Empty({ title, text, action, headingLevel = 3 }: { title: string; text: string; action?: ReactNode; headingLevel?: 2 | 3 }) {
+  return <div className="empty-state"><div className="empty-mark" aria-hidden="true"><PackageOpen size={22} strokeWidth={1.5} absoluteStrokeWidth /></div>{headingLevel === 2 ? <h2>{title}</h2> : <h3>{title}</h3>}<p>{text}</p>{action}</div>
 }
 
 export function Modal({ title, children, onClose, wide = false }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {

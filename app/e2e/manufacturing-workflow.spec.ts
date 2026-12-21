@@ -25,8 +25,9 @@ const employeeLabel = ({ last, first }: (typeof employees)[number]) => `${last} 
 const goTo = (page: Page, name: string) => page.getByRole('link', { name, exact: true }).click()
 
 async function unlock(page: Page) {
-  await page.getByRole('button', { name: 'Режим администратора', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Режим администратора', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Войти как администратор', exact: true }).click()
+  await expect(page.locator('.role-status')).toContainText('Текущая роль: Администратор')
+  await expect(page.getByRole('button', { name: 'Вернуться к оператору', exact: true })).toBeVisible()
 }
 
 async function addEmployee(page: Page, employee: (typeof employees)[number]) {
@@ -228,7 +229,7 @@ test('производственный цикл с нуля: выпуск, FIFO,
   })
 
   await test.step('Отчёты двух сборщиков списывают сток и сохраняют оставшийся резерв', async () => {
-    await page.getByRole('button', { name: 'Режим администратора', exact: true }).click()
+    await page.getByRole('button', { name: 'Вернуться к оператору', exact: true }).click()
     await goTo(page, 'Сборка')
     for (const [index, employee] of employees.entries()) {
       await page.getByRole('button', { name: 'Отчитаться' }).click()
@@ -471,7 +472,7 @@ test('согласует выпуск для резерва и закрывае�
   await page.getByText('Ожидаемый выпуск на сегодня', { exact: true }).click()
   await expect(page.getByText('Свободно по плану 12 шт. · Уже обещано 8 шт.')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Режим администратора', exact: true }).click()
+  await page.getByRole('button', { name: 'Вернуться к оператору', exact: true }).click()
   await goTo(page, 'Сборка')
   await expect(page.getByRole('button', { name: 'План', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Отчитаться' }).click()

@@ -7,7 +7,7 @@ test('после изготовления предлагается списан�
   await page.clock.setFixedTime(new Date('2025-10-09T10:00:00'))
   await page.goto('/')
   await seedCatalog(page, ['Финальная партия'])
-  await page.getByRole('button', { name: 'Режим администратора' }).click()
+  await page.getByRole('button', { name: 'Войти как администратор' }).click()
 
   await page.getByRole('link', { name: 'Админпанель' }).click()
   await page.getByRole('button', { name: 'Заполнить тестовыми данными' }).click()

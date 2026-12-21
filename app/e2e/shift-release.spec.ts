@@ -23,7 +23,7 @@ for (const width of [1440, 390]) {
         await page.getByRole('button', { name: 'Включить тёмную тему' }).click()
         await expect(page.locator('html')).toHaveClass('dark')
       }
-      await page.getByRole('button', { name: 'Режим администратора' }).click()
+      await page.getByRole('button', { name: 'Войти как администратор' }).click()
 
       const bell = page.getByRole('button', { name: /Предупреждения:/ })
       await bell.click()

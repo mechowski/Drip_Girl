@@ -3,7 +3,7 @@ import { seedCatalog } from './catalog-fixture'
 
 test('сопоставление лотов показано в два столбца и перестраивается на телефоне', async ({ page }) => {
   await page.goto('/admin')
-  await page.getByRole('button', { name: 'Режим администратора' }).click()
+  await page.getByRole('button', { name: 'Войти как администратор' }).click()
   await page.goto('/admin')
   await page.getByRole('button', { name: 'Заполнить тестовыми данными' }).click()
   await expect(page.getByText('Демонстрационные лоты, сток и состав добавлены')).toBeVisible()
@@ -39,7 +39,7 @@ test('мобильные разделы смены, справочник и пр
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto('/today')
-  await page.getByRole('button', { name: 'Режим администратора' }).click()
+  await page.getByRole('button', { name: 'Войти как администратор' }).click()
 
 
   await page.goto('/compositions')
@@ -111,7 +111,7 @@ test('Google Sheets показывает загрузку, успешное об
   })
   await page.setViewportSize({ width: 390, height: 860 })
   await page.goto('/compositions')
-  await page.getByRole('button', { name: 'Режим администратора' }).click()
+  await page.getByRole('button', { name: 'Войти как администратор' }).click()
 
   await page.getByRole('button', { name: 'Google Sheets', exact: true }).click()
   await page.getByLabel('Ссылка на таблицу').fill(workbook)

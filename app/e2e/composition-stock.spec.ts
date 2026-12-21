@@ -7,7 +7,7 @@ test('новый состав выбирает выпущенный лот, со
   await seedCatalog(page, ['Перископ Мармелада'], ['Бразилия Перископ Мармелада'])
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   const link = (name: string) => page.getByRole('link', { name, exact: true })
-  await button('Режим администратора').click()
+  await button('Войти как администратор').click()
   await link('Админпанель').click()
   await button('Заполнить тестовыми данными').click()
   await expect(page.getByText('Демонстрационные лоты, сток и состав добавлены')).toBeVisible()

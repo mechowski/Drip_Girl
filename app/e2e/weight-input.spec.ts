@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test('вес лота и назначения можно стереть и ввести дробное значение', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Режим администратора' }).click()
+  await page.getByRole('button', { name: 'Войти как администратор' }).click()
 
   await page.getByRole('button', { name: 'Новый лот' }).click()
   await expect(page.getByLabel('Название лота')).toHaveCount(0)

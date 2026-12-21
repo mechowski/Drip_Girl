@@ -10,7 +10,7 @@ import { useMoySkladRefresh } from '@/hooks/useMoySkladRefresh'
 import { useSheetRefresh } from '@/hooks/useSheetRefresh'
 import { AdminProvider, useAdmin } from '@/ui/AdminContext'
 import { AppDataProvider } from '@/ui/AppDataProvider'
-import { Button, Field, Input, Loading, Modal } from '@/ui/components'
+import { Badge, Button, Field, Input, Loading, Modal } from '@/ui/components'
 import { WarningsDropdown } from '@/ui/WarningsDropdown'
 import { QuickViews } from '@/ui/QuickViews'
 import './App.css'
@@ -103,9 +103,14 @@ function Shell() {
           <button className="icon-button topbar-icon" type="button" disabled={data.loading} onClick={toggleTheme} aria-label={data.settings.theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}>{data.settings.theme === 'dark' ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}</button>
           {serverMode() && !passwordlessServer() && <Button variant="secondary" size="sm" onClick={() => void logoutServer().then(() => window.dispatchEvent(new Event(storageChanged)))}><LogOut size={16} aria-hidden="true" />Выйти</Button>}
           {unlocked && <WarningsDropdown key={location.key} warnings={data.warnings} unread={unread} />}
+        </div>
+        <div className="topbar-role">
+          <span className="role-status" aria-live="polite" aria-atomic="true">
+            <span className="sr-only">Текущая роль: </span>
+            <Badge tone={unlocked ? 'accent' : 'neutral'}>{unlocked ? 'Администратор' : 'Оператор'}</Badge>
+          </span>
           <Button className="role-toggle" variant={unlocked ? 'primary' : 'secondary'} size="sm" disabled={data.loading || switchingRole}
-            aria-label="Режим администратора" aria-pressed={unlocked} title={unlocked ? 'Переключиться на оператора' : 'Переключиться на администратора'}
-            onClick={unlocked ? lock : requestUnlock}><ArrowLeftRight size={16} aria-hidden="true" />Админ</Button>
+            onClick={unlocked ? lock : requestUnlock}><ArrowLeftRight size={16} aria-hidden="true" />{unlocked ? 'Вернуться к оператору' : 'Войти как администратор'}</Button>
         </div>
       </header>
       <main className="content" id="main-content" tabIndex={-1}>

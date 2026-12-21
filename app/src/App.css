@@ -20,9 +20,12 @@
 .sidebar :focus-visible { outline-color: var(--sidebar-accent); }
 .main-column { min-width: 0; min-height: 100dvh; margin-left: var(--rail-width); }
 .topbar { position: sticky; top: 0; z-index: 20; display: flex; min-height: var(--toolbar-height); align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid hsl(var(--border)); background: hsl(var(--card) / .96); padding: 8px var(--gutter); backdrop-filter: blur(14px); }
-.topbar-context { display: flex; align-items: center; gap: 8px; color: hsl(var(--muted-foreground)); font-size: 13px; }
+.topbar-context { display: flex; align-items: center; gap: 8px; margin-right: auto; color: hsl(var(--muted-foreground)); font-size: 13px; }
 .topbar-context strong { color: hsl(var(--foreground)); font-weight: 660; }
 .topbar-actions { display: flex; flex-shrink: 0; align-items: center; gap: 9px; }
+.topbar-role { display: flex; flex-shrink: 0; align-items: center; gap: 8px; }
+.role-status { display: inline-flex; align-items: center; }
+.topbar-role .role-toggle { min-height: 44px; }
 .topbar-icon { position: relative; border: 1px solid hsl(var(--border)); background: hsl(var(--card)); }
 .topbar-icon b { position: absolute; top: 2px; right: 2px; display: grid; min-width: 16px; height: 16px; place-items: center; border: 2px solid hsl(var(--card)); border-radius: 999px; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); font-family: 'JetBrains Mono', monospace; font-size: 8px; }
 .mobile-brand { display: none; }
@@ -98,7 +101,7 @@
 .modal-body { padding: 22px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 10px; }
 .empty-state { display: grid; min-height: 220px; place-items: center; align-content: center; border: 1px dashed hsl(var(--input) / .75); border-radius: var(--radius); background: hsl(var(--card)); padding: 24px 16px; text-align: center; }
-.empty-state h3 { margin: 12px 0 4px; font-size: 19px; font-weight: 650; }
+.empty-state h2, .empty-state h3 { margin: 12px 0 4px; font-size: 19px; font-weight: 650; }
 .empty-state p { max-width: 54ch; margin: 0; color: hsl(var(--muted-foreground)); font-size: 14px; }
 .empty-state > p:has(+ *) { margin-bottom: 16px; }
 .empty-mark { display: grid; width: 48px; height: 48px; place-items: center; border-radius: 14px; background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
@@ -213,6 +216,8 @@
   .filter-pills button:hover:not([aria-pressed='true']), .tabs button:hover:not(.active, [aria-pressed='true']), .mobile-menu-grid button:hover { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
 }
 @media (max-width: 1100px) {
+  .topbar { flex-wrap: wrap; row-gap: 6px; }
+  .topbar-role { flex: 1 0 100%; justify-content: space-between; }
   .filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .allocation-row { grid-template-columns: repeat(2, 1fr); }
   .admin-grid { grid-template-columns: 1fr; }
@@ -229,7 +234,7 @@
   .mobile-brand .brand-mark { width: 30px; height: 30px; border-radius: 9px; }
   .mobile-brand strong { overflow: hidden; font-size: clamp(12px, 3.8vw, 15px); text-overflow: ellipsis; }
   .topbar-actions .button { width: 44px; min-height: 44px; gap: 0; padding: 0; font-size: 0; }
-  .topbar-actions .role-toggle { width: auto; gap: 5px; padding: 0 8px; font-size: 12px; }
+  .topbar-role .role-toggle { width: auto; gap: 5px; padding: 0 8px; font-size: 12px; }
   .topbar-actions { gap: 4px; }
   .content { padding: 23px var(--gutter) calc(96px + env(safe-area-inset-bottom)); }
   .page-header { align-items: flex-start; margin-bottom: 18px; padding-bottom: 17px; }

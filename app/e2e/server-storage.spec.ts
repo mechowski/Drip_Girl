@@ -8,12 +8,15 @@ test.use({ baseURL: base })
 
 async function openAs(page: Page, role: 'operator' | 'admin') {
   await page.goto('/')
-  const toggle = page.getByRole('button', { name: 'Режим администратора' })
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  const roleStatus = page.locator('.role-status')
+  const enterAdmin = page.getByRole('button', { name: 'Войти как администратор', exact: true })
+  await expect(roleStatus).toContainText('Текущая роль: Оператор')
+  await expect(enterAdmin).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Вход в Дриповщицу' })).toHaveCount(0)
   if (role === 'admin') {
-    await toggle.click()
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    await enterAdmin.click()
+    await expect(roleStatus).toContainText('Текущая роль: Администратор')
+    await expect(page.getByRole('button', { name: 'Вернуться к оператору', exact: true })).toBeVisible()
   }
 }
 
@@ -50,7 +53,7 @@ test('два профиля видят выпуск, а последний ос�
     expect((await command(admin.request, 'importServerBackup', [empty])).status()).toBe(422)
 
     await first.evaluate(() => { (window as unknown as { roleSwitchMarker?: string }).roleSwitchMarker = 'kept' })
-    await first.getByRole('button', { name: 'Режим администратора' }).click()
+    await first.getByRole('button', { name: 'Войти как администратор', exact: true }).click()
     await expect(first.getByRole('link', { name: 'Админпанель' })).toBeVisible()
     expect(await first.evaluate(() => (window as unknown as { roleSwitchMarker?: string }).roleSwitchMarker)).toBe('kept')
     const employee = await command(admin.request, 'addEmployee', ['Тест', employeeName])
@@ -110,9 +113,10 @@ test('два профиля видят выпуск, а последний ос�
 
     await first.getByRole('link', { name: 'Админпанель' }).click()
     await first.evaluate(() => { (window as unknown as { roleSwitchMarker?: string }).roleSwitchMarker = 'kept' })
-    await first.getByRole('button', { name: 'Режим администратора' }).click()
+    await first.getByRole('button', { name: 'Вернуться к оператору', exact: true }).click()
     await expect(first).toHaveURL(/\/today$/)
-    await expect(first.getByRole('button', { name: 'Режим администратора' })).toHaveAttribute('aria-pressed', 'false')
+    await expect(first.locator('.role-status')).toContainText('Текущая роль: Оператор')
+    await expect(first.getByRole('button', { name: 'Войти как администратор', exact: true })).toBeVisible()
     expect(await first.evaluate(() => (window as unknown as { roleSwitchMarker?: string }).roleSwitchMarker)).toBe('kept')
     expect((await command(operator.request, 'exportServerBackup')).status()).toBe(403)
   } finally {
