@@ -31,7 +31,7 @@ it('показывает товары нужной группы и не обре
 
 it('сохраняет независимые скрытия при обновлении словаря и применяет их только к новым лотам', async () => {
   const input = { name: 'Исторический лот', country: 'Эфиопия', roastDate: '2026-11-12',
-    weightKg: 5, degassingDays: 3, allocations: [{ formatId: 'drip' as const, purpose: '×16', weightKg: 5 }] }
+    weightKg: 5, degassingDays: 3, allocations: [{ formatId: 'drip' as const, purpose: 'x16', weightKg: 5 }] }
   await expect(createLot(input)).rejects.toThrow('Выберите дрип')
   const unlinked = { id: 'legacy', country: input.country, name: input.name, roastDate: input.roastDate,
     weightKg: input.weightKg, degassingDays: input.degassingDays, createdAt: timestamp }
@@ -59,10 +59,10 @@ it('сохраняет независимые скрытия при обновл
 it('сохраняет идентификатор набора при создании и явной привязке старой записи', async () => {
   await updateSettings({ moySkladCatalog: { updatedAt: timestamp, products } })
   const items = [{ id: 'item', country: 'Эфиопия', coffeeName: 'Гуджи', formatId: 'drip' as const, quantityPerSet: 2 }]
-  await expect(addManualComposition('Недопустимый артикул', 'limit', items, drip.id)).rejects.toThrow('активном словаре')
+  await expect(addManualComposition('limit', items, drip.id)).rejects.toThrow('активном словаре')
   expect(await db.manualCompositions.count()).toBe(0)
-  await addManualComposition('Локальное имя при создании', 'limit', items, set.id)
-  await expect(addManualComposition('Новое локальное имя', 'limit', items)).rejects.toThrow('Выберите готовый набор')
+  await addManualComposition('limit', items, set.id)
+  await expect(addManualComposition('limit', items)).rejects.toThrow('Выберите готовый набор')
   const [created] = await db.manualCompositions.toArray()
   const existing = { ...created, id: 'legacy', name: 'Старое локальное имя', moySkladProductId: undefined }
   await db.manualCompositions.add(existing)
@@ -97,7 +97,7 @@ it.each([
   await saveCsvCompositions(connection, null, [{ action: 'add', composition: source }])
   const [saved] = (await readAppSnapshot()).importedCompositions
   await linkMoySkladComposition(saved.id, set.id)
-  await updateImportedComposition(saved.id, 'Произвольное имя', source.items)
+  await updateImportedComposition(saved.id, source.items)
   const [named] = (await readAppSnapshot()).importedCompositions
   expect(named).toMatchObject({ name: set.name, sourceName: source.name, moySkladProductId: set.id })
   expect(matchingCsvCompositions(source, [named]).map(row => row.id)).toEqual([saved.id])
@@ -116,14 +116,14 @@ it.each([
 ] as const)('берёт название $kind из товара готового набора при создании, привязке, редактировании и обновлении словаря', async ({ kind, formatId }) => {
   await updateSettings({ moySkladCatalog: { updatedAt: timestamp, products } })
   const items = [{ id: 'item', country: 'Эфиопия', coffeeName: 'Гуджи', formatId, quantityPerSet: 6 }]
-  await expect(addManualComposition('Своё имя', kind, items)).rejects.toThrow('Выберите готовый набор')
-  await addManualComposition('Своё имя', kind, items, set.id)
+  await expect(addManualComposition(kind, items)).rejects.toThrow('Выберите готовый набор')
+  await addManualComposition(kind, items, set.id)
   const [created] = await db.manualCompositions.toArray()
   expect(created.name).toBe(set.name)
 
   await db.manualCompositions.put({ ...created, name: 'Старое локальное имя' })
   expect((await readAppSnapshot()).manualCompositions[0].name).toBe(set.name)
-  await updateManualComposition(created.id, 'Имя из формы', kind, items)
+  await updateManualComposition(created.id, kind, items)
   expect((await db.manualCompositions.get(created.id))?.name).toBe(set.name)
 
   const otherSet = product(4, 'Гуджи, 6 пакетов', 'sets')

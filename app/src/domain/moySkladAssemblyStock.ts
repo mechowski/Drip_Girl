@@ -1,4 +1,5 @@
 import { moySkladAppliedQuantity } from './moySkladPosting'
+import { EXTERNAL_STOCK_PURPOSE } from './purposes'
 import type { AppSettings, AssemblyReport, AssemblyTask, CoffeeLot, InventoryLot, ProductionEntry } from './types'
 
 interface StockData {
@@ -72,7 +73,7 @@ export function assemblyStock(data: StockData) {
     batches.push({
       id, sourceLotId: id, productionTaskId: 'moysklad',
       moySkladProductId: product.id, moySkladSkuPool: true, shared: true,
-      country: 'МойСклад', coffeeName: product.name, formatId: 'drip', purpose: 'МойСклад',
+      country: 'МойСклад', coffeeName: product.name, formatId: 'drip', purpose: EXTERNAL_STOCK_PURPOSE,
       quantity, reserved: old?.reserved ?? 0, manufacturedAt: old?.manufacturedAt ?? snapshot.fetchedAt,
       createdAt: old?.createdAt ?? snapshot.fetchedAt, inBU: false,
     })

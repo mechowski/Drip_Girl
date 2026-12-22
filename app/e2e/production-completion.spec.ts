@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { chooseCatalogProduct, seedCatalog } from './catalog-fixture'
+import { seedDemoData } from './seed'
 
 test('после изготовления предлагается списание и задача завершается', async ({ page }) => {
   const errors: string[] = []
@@ -10,8 +11,7 @@ test('после изготовления предлагается списан�
   await page.getByRole('button', { name: 'Войти как администратор' }).click()
 
   await page.getByRole('link', { name: 'Админпанель' }).click()
-  await page.getByRole('button', { name: 'Заполнить тестовыми данными' }).click()
-  await expect(page.getByText('Демонстрационные лоты, сток и состав добавлены')).toBeVisible()
+  await seedDemoData(page)
 
   await page.getByRole('link', { name: 'Лоты', exact: true }).click()
   await page.getByRole('button', { name: 'Новый лот' }).click()
@@ -21,7 +21,7 @@ test('после изготовления предлагается списан�
   await page.getByLabel('Вес 1').fill('1.21')
   await page.getByRole('button', { name: 'Создать лот и задачи' }).click()
 
-  await page.getByRole('link', { name: 'Производство', exact: true }).click()
+  await page.getByRole('link', { name: 'Лоты', exact: true }).click()
   const card = page.locator('.lot-panel').filter({ hasText: 'Финальная партия' })
   await expect(card).toBeVisible()
   const approve = card.getByRole('button', { name: 'Подтвердить дату' })
@@ -41,9 +41,8 @@ test('после изготовления предлагается списан�
   await expect(dialog.getByLabel('Вес, кг')).toHaveValue('0.0121')
   await dialog.getByLabel('Причина').fill('Технологический остаток')
   await dialog.getByRole('button', { name: 'Подтвердить списание' }).click()
-  const allTasks = page.getByRole('button', { name: 'Все задачи', exact: true })
-  if (!(await page.getByRole('group', { name: 'Показать задачи' }).isVisible())) await allTasks.click()
-  await expect(card).toHaveCount(0)
+  await expect(page.getByRole('group', { name: 'Показать задачи' })).toBeVisible()
+  await expect(card.getByText('Завершено', { exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: 'Завершённые', exact: true }).click()
   const completed = page.locator('.lot-panel').filter({ hasText: 'Финальная партия' })

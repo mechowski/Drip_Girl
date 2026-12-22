@@ -15,7 +15,8 @@ import { adjustInventory, reassignInventory } from '@/persistence/actions'
 import { available, compareStockFifo, formatNumber, isPrivateLabel, normalizeCoffeeName, purposesForFormat } from '@/domain/calculations'
 import { expectedOutput } from '@/domain/expectedOutput'
 import { QuickViewLink } from '@/ui/QuickViewLink'
-import type { InventoryLot } from '@/domain/types'
+import type { InventoryLot, PurposeDefinition } from '@/domain/types'
+import { purposeName } from '@/domain/purposes'
 import { useAdmin } from '@/ui/AdminContext'
 import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Textarea } from '@/ui/components'
 
@@ -24,7 +25,7 @@ import { LotCard } from '@/ui/LotCard'
 const editLabels = { adjust: 'Ручная корректировка', writeoff: 'Списание продукции', reassign: 'Переназначение продукции' }
 const coffeeLabel = (lot: InventoryLot) => `${lot.country} / ${lot.coffeeName}`
 const stockKey = (lot: InventoryLot) => JSON.stringify([lot.sourceLotId, lot.formatId, isPrivateLabel(lot.purpose)])
-const poolLabel = (lot: InventoryLot) => isPrivateLabel(lot.purpose) ? 'СТМ' : 'Общая тара'
+const poolLabel = (lot: InventoryLot, purposes: readonly PurposeDefinition[]) => isPrivateLabel(lot.purpose) ? purposeName(purposes, lot.purpose) : 'Общая тара'
 const stockTotal = (lots: InventoryLot[]) => lots.reduce((sum, lot) => sum + lot.quantity, 0)
 const reservedTotal = (lots: InventoryLot[]) => lots.reduce((sum, lot) => sum + lot.reserved, 0)
 const dateLabel = (value: string) => format(new Date(value), 'dd.MM.yyyy HH:mm')
@@ -101,7 +102,7 @@ export default function InventoryPage() {
     groupsBySource.sort(([, a], [, b]) => sourceTotal(b) - sourceTotal(a))
   }
   const countries = [...new Set(localInventory.map(({ country: value }) => value))].sort(alphabetical)
-  const purposes = [...new Set([...data.settings.purposes, ...localInventory.map((lot) => lot.purpose)])]
+  const purposes = [...new Set([...data.settings.purposes.map((item) => item.key), ...localInventory.map((lot) => lot.purpose)])]
   const formatName = (value: string) => data.settings.formats.find(({ id }) => id === value)?.name ?? value
   const total = stockTotal(filtered)
   const totalReserved = reservedTotal(filtered)
@@ -178,8 +179,8 @@ export default function InventoryPage() {
         <summary className="cursor-pointer font-semibold">Ожидаемый выпуск на сегодня</summary>
         <p className="my-2 text-sm text-muted">Свободно по плану {formatNumber(stockTotal(forecast))} шт. · Уже обещано {formatNumber(expectedReserved)} шт.</p>
         {forecast.length > 0 && <ul className="grid gap-2 text-sm">{forecast.map((row) => <li key={row.id} className="detail-line">
-          <QuickViewLink className="underline" to={`/production?task=${encodeURIComponent(row.productionTaskId)}`}>
-            {coffeeLabel(row)} · {row.purpose}
+          <QuickViewLink className="underline" to={`/?task=${encodeURIComponent(row.productionTaskId)}`}>
+            {coffeeLabel(row)} · {purposeName(data.settings.purposes, row.purpose)}
           </QuickViewLink>
           <strong>{formatNumber(row.quantity)} шт.</strong>
         </li>)}</ul>}
@@ -189,7 +190,7 @@ export default function InventoryPage() {
       <Field label="Поиск по стоку"><Input type="search" placeholder="Страна или кофе" value={query} onChange={(event) => setQuery(event.target.value)} /></Field>
       <Field label="Страна"><select className="field-control" aria-label="Страна" value={country} onChange={(event) => setCountry(event.target.value)}><option value="">Все страны</option>{countries.map((item) => <option key={item}>{item}</option>)}</select></Field>
       <Field label="Формат"><select className="field-control" aria-label="Формат" value={formatId} onChange={(event) => setFormatId(event.target.value)}><option value="">Все форматы</option>{data.settings.formats.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-      <Field label="Назначение"><select className="field-control" aria-label="Назначение" value={purpose} onChange={(event) => setPurpose(event.target.value)}><option value="">Все назначения</option>{purposes.map((item) => <option key={item}>{item}</option>)}</select></Field>
+      <Field label="Назначение"><select className="field-control" aria-label="Назначение" value={purpose} onChange={(event) => setPurpose(event.target.value)}><option value="">Все назначения</option>{purposes.map((item) => <option key={item} value={item}>{purposeName(data.settings.purposes, item)}</option>)}</select></Field>
       <Field label="Сортировка партий"><select className="field-control" aria-label="Сортировка партий" value={sort} onChange={(event) => setSort(event.target.value)}><option value="name">По алфавиту</option><option value="quantity">По количеству</option><option value="country">По стране</option></select></Field>
       <div className="stock-filter-options">
         <label className="check-filter"><input type="checkbox" checked={reservedOnly} onChange={(event) => setReservedOnly(event.target.checked)} />С резервом</label>
@@ -203,7 +204,7 @@ export default function InventoryPage() {
           title={coffeeLabel(sourceGroups[0].lots[0])}>
           {sourceGroups.map(({ id, lots }) => {
             const lot = lots[0]
-            const label = poolLabel(lot)
+            const label = poolLabel(lot, data.settings.purposes)
             const quantity = stockTotal(lots)
             const reserved = reservedTotal(lots)
             return <div className="stock-pool" key={id}>
@@ -222,7 +223,7 @@ export default function InventoryPage() {
               {lots.length > 1 && <details className="stock-pool-details">
                 <summary>Партии ({lots.length})</summary>
                 <ul>{lots.map((batch) => <li key={batch.id} className="detail-line">
-                  <div><strong>{batch.purpose}</strong> · <time dateTime={batch.manufacturedAt}>{dateLabel(batch.manufacturedAt)}</time>
+                  <div><strong>{purposeName(data.settings.purposes, batch.purpose)}</strong> · <time dateTime={batch.manufacturedAt}>{dateLabel(batch.manufacturedAt)}</time>
                     <p>{formatNumber(available(batch))} доступно · {formatNumber(batch.reserved)} в резерве</p>
                   </div>
                   <Button size="sm" variant="secondary" onClick={() => setSelectedId(batch.id)}>История</Button>
@@ -234,7 +235,7 @@ export default function InventoryPage() {
       </section>}
     {selected && !operation && <Modal title={coffeeLabel(selected)} onClose={() => setSelectedId(undefined)} wide>
       <div className="grid gap-5">
-        <div className="flex flex-wrap items-center gap-2"><Badge tone="accent">{formatName(selected.formatId)}</Badge><Badge>{selected.purpose}</Badge>{selected.inBU && <Badge tone="warning">Находится в Б/у</Badge>}<time className="text-sm text-muted" dateTime={selected.manufacturedAt}>{dateLabel(selected.manufacturedAt)}</time></div>
+        <div className="flex flex-wrap items-center gap-2"><Badge tone="accent">{formatName(selected.formatId)}</Badge><Badge>{purposeName(data.settings.purposes, selected.purpose)}</Badge>{selected.inBU && <Badge tone="warning">Находится в Б/у</Badge>}<time className="text-sm text-muted" dateTime={selected.manufacturedAt}>{dateLabel(selected.manufacturedAt)}</time></div>
         <div className="stats-strip three"><div><span>Доступно</span><strong>{formatNumber(available(selected))}</strong></div><div><span>Физический остаток</span><strong>{formatNumber(selected.quantity)}</strong></div><div><span>В резерве</span><strong>{formatNumber(selected.reserved)}</strong></div></div>
         {unlocked && <div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => openEdit('adjust')}>Скорректировать</Button><Button variant="secondary" disabled={!available(selected)} onClick={() => openEdit('writeoff')}>Списать</Button><Button variant="secondary" disabled={Boolean(selected.moySkladKey) || !available(selected) || !reassignmentPurposes.length} onClick={() => openEdit('reassign')}>Переназначить</Button></div>}
         {entry && <MoySkladEntry key={entry.id} entry={entry}
@@ -246,7 +247,7 @@ export default function InventoryPage() {
       <form className="grid gap-4" onSubmit={save}>
         {operation === 'reassign' ? <>
           <p className="notice">Доступные пакеты перейдут в другое назначение. Активный резерв сохранится.</p>
-          <Field label="Новое назначение"><select className="field-control" value={newPurpose} onChange={(event) => setNewPurpose(event.target.value)} required><option value="">Выберите назначение</option>{reassignmentPurposes.map((item) => <option key={item}>{item}</option>)}</select></Field>
+          <Field label="Новое назначение"><select className="field-control" value={newPurpose} onChange={(event) => setNewPurpose(event.target.value)} required><option value="">Выберите назначение</option>{reassignmentPurposes.map((item) => <option key={item} value={item}>{purposeName(data.settings.purposes, item)}</option>)}</select></Field>
         </> : <>
           {operation === 'writeoff' && <p className="notice">Списанные пакеты вычитаются из физического остатка.</p>}
           <Field label="Причина"><Input required value={reason} onChange={(event) => setReason(event.target.value)} /></Field>

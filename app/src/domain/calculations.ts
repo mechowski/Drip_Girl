@@ -1,14 +1,8 @@
-import type { AppSettings, AssemblyTask, CoffeeLot, CompositionItem, FormatDefinition, FormatId, InventoryLot, LotAllocation, ProductionEntry, ProductionTask } from './types'
+import { nowIso, uid } from './ids'
+import { PRIVATE_LABEL_PURPOSE } from './purposes'
+import type { AppSettings, AssemblyTask, CoffeeLot, CompositionItem, FormatDefinition, FormatId, InventoryLot, LotAllocation, ProductionEntry, ProductionTask, PurposeDefinition } from './types'
 
-export function uid(): string {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  bytes[6] = (bytes[6] & 0x0f) | 0x40
-  bytes[8] = (bytes[8] & 0x3f) | 0x80
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
-export const nowIso = () => new Date().toISOString()
+export { nowIso, uid }
 
 export function plannedOutput(weightKg: number, coefficient: number): number {
   if (!Number.isFinite(weightKg) || weightKg < 0 || !Number.isFinite(coefficient) || coefficient <= 0) return 0
@@ -66,10 +60,12 @@ export function coffeeDiscrepancy(task: CoffeeConsumption, format: FormatDefinit
   return coffeeBalance(task, format, entries) < -1e-9
 }
 
-export function purposesForFormat(formatId: FormatId, purposes: string[]): string[] {
-  if (formatId === 'smol30') return ['30 г']
-  if (formatId === 'smol60') return ['60 г']
-  return purposes.filter((purpose) => purpose !== '30 г' && purpose !== '60 г')
+// Возвращает ключи назначений, допустимые для формата. Ключи не зависят от
+// отображаемых названий, поэтому переименование не ломает привязку 30 г / 60 г.
+export function purposesForFormat(formatId: FormatId, purposes: readonly PurposeDefinition[]): string[] {
+  if (formatId === 'smol30') return ['smol30']
+  if (formatId === 'smol60') return ['smol60']
+  return purposes.filter((purpose) => purpose.key !== 'smol30' && purpose.key !== 'smol60').map((purpose) => purpose.key)
 }
 
 type ReceiptHistory = Pick<ProductionEntry, 'quantity' | 'purposeQuantities'>
@@ -125,7 +121,7 @@ export function plannedTaskSchedule(lot: CoffeeLot, allocations: LotAllocation[]
   }
 }
 
-export const isPrivateLabel = (purpose: string) => purpose.trim().toUpperCase() === 'СТМ'
+export const isPrivateLabel = (purpose: string) => purpose === PRIVATE_LABEL_PURPOSE
 
 export const productionTaskKey = ({ formatId, purpose }: Pick<ProductionTask, 'formatId' | 'purpose'>) =>
   JSON.stringify([formatId, purpose])
@@ -134,12 +130,12 @@ export function matchesTaskAllocation(task: ProductionTask, allocation: LotAlloc
   return task.formatId === allocation.formatId && (task.purpose === undefined || task.purpose === allocation.purpose)
 }
 
-export function sameSchedule(a: ProductionTask, b: ProductionTask): boolean {
+export function sameSchedule(a: Pick<ProductionTask, 'readyDate' | 'plannedDate' | 'buDate' | 'scheduleDecision'>, b: Pick<ProductionTask, 'readyDate' | 'plannedDate' | 'buDate' | 'scheduleDecision'>): boolean {
   return a.readyDate === b.readyDate && a.plannedDate === b.plannedDate && a.buDate === b.buDate && a.scheduleDecision === b.scheduleDecision
 }
 
-export function productionScheduleWarning(lot: CoffeeLot, task: ProductionTask) {
-  const name = [`${lot.country} / ${lot.name}`, task.purpose].filter(Boolean).join(' · ')
+export function productionScheduleWarning(lot: CoffeeLot, task: ProductionTask, purposeLabel: (purpose: string) => string = (purpose) => purpose) {
+  const name = [`${lot.country} / ${lot.name}`, task.purpose ? purposeLabel(task.purpose) : undefined].filter(Boolean).join(' · ')
   if (task.scheduleDecision === 'move') return { type: 'calendar' as const, message: `${name}: подтвердите перенос изготовления на ${task.plannedDate}` }
   if (task.scheduleDecision === 'bu') return { type: 'bu' as const, message: `${name}: «Запаковать в Б/у» на ${task.buDate}, изготовить на ${task.plannedDate}` }
 }
@@ -211,7 +207,9 @@ export function matchComposition(items: CompositionItem[], inventory: InventoryL
   })
 }
 
-const assemblyPurposes: Record<string, string> = { x6: '×6', mega6: 'Мега', x16: '×16', x30: '×30', subscription: 'Подписка', limit: 'Лимита' }
+// Вид набора ссылается на постоянный ключ назначения, а не на его подпись:
+// переименование «×16» не ломает подбор стока для наборов вида ×16.
+const assemblyPurposes: Record<string, string> = { x6: 'x6', mega6: 'mega', x16: 'x16', x30: 'x30', subscription: 'subscription', limit: 'limit' }
 
 const isAssemblyFormat = (formatId: FormatId) => formatId === 'drip' || formatId === 'mega'
 

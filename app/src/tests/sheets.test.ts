@@ -24,7 +24,7 @@ function coffee(name: string, quantityPerSet: number, formatId: CompositionItem[
 }
 
 function stock(item: CompositionItem, quantity: number, reserved = 0): InventoryLot {
-  return { id: item.id, sourceLotId: item.id, productionTaskId: 'task', country: item.country, coffeeName: item.coffeeName, formatId: item.formatId, purpose: '×6', quantity, reserved, manufacturedAt: '2026-01-01T00:00:00Z', createdAt: '2026-01-01T00:00:00Z', inBU: false }
+  return { id: item.id, sourceLotId: item.id, productionTaskId: 'task', country: item.country, coffeeName: item.coffeeName, formatId: item.formatId, purpose: 'x6', quantity, reserved, manufacturedAt: '2026-01-01T00:00:00Z', createdAt: '2026-01-01T00:00:00Z', inBU: false }
 }
 
 beforeEach(async () => {
@@ -138,7 +138,7 @@ describe('Импорт, последняя рабочая версия и лок
     await refreshPublicSheets(connection, null)
     const [edited, removed] = await db.importedCompositions.orderBy('id').toArray()
     const items = edited.items.map((item, index) => index === 0 ? { ...item, coffeeName: 'Правильный лот' } : item)
-    await updateImportedComposition(edited.id, 'Правильный состав', items)
+    await updateImportedComposition(edited.id, items)
     await deleteComposition(removed.id, true)
     const expected = (await db.sheetConnections.get(connection.id))!
     await refreshPublicSheets(expected, expected)
@@ -225,8 +225,8 @@ describe('Ручные составы', () => {
 
   it('сохраняет название исходного лота для демонстрационных ×6 и Мега ×6', async () => {
     const source = { ...coffee('Перископ Мармелада', 6), country: 'Бразилия', inventoryLotId: undefined }
-    await addManualComposition('Ручное имя', 'x6', [source], true)
-    await addManualComposition('Ручное имя Мега', 'mega6', [{ ...source, formatId: 'mega' }], true)
+    await addManualComposition('x6', [source], true)
+    await addManualComposition('mega6', [{ ...source, formatId: 'mega' }], true)
     const compositions = await db.manualCompositions.toArray()
     expect(compositions.map(({ name }) => name)).toEqual(['Бразилия Перископ Мармелада х6', 'Бразилия Перископ Мармелада х6'])
     await deleteComposition(compositions[0].id, false)
@@ -234,10 +234,10 @@ describe('Ручные составы', () => {
   })
 
   it('сохраняет ID и состояние при редактировании ручной лимитки', async () => {
-    await addManualComposition('Лимита', 'limit', [coffee('Лот', 1)], await testCatalogProduct('Лимита', 'sets'))
+    await addManualComposition('limit', [coffee('Лот', 1)], await testCatalogProduct('Лимита', 'sets'))
     const [initial] = await db.manualCompositions.toArray()
     await toggleComposition(initial.id, false)
-    await updateManualComposition(initial.id, 'Новая лимита', 'limit', [coffee('Лот', 2)])
+    await updateManualComposition(initial.id, 'limit', [coffee('Лот', 2)])
     expect(await db.manualCompositions.toArray()).toEqual([{ ...initial, enabled: false, items: [coffee('Лот', 2)] }])
   })
 })

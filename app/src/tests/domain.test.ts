@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS, type CompositionItem, type InventoryLot } from '@/dom
 import { parseCompositionSheet, parseCsv } from '@/integrations/googleSheets'
 
 const item = (name: string, quantityPerSet: number): CompositionItem => ({ id: name, country: 'Страна', coffeeName: name, formatId: 'drip', quantityPerSet })
-const stock = (name: string, quantity: number, reserved = 0): InventoryLot => ({ id: name, sourceLotId: name, productionTaskId: 't', country: 'Страна', coffeeName: name, formatId: 'drip', purpose: '×16', quantity, reserved, manufacturedAt: '2026-01-01T00:00:00Z', createdAt: '2026-01-01T00:00:00Z', inBU: false })
+const stock = (name: string, quantity: number, reserved = 0): InventoryLot => ({ id: name, sourceLotId: name, productionTaskId: 't', country: 'Страна', coffeeName: name, formatId: 'drip', purpose: 'x16', quantity, reserved, manufacturedAt: '2026-01-01T00:00:00Z', createdAt: '2026-01-01T00:00:00Z', inBU: false })
 
 describe('производственные расчёты', () => {
   it.each([[0.0121, 12.1, 1000], [0.022, 22, 1000], [0.035, 3.5, 100], [0.07, 7, 100]])('коэффициент %s и округление вниз', (coefficient, weight, result) => {
@@ -30,15 +30,15 @@ describe('производственные расчёты', () => {
   it('разделяет задачи по формату и назначению', () => {
     const lot = { id: 'lot', country: 'Эфиопия', name: 'Гуджи', roastDate: '2026-11-02', weightKg: 12, degassingDays: 3, createdAt: '2026-11-02' }
     const allocations = [
-      { id: 'a', lotId: 'lot', formatId: 'drip' as const, purpose: '×6', weightKg: 5 },
-      { id: 'b', lotId: 'lot', formatId: 'drip' as const, purpose: '×16', weightKg: 3, degassingDays: 5 },
-      { id: 'c', lotId: 'lot', formatId: 'mega' as const, purpose: 'Мега', weightKg: 2 },
-      { id: 'd', lotId: 'lot', formatId: 'smol30' as const, purpose: '30 г', weightKg: 2 },
+      { id: 'a', lotId: 'lot', formatId: 'drip' as const, purpose: 'x6', weightKg: 5 },
+      { id: 'b', lotId: 'lot', formatId: 'drip' as const, purpose: 'x16', weightKg: 3, degassingDays: 5 },
+      { id: 'c', lotId: 'lot', formatId: 'mega' as const, purpose: 'mega', weightKg: 2 },
+      { id: 'd', lotId: 'lot', formatId: 'smol30' as const, purpose: 'smol30', weightKg: 2 },
     ]
     const tasks = buildProductionTasks(lot, allocations, DEFAULT_SETTINGS, scheduleDegassing)
     expect(tasks).toHaveLength(4)
-    expect(tasks.find((task) => task.purpose === '×6')).toMatchObject({ sourceWeightKg: 5, readyDate: '2026-11-05' })
-    expect(tasks.find((task) => task.purpose === '×16')).toMatchObject({ sourceWeightKg: 3, readyDate: '2026-11-07', plannedDate: '2026-11-09', buDate: '2026-11-06' })
+    expect(tasks.find((task) => task.purpose === 'x6')).toMatchObject({ sourceWeightKg: 5, readyDate: '2026-11-05' })
+    expect(tasks.find((task) => task.purpose === 'x16')).toMatchObject({ sourceWeightKg: 3, readyDate: '2026-11-07', plannedDate: '2026-11-09', buDate: '2026-11-06' })
   })
   it('считает частичное изготовление и списание без отрицательного остатка', () => {
     const format = DEFAULT_SETTINGS.formats[0]

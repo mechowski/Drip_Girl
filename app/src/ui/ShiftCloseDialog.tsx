@@ -5,6 +5,7 @@ import type { ShiftCloseDecision } from '@/domain/assemblyReports'
 import { assemblyStock } from '@/domain/moySkladAssemblyStock'
 import { nextShiftDate } from '@/domain/calendar'
 import { allocateStock, describeShortage, formatNumber, taskDemands } from '@/domain/calculations'
+import { purposeName } from '@/domain/purposes'
 import type { AppData } from '@/hooks/useAppData'
 import { closeProductionDay, tasksToTransfer } from '@/persistence/actions'
 import { AssemblyParticipants } from './AssemblyParticipants'
@@ -33,7 +34,7 @@ export function ShiftCloseDialog({ date, data, onClose }: { date: string; data: 
     const preview = allocateStock(taskDemands(pending), inventory)
     return [
       ...preview.shortages.map(describeShortage),
-      ...preview.moves.map(({ lot, demand, quantity }) => `${lot.country} / ${lot.coffeeName} · ${lot.purpose} → ${demand.purpose} · ${formatNumber(quantity)} шт.`),
+      ...preview.moves.map(({ lot, demand, quantity }) => `${lot.country} / ${lot.coffeeName} · ${purposeName(data.settings.purposes, lot.purpose)} → ${demand.purpose ? purposeName(data.settings.purposes, demand.purpose) : ''} · ${formatNumber(quantity)} шт.`),
     ]
   })
   let nextDate = ''

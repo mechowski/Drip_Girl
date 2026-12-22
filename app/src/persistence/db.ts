@@ -1,10 +1,11 @@
 import Dexie, { type Table } from 'dexie'
 import { differenceInCalendarDays, parseISO } from 'date-fns'
 import { dayKey, nextWorkingDay, scheduleDegassing } from '@/domain/calendar'
-import { buildProductionTasks, isPrivateLabel, lotHasProductionActivity, matchesTaskAllocation, nowIso, productionScheduleWarning, sameSchedule, uid } from '@/domain/calculations'
+import { buildProductionTasks, lotHasProductionActivity, matchesTaskAllocation, nowIso, productionScheduleWarning, sameSchedule, uid } from '@/domain/calculations'
 import { isSingleLotSet, moySkladSetName, singleLotSetName } from '@/domain/compositions'
 import { backupEnvelope, rowSchemas } from './backupSchema'
 import { DEFAULT_SETTINGS, SCHEMA_VERSION, type AdminAdjustment, type AppSettings, type AssemblyPlan, type AssemblyReport, type AssemblyTask, type AuditEvent, type BackupData, type CoffeeAlias, type CoffeeLot, type DailyReport, type Employee, type ExpectedReservation, type ImportedComposition, type InventoryLot, type InventoryTransaction, type LotAllocation, type ManualComposition, type ProductionDay, type ProductionEntry, type ProductionTask, type SheetConnection, type StockReservation, type Warning } from '@/domain/types'
+import { migrateLegacyPurposes } from '@/domain/purposes'
 
 export class DripGirlDB extends Dexie {
   lots!: Table<CoffeeLot, string>
@@ -89,6 +90,30 @@ export class DripGirlDB extends Dexie {
       const table = transaction.table('settings')
       await table.put(normalizeSettings(await table.get('settings')))
     })
+    this.version(9).stores({}).upgrade(async (transaction) => {
+      const [stored, allocations, productionTasks, inventory, expectedReservations, productionEntries, inventoryTransactions, dailyReports] = await Promise.all([
+        transaction.table<AppSettings>('settings').get('settings'),
+        transaction.table<LotAllocation>('allocations').toArray(),
+        transaction.table<ProductionTask>('productionTasks').toArray(),
+        transaction.table<InventoryLot>('inventory').toArray(),
+        transaction.table<ExpectedReservation>('expectedReservations').toArray(),
+        transaction.table<ProductionEntry>('productionEntries').toArray(),
+        transaction.table<InventoryTransaction>('inventoryTransactions').toArray(),
+        transaction.table<DailyReport>('dailyReports').toArray(),
+      ])
+      const migrated = migrateLegacyPurposes({
+        settings: normalizeSettings(stored), allocations, productionTasks, inventory,
+        expectedReservations, productionEntries, inventoryTransactions, dailyReports,
+      })
+      await transaction.table('settings').put({ ...migrated.settings, id: 'settings', schemaVersion: SCHEMA_VERSION })
+      await transaction.table('allocations').bulkPut(migrated.allocations ?? [])
+      await transaction.table('productionTasks').bulkPut(migrated.productionTasks ?? [])
+      await transaction.table('inventory').bulkPut(migrated.inventory ?? [])
+      await transaction.table('expectedReservations').bulkPut(migrated.expectedReservations ?? [])
+      await transaction.table('productionEntries').bulkPut(migrated.productionEntries ?? [])
+      await transaction.table('inventoryTransactions').bulkPut(migrated.inventoryTransactions ?? [])
+      await transaction.table('dailyReports').bulkPut(migrated.dailyReports ?? [])
+    })
     this.on('populate', () => this.settings.add(DEFAULT_SETTINGS))
   }
 }
@@ -129,8 +154,10 @@ function migrateProduction(settings: AppSettings, lots: CoffeeLot[], tasks: Prod
   }
 }
 
+// В миграциях до версии 9 назначения ещё хранятся старыми названиями.
+const legacyPrivateLabel = (purpose: string) => purpose.trim().toUpperCase() === 'СТМ'
 function withSharedStock(lot: InventoryLot): InventoryLot {
-  return { ...lot, shared: !isPrivateLabel(lot.purpose) }
+  return { ...lot, shared: !legacyPrivateLabel(lot.purpose) }
 }
 
 function migratePurposeTasks(
@@ -258,7 +285,7 @@ export function validateBackup(input: unknown): BackupData {
 export function prepareBackup(input: unknown): BackupData['data'] {
   const backup = validateBackup(input)
   const data: BackupData['data'] = { ...backup.data, expectedReservations: backup.data.expectedReservations ?? [] }
-  const settings = normalizeSettings(data.settings[0] as Partial<AppSettings> | undefined)
+  let settings = normalizeSettings(data.settings[0] as Partial<AppSettings> | undefined)
   if (backup.schemaVersion < 3) {
     const migrated = migrateProduction(settings, data.lots as CoffeeLot[], data.productionTasks as ProductionTask[], data.inventory as InventoryLot[])
     data.productionTasks = migrated.tasks
@@ -271,6 +298,23 @@ export function prepareBackup(input: unknown): BackupData['data'] {
     data.productionTasks = migrated.tasks
     data.warnings = migrated.warnings
     data.inventory = (data.inventory as InventoryLot[]).map(withSharedStock)
+  }
+  if (backup.schemaVersion < 9) {
+    const migrated = migrateLegacyPurposes({
+      settings,
+      allocations: data.allocations as LotAllocation[], productionTasks: data.productionTasks as ProductionTask[],
+      inventory: data.inventory as InventoryLot[], expectedReservations: data.expectedReservations as ExpectedReservation[],
+      productionEntries: data.productionEntries as ProductionEntry[], inventoryTransactions: data.inventoryTransactions as InventoryTransaction[],
+      dailyReports: data.dailyReports as DailyReport[],
+    })
+    data.allocations = migrated.allocations ?? data.allocations
+    data.productionTasks = migrated.productionTasks ?? data.productionTasks
+    data.inventory = migrated.inventory ?? data.inventory
+    data.expectedReservations = migrated.expectedReservations ?? data.expectedReservations
+    data.productionEntries = migrated.productionEntries ?? data.productionEntries
+    data.inventoryTransactions = migrated.inventoryTransactions ?? data.inventoryTransactions
+    data.dailyReports = migrated.dailyReports ?? data.dailyReports
+    settings = migrated.settings as AppSettings
   }
   data.manualCompositions = (data.manualCompositions as ManualComposition[]).map(composition => {
     const name = moySkladSetName(composition, settings.moySkladCatalog)

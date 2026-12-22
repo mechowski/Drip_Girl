@@ -1,5 +1,6 @@
 import { format } from 'date-fns'
 import { formatNumber } from '@/domain/calculations'
+import { purposeName } from '@/domain/purposes'
 import type { AppData } from '@/hooks/useAppData'
 
 export type ShiftCalendarEntry = {
@@ -29,10 +30,10 @@ export function buildShiftCalendarEntries(data: AppData, unlocked: boolean, incl
   for (const task of data.productionTasks) {
     if (task.status === 'cancelled') continue
     const title = lotNames.get(task.lotId) ?? 'Производственная задача'
-    const to = `/production?task=${encodeURIComponent(task.id)}`
+    const to = `/?task=${encodeURIComponent(task.id)}`
     const group = `lot-${task.lotId}`
     const formatName = formats.get(task.formatId)
-    const designation = [task.purpose, formatName].filter(Boolean).join(' · ') || 'Обычный выпуск'
+    const designation = [task.purpose ? purposeName(data.settings.purposes, task.purpose) : undefined, formatName].filter(Boolean).join(' · ') || 'Обычный выпуск'
     const needsPacking = task.scheduleDecision === 'bu' && !task.inBU
     const ready = task.status === 'open' && task.approved && !needsPacking && task.plannedDate <= today
     const canProduce = ready && unlocked

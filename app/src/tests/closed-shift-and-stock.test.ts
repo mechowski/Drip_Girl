@@ -15,7 +15,7 @@ const testLot = async () => {
   const employee = await addEmployee('Анна', 'Лотова')
   const lot = await createLot({
     country: 'Эфиопия', name: 'Гуджи', roastDate: '2025-10-06', degassingDays: 3, weightKg: 0.484,
-    allocations: [{ formatId: 'drip', purpose: '×16', weightKg: 0.484 }],
+    allocations: [{ formatId: 'drip', purpose: 'x16', weightKg: 0.484 }],
   })
   const task = (await db.productionTasks.where('lotId').equals(lot.id).first())!
   return { lot, employee, task }
@@ -28,7 +28,7 @@ function sumStock() {
 function snapshot(lotId: string, quantity: number, hour: number) {
   return {
     id: `snapshot-${hour}`, startedAt: time(hour).toISOString(), fetchedAt: time(hour).toISOString(),
-    rows: [{ lotId, formatId: 'drip', purpose: '×16', quantity }],
+    rows: [{ lotId, formatId: 'drip', purpose: 'x16', quantity }],
   }
 }
 
@@ -232,7 +232,7 @@ it('резервирует и списывает складские дрипы �
     startedAt: time(hour).toISOString(), fetchedAt: time(hour).toISOString(), rows: [{ id: drip, quantity: drips }, { id: set, quantity: sets }],
   })
   await acceptMoySkladSkuSnapshot(skuSnapshot(10, 20, 0), settings)
-  await addManualComposition('Складской набор', 'limit', [
+  await addManualComposition('limit', [
     { id: 'part', country: 'МойСклад', coffeeName: 'Дрип', formatId: 'drip', moySkladProductId: drip, quantityPerSet: 3 },
   ], set)
   const [composition] = await db.manualCompositions.toArray()
@@ -261,7 +261,7 @@ it('резервирует и списывает складские дрипы �
   vi.setSystemTime(time(14))
   const lot = await createLot({ country: 'Эфиопия', name: 'Гуджи', moySkladProductId: drip,
     roastDate: '2025-10-06', degassingDays: 3, weightKg: 0.484,
-    allocations: [{ formatId: 'drip', purpose: '×16', weightKg: 0.484 }],
+    allocations: [{ formatId: 'drip', purpose: 'x16', weightKg: 0.484 }],
   })
   const production = (await db.productionTasks.where('lotId').equals(lot.id).first())!
   await produce(production.id, 6, employee.id)

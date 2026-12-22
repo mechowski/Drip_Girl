@@ -17,34 +17,37 @@ async function manualFields(name: string, kind: ManualComposition['kind'], items
   return { name: title, kind, items: ingredients }
 }
 
-export async function addManualComposition(name: string, kind: ManualComposition['kind'], items: CompositionItem[], demoOrProductId: boolean | string = false) {
-  const isDemo = demoOrProductId === true
-  const productId = typeof demoOrProductId === 'string' ? demoOrProductId : undefined
+// Название ручного состава не приходит из формы: оно вычисляется из выбранного
+// готового набора МоегоСклада. Без товара (кроме демо-составов) сохранить нельзя.
+export async function addManualComposition(kind: ManualComposition['kind'], items: CompositionItem[], productOrDemo: boolean | string = false) {
+  const isDemo = productOrDemo === true
+  const productId = typeof productOrDemo === 'string' ? productOrDemo : undefined
   await db.transaction('rw', db.lots, db.manualCompositions, db.settings, async () => {
     if (!isDemo && !productId) throw new Error(missingSet)
     const product = productId ? await requireMoySkladProduct(productId, 'sets') : undefined
-    const fields = await manualFields(name, kind, items, product?.name, isDemo)
+    const fields = await manualFields('', kind, items, product?.name, isDemo)
     await db.manualCompositions.add({ ...fields, id: uid(), enabled: true, createdAt: now(), isDemo,
       ...(productId && { moySkladProductId: productId }) })
   })
 }
 
-export async function updateManualComposition(id: string, name: string, kind: ManualComposition['kind'], items: CompositionItem[]) {
+export async function updateManualComposition(id: string, kind: ManualComposition['kind'], items: CompositionItem[]) {
   await db.transaction('rw', db.lots, db.manualCompositions, db.settings, async () => {
     const current = await db.manualCompositions.get(id)
     if (!current) throw new Error('Состав не найден')
     const settings = await db.settings.get('settings')
     const catalogName = moySkladSetName(current, settings?.moySkladCatalog)
-    const fields = await manualFields(current.isDemo ? name : current.name, kind, items, catalogName, current.isDemo)
+    // Старый состав без привязки сохраняет прежнее имя как временное отображение.
+    const fields = await manualFields(current.name, kind, items, catalogName, current.isDemo)
     await db.manualCompositions.update(id, fields)
   })
 }
 
-export async function updateImportedComposition(id: string, name: string, items: CompositionItem[]) {
+export async function updateImportedComposition(id: string, items: CompositionItem[]) {
   await db.transaction('rw', [db.importedCompositions, db.warnings, db.inventory], async () => {
     const composition = await db.importedCompositions.get(id)
     if (!composition || composition.removed) throw new Error('Состав не найден')
-    const title = composition.isDemo ? name.trim() : composition.name
+    const title = composition.name
     validateImportedComposition(title, composition.kind, items)
     const updated = { ...composition, sourceName: composition.sourceName ?? composition.name, name: title, items }
     await db.importedCompositions.put(updated)
@@ -59,23 +62,38 @@ async function requireMoySkladProduct(productId: string, category: 'sets' | 'dri
   return product
 }
 
+// Название состава следует за выбранным товаром: при привязке готового набора
+// обновляем имя и привязку уже созданных заданий этого состава.
+async function syncCompositionTaskName(compositionId: string, name: string, productId?: string) {
+  const tasks = await db.assemblyTasks.filter((task) => task.compositionId === compositionId).toArray()
+  for (const task of tasks) {
+    const patch: { name?: string; moySkladProductId?: string } = {}
+    if (task.name !== name) patch.name = name
+    // Заполняем только отсутствующую привязку: смена товара у задания требует пересчёта плана.
+    if (productId !== undefined && task.moySkladProductId === undefined) patch.moySkladProductId = productId
+    if (Object.keys(patch).length) await db.assemblyTasks.update(task.id, patch)
+  }
+}
+
 export async function linkMoySkladComposition(id: string, productId: string, itemId?: string) {
-  await db.transaction('rw', db.importedCompositions, db.manualCompositions, db.settings, async () => {
+  await db.transaction('rw', [db.importedCompositions, db.manualCompositions, db.settings, db.assemblyTasks], async () => {
     const composition = await db.importedCompositions.get(id)
     if (!composition && !itemId) {
       const manual = await db.manualCompositions.get(id)
       if (manual) {
         const product = await requireMoySkladProduct(productId, 'sets')
         await db.manualCompositions.update(id, { moySkladProductId: productId, name: product.name })
+        await syncCompositionTaskName(id, product.name, productId)
         return
       }
     }
     if (!composition || composition.removed) throw new Error('Состав не найден')
-    await requireMoySkladProduct(productId, itemId ? 'drips' : 'sets')
+    const product = await requireMoySkladProduct(productId, itemId ? 'drips' : 'sets')
     if (itemId && !composition.items.some(row => row.id === itemId)) throw new Error('Компонент состава не найден')
     await db.importedCompositions.update(id, itemId ? {
       items: composition.items.map(row => row.id === itemId ? { ...row, moySkladProductId: productId } : row),
     } : { moySkladProductId: productId })
+    if (!itemId) await syncCompositionTaskName(id, product.name, productId)
   })
 }
 

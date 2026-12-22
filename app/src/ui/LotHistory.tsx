@@ -15,7 +15,7 @@ export function LotHistory({ lotId, data }: { lotId: string; data: AppData }) {
   const events = [
     ...entries.map((entry) => ({
       id: entry.id, at: entry.createdAt, label: 'Изготовление', amount: `${formatNumber(entry.quantity)} шт.`, description: entry.comment,
-      job: `/production?task=${encodeURIComponent(entry.taskId)}`,
+      job: `/?task=${encodeURIComponent(entry.taskId)}`,
       archive: data.dailyReports.find(({ produced }) => produced.some(({ id }) => id === entry.id))?.id,
       link: entry.moySkladLink,
     })),

@@ -76,6 +76,9 @@
 .product-selector-empty { padding: 8px 10px; color: hsl(var(--muted-foreground)); font-size: 13px; }
 .text-muted { color: hsl(var(--muted-foreground)); }
 .text-danger { color: hsl(var(--destructive)); }
+.purpose-edit-button { border: 1px solid transparent; font: inherit; font-size: 12px; font-weight: 650; line-height: 1.2; cursor: pointer; }
+.purpose-edit-button:hover:not(:disabled) { border-color: hsl(var(--ring)); }
+.purpose-edit-button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 .badge { display: inline-flex; min-width: 0; min-height: 24px; align-items: center; border-radius: 999px; background: hsl(var(--secondary)); color: hsl(var(--secondary-foreground)); padding: 3px 9px; font-size: 12px; font-weight: 650; overflow-wrap: anywhere; }
 .badge-accent { background: hsl(var(--accent)); color: hsl(var(--accent-foreground)); }
 .badge-success { background: #e7ede9; color: #395747; }
@@ -579,3 +582,13 @@
 }
 .calendar-cell-more { font-weight: 600; }
 .content:has(> .shift-calendar-full) { max-width: none; }
+
+.lot-toolbar { display: grid; gap: 12px; margin-bottom: 16px; }
+.lot-toolbar .production-toolbar { margin: 0; }
+.lot-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 12px; }
+.lot-card-meta .lot-purpose-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.calendar-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.shift-panel-link { font: inherit; color: inherit; cursor: pointer; }
+button.shift-panel-link { width: 100%; border: 0; background: none; padding: 0; text-align: left; }
+.shift-overview-link { font: inherit; cursor: pointer; }
+button.shift-overview-link { border: 0; background: none; text-align: left; }

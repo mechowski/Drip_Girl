@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test'
 import { seedCatalog } from './catalog-fixture'
+import { seedDemoData } from './seed'
 
 test('сопоставление лотов показано в два столбца и перестраивается на телефоне', async ({ page }) => {
   await page.goto('/admin')
   await page.getByRole('button', { name: 'Войти как администратор' }).click()
   await page.goto('/admin')
-  await page.getByRole('button', { name: 'Заполнить тестовыми данными' }).click()
-  await expect(page.getByText('Демонстрационные лоты, сток и состав добавлены')).toBeVisible()
+  await seedDemoData(page)
   await seedCatalog(page, ['Эфиопия Гуджи'], ['Восточная коллекция ×16'])
 
   await page.goto('/compositions')
@@ -23,15 +23,16 @@ test('сопоставление лотов показано в два стол�
   expect((await cards.nth(1).boundingBox())!.x).toBeGreaterThan((await cards.first().boundingBox())!.x)
 
   await page.setViewportSize({ width: 375, height: 812 })
-  expect((await cards.nth(1).boundingBox())!.x).toBeCloseTo((await cards.first().boundingBox())!.x)
+  await expect.poll(async () => Math.abs((await cards.nth(1).boundingBox())!.x - (await cards.first().boundingBox())!.x)).toBeLessThan(2)
   expect((await match.boundingBox())!.width).toBeCloseTo((await product.boundingBox())!.width)
   expect(await dialog.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(await dialog.evaluate((element) => element.clientWidth))
-  const lotId = await match.getByRole('option', { name: 'Колумбия / Уила' }).getAttribute('value')
-  expect(lotId).toBeTruthy()
-  await match.selectOption(lotId!)
+  await match.click()
+  const matchList = dialog.getByRole('listbox', { name: 'Сопоставить Гуджи', exact: true })
+  await expect(matchList.getByRole('option', { name: 'Колумбия / Уила' })).toHaveCount(1)
+  await matchList.getByRole('option', { name: 'Колумбия / Уила' }).click()
   await expect(page.getByText('Сопоставление сохранено')).toBeVisible()
   await page.reload()
-  await expect(match).toHaveValue(lotId!)
+  await expect(match).toHaveValue(/Колумбия \/ Уила/)
 })
 
 test('мобильные разделы смены, справочник и проверка копии', async ({ page }) => {
@@ -52,8 +53,7 @@ test('мобильные разделы смены, справочник и пр
   await page.keyboard.press('Escape')
 
   await page.goto('/admin')
-  await page.getByRole('button', { name: 'Заполнить тестовыми данными' }).click()
-  await expect(page.getByText('Демонстрационные лоты, сток и состав добавлены')).toBeVisible()
+  await seedDemoData(page)
   await page.getByRole('button', { name: 'Резервные копии' }).click()
   await page.locator('input[type=file]').setInputFiles({
     name: 'bad.json',
@@ -75,10 +75,10 @@ test('мобильные разделы смены, справочник и пр
   await expect(employee.getByText('Отключён', { exact: true })).toBeVisible()
 
   await page.goto('/')
-  await page.getByRole('button', { name: /Открыть лот Эфиопия/ }).click()
+  await page.getByRole('link', { name: /Открыть лот Эфиопия/ }).click()
   const lot = page.getByRole('dialog')
   await expect(lot.getByRole('heading', { name: 'Связанные задачи' })).toBeVisible()
-  await expect(lot.getByRole('link')).toHaveAttribute('href', /\/production\?task=/)
+  await expect(lot.getByRole('link')).toHaveAttribute('href', /\?task=/)
 
   await page.goto('/compositions')
   await page.getByRole('button', { name: /Открыть состав Восточная коллекция/ }).click()
@@ -87,7 +87,7 @@ test('мобильные разделы смены, справочник и пр
 
   for (const [path, heading] of [['/', 'Лоты кофе'], ['/assembly', 'Сборка'], ['/calendar', 'Календарь'], ['/compositions', 'Составы наборов'], ['/reports', 'Отчёты'], ['/employees', 'Сотрудники'], ['/admin', 'Админпанель']]) {
     await page.goto(path)
-    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: heading, exact: true }).first()).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBe(390)
   }
   expect(errors).toEqual([])

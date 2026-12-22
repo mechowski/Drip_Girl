@@ -1,9 +1,10 @@
 export { configureStore } from './repository-store.mjs'
+export { migrateStoredData } from '../src/persistence/migrations'
 export { readAppSnapshot } from '../src/persistence/snapshot'
 export {
   addEmployee, createLot, updateLot, deleteLot, updateLotDegassing, approveSchedule,
-  markBU, produce, writeOffProduction, adjustInventory, reassignInventory,
-  createAssemblyPlan, confirmAssemblyPlan, reportAssembly, cancelAssemblyTask,
+  markBU, produce, writeOffProduction, adjustInventory, reassignInventory, addPurpose, renamePurpose,
+  createAssemblyPlan, confirmAssemblyPlan, updateAssemblyTask, reportAssembly, cancelAssemblyTask,
   closeProductionDay, correctAssemblyReport, setMoySkladDripExcluded, updateSettings, updateStockFact,
 } from '../src/persistence/repository'
 export { correctProductionEntry } from '../src/persistence/productionCorrection'

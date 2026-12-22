@@ -67,6 +67,7 @@ if (serverStorage) {
   validateServerAuth({ origin, passwordless, operatorPassword, adminPassword })
   const repository = await import('../server-dist/repository.mjs')
   const store = repository.configureStore(pool)
+  await repository.migrateStoredData()
   const refreshMoySklad = async (force = true) => {
     if (!stock) throw new Error('Серверное подключение МоегоСклада не настроено')
     if ((await repository.readAppSnapshot()).settings.moySkladSkuSnapshot) return

@@ -1,16 +1,21 @@
+import { useState } from 'react'
 import { format, parseISO } from 'date-fns'
 import { ru } from 'date-fns/locale'
 import { ChevronRight, Plus } from 'lucide-react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useAppData } from '@/hooks/useAppData'
 import { formatNumber } from '@/domain/calculations'
+import { purposeName } from '@/domain/purposes'
 import { useAdmin } from '@/ui/AdminContext'
-import { Badge, Card, Empty, PageHeader } from '@/ui/components'
+import { Badge, Card, Empty, Modal, PageHeader } from '@/ui/components'
 import { QuickViewLink } from '@/ui/QuickViewLink'
 
 import { LotCard } from '@/ui/LotCard'
 import { ShiftCalendar } from '@/ui/ShiftCalendar'
 import { buildShiftCalendarEntries } from '@/ui/shiftCalendarEntries'
+import { CalendarContent } from '@/pages/CalendarPage'
+import { ProductionContent } from '@/ui/ProductionWork'
+import { isCalendarDate } from '@/domain/calendar'
 
 type AssemblyPreview = { id: string; title: string; detail: string; to: string }
 
@@ -21,7 +26,22 @@ type QueueRow = { id: string; name: string; status: string; quantity: string; ac
 export default function DashboardPage() {
   const data = useAppData()
   const { unlocked } = useAdmin()
+  const [params, setParams] = useSearchParams()
+  const [productionOpen, setProductionOpen] = useState(false)
   const now = new Date()
+  const calendarParam = params.get('calendar')
+  const calendarOpen = calendarParam !== null
+  const calendarDate = calendarParam && isCalendarDate(calendarParam) ? parseISO(calendarParam) : undefined
+  const openCalendar = (date?: string) => setParams((current) => {
+    const next = new URLSearchParams(current)
+    next.set('calendar', date ?? '')
+    return next
+  })
+  const closeCalendar = () => setParams((current) => {
+    const next = new URLSearchParams(current)
+    next.delete('calendar')
+    return next
+  }, { replace: true })
   const today = format(now, 'yyyy-MM-dd')
   const closed = data.productionDays.some((day) => day.date === today && day.status === 'closed')
   const ready: QueueRow[] = []
@@ -41,11 +61,11 @@ export default function DashboardPage() {
       : needsDecision ? 'Подтвердить дату' : canStart ? 'Внести выпуск' : 'Открыть задачу'
     const row: QueueRow = {
       id: task.id,
-      name: [formatDef?.name, task.purpose].filter(Boolean).join(' / ') || 'Изготовление',
+      name: [formatDef?.name, task.purpose ? purposeName(data.settings.purposes, task.purpose) : undefined].filter(Boolean).join(' / ') || 'Изготовление',
       status: !task.approved ? 'Ждёт подтверждения' : needsPacking ? 'Ждёт упаковки' : canStart ? 'Готово к фасовке' : format(parseISO(task.plannedDate), 'd MMMM', { locale: ru }),
       quantity: `${formatNumber(Math.max(0, task.plannedQuantity - task.producedQuantity))} шт.`,
       action,
-      to: `/production?task=${encodeURIComponent(task.id)}`,
+      to: `/?task=${encodeURIComponent(task.id)}`,
       tone: needsDecision ? 'warning' : canStart ? 'accent' : 'neutral',
     }
     const lotRows = production.get(task.lotId)
@@ -85,7 +105,7 @@ export default function DashboardPage() {
       productionCount++
       if (productionCount <= 3) {
         const previews = productionToday.get(task.lotId) ?? []
-        previews.push({ row, purpose: task.purpose ?? 'Фасовка', format: formatName ?? '' })
+        previews.push({ row, purpose: task.purpose ? purposeName(data.settings.purposes, task.purpose) : 'Фасовка', format: formatName ?? '' })
         productionToday.set(task.lotId, previews)
       }
     }
@@ -121,7 +141,7 @@ export default function DashboardPage() {
     </section>
     <div className="shift-overview">
       <Card className="shift-overview-panel shift-overview-queue">
-        <OverviewHeading title="Производство дрипов" to="/production" />
+        <OverviewHeading title="Производство дрипов" onOpen={() => setProductionOpen(true)} />
         <OverviewCount count={productionCount} />
         {Array.from(productionToday, ([lotId, items]) => {
           const sharedFormat = items.every((item) => item.format === items[0].format) ? items[0].format : ''
@@ -142,7 +162,7 @@ export default function DashboardPage() {
         })}
       </Card>
       <ShiftOverview title="Сборка наборов" entries={assemblyToday} to="/assembly" />
-      <ShiftCalendar now={now} entries={calendarEntries} />
+      <ShiftCalendar now={now} entries={calendarEntries} onOpenCalendar={() => openCalendar()} onOpenDay={(date) => openCalendar(date)} />
       <div className="shift-queues">
         <ShiftQueue title="Можно начать" rows={ready} empty="Готовых задач пока нет." />
         {unlocked && <ShiftQueue title="Требует решения" rows={decisions} empty="Ожидающих решений нет." />}
@@ -159,11 +179,19 @@ export default function DashboardPage() {
       })}</div>
     </section>}
     {!data.lots.length && <Empty title="Пока нет лотов" text="После регистрации лота здесь появится его производственная задача." />}
+    {productionOpen && <Modal title="Производство дрипов" onClose={() => setProductionOpen(false)} wide>
+      <ProductionContent />
+    </Modal>}
+    {calendarOpen && <Modal title="Календарь" onClose={closeCalendar} wide>
+      <CalendarContent now={now} initialDay={calendarDate} />
+    </Modal>}
   </>
 }
 
-function OverviewHeading({ title, to }: { title: string; to: string }) {
-  return <h2><Link className="shift-panel-link" to={to}>{title}<ChevronRight size={18} aria-hidden="true" /></Link></h2>
+function OverviewHeading({ title, to, onOpen }: { title: string; to?: string; onOpen?: () => void }) {
+  return <h2>{onOpen
+    ? <button type="button" className="shift-panel-link" onClick={onOpen}>{title}<ChevronRight size={18} aria-hidden="true" /></button>
+    : to ? <Link className="shift-panel-link" to={to}>{title}<ChevronRight size={18} aria-hidden="true" /></Link> : null}</h2>
 }
 
 function OverviewCount({ count }: { count: number }) {

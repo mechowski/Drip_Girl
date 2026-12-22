@@ -2,6 +2,7 @@ import { moySkladAppliedQuantity, moySkladPostedQuantity } from '@/domain/moySkl
 import { z } from 'zod'
 import { hasAdminSession } from '@/domain/adminSession'
 import { isPrivateLabel, nowIso, uid } from '@/domain/calculations'
+import { EXTERNAL_STOCK_PURPOSE, resolvePurposeKey } from '@/domain/purposes'
 import type { FormatId } from '@/domain/types'
 import { db } from './db'
 import { productionEntryForBatch } from './productionCorrection'
@@ -57,7 +58,14 @@ export async function applyMoySkladSnapshot(input: unknown) {
     const entries = await db.productionEntries.toArray()
     const inventory = await db.inventory.toArray()
     const external = new Map(inventory.flatMap((row) => row.moySkladKey ? [[row.moySkladKey, row] as const] : []))
-    const rowsByKey = new Map(snapshot.rows.map((row) => [stockKey(row.lotId, row.formatId, row.purpose), row]))
+    // Старая конфигурация сопоставлений хранит назначение названием, новая — ключом.
+    const rows = snapshot.rows.map((row) => {
+      const purpose = resolvePurposeKey(settings.purposes, row.purpose)
+        ?? (row.purpose === 'МойСклад' ? EXTERNAL_STOCK_PURPOSE : undefined)
+      if (!purpose) throw new Error(`Назначение «${row.purpose}» из сопоставления не найдено в справочнике`)
+      return { ...row, purpose }
+    })
+    const rowsByKey = new Map(rows.map((row) => [stockKey(row.lotId, row.formatId, row.purpose), row]))
     if (rowsByKey.size !== snapshot.rows.length || [...external.keys()].some((key) => !rowsByKey.has(key))) {
       throw new Error('Сверьте сопоставления МоегоСклада: снимок содержит дубли или в нём отсутствует ранее подключённый лот')
     }

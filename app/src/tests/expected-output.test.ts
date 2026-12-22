@@ -14,7 +14,7 @@ async function prepare(plannedAfterFirstReceipt = 20) {
   const lot = await createLot({
     country: 'Эфиопия', name: 'Гуджи', roastDate: '2025-10-06', degassingDays: 3,
     weightKg: 0.0121 * (plannedAfterFirstReceipt + 4),
-    allocations: [{ formatId: 'drip', purpose: '×16', weightKg: 0.0121 * (plannedAfterFirstReceipt + 4) }],
+    allocations: [{ formatId: 'drip', purpose: 'x16', weightKg: 0.0121 * (plannedAfterFirstReceipt + 4) }],
   })
   const task = (await db.productionTasks.where('lotId').equals(lot.id).first())!
   await produce(task.id, 4, employee.id)
@@ -81,7 +81,7 @@ describe('резерв под сегодняшний выпуск', () => {
     await expect(confirmAssemblyPlan(tomorrow.id)).rejects.toThrow('Недостаточно стока')
     await createLot({
       country: 'Кения', name: 'Ньери', roastDate: '2025-10-06', degassingDays: 3, weightKg: 0.2904,
-      allocations: [{ formatId: 'drip', purpose: '×16', weightKg: 0.2904 }],
+      allocations: [{ formatId: 'drip', purpose: 'x16', weightKg: 0.2904 }],
     })
     const wrongLot = await draft(composition, 2)
     expect(wrongLot.preview.expected).toHaveLength(0)

@@ -12,7 +12,7 @@ import { addEmployee, adjustInventory, cancelAssemblyTask, closeProductionDay, c
 const date = '2026-11-18T10:00:00.000Z'
 const item = (id = 'a', overrides: Partial<CompositionItem> = {}): CompositionItem => ({ id, country: 'Эфиопия', coffeeName: 'Гуджи', formatId: 'drip', quantityPerSet: 6, ...overrides })
 const stock = (id: string, quantity: number, overrides: Partial<InventoryLot> = {}): InventoryLot => ({
-  id, sourceLotId: id, productionTaskId: 'manufacture', country: 'Эфиопия', coffeeName: 'Гуджи', formatId: 'drip', purpose: '×6', quantity, reserved: 0,
+  id, sourceLotId: id, productionTaskId: 'manufacture', country: 'Эфиопия', coffeeName: 'Гуджи', formatId: 'drip', purpose: 'x6', quantity, reserved: 0,
   manufacturedAt: date, createdAt: date, inBU: false, ...overrides,
 })
 const composition: ManualComposition = { id: 'composition', name: 'Гуджи ×6', kind: 'x6', enabled: true, createdAt: date, items: [item()] }
@@ -45,7 +45,7 @@ describe('распределение стока по составам', () => {
   })
 
   it('различает форматы даже при явном сопоставлении, а СМОЛ исключает из сборки', () => {
-    const inventory = [stock('m', 18, { sourceLotId: 'lot', formatId: 'mega', purpose: 'Мега' }), stock('d', 12, { sourceLotId: 'lot' })]
+    const inventory = [stock('m', 18, { sourceLotId: 'lot', formatId: 'mega', purpose: 'mega' }), stock('d', 12, { sourceLotId: 'lot' })]
     const selected = item('selected', { inventoryLotId: 'lot', formatId: 'mega' })
     expect(compositionCapacity([selected], inventory).maximum).toBe(3)
     expect(compositionCapacity([selected], [inventory[1]]).valid).toBe(false)
@@ -81,13 +81,13 @@ describe('операции стока и смены', () => {
   })
 
   it('требует подтверждения актуального переназначения и сохраняет историю обеих партий', async () => {
-    await db.inventory.add(stock('stock', 20, { purpose: '×16' }))
+    await db.inventory.add(stock('stock', 20, { purpose: 'x16' }))
     const { id, tasks } = await draft(1)
     const original = await preview(tasks)
     expect(original.moves[0].quantity).toBe(6)
     await expect(confirmAssemblyPlan(id)).rejects.toThrow('подтвердите использование')
     expect(await db.reservations.count()).toBe(0)
-    await reassignInventory('stock', '×6', 2)
+    await reassignInventory('stock', 'x6', 2)
     await expect(confirmAssemblyPlan(id, original.approvalKey)).rejects.toThrow('подтвердите использование')
     const current = await preview(tasks)
     expect(current.moves[0].quantity).toBe(4)
@@ -95,7 +95,7 @@ describe('операции стока и смены', () => {
     const inventory = await db.inventory.toArray()
     expect(inventory.reduce((total, row) => total + row.quantity, 0)).toBe(20)
     expect(inventory.reduce((total, row) => total + row.reserved, 0)).toBe(6)
-    expect(inventory.filter((row) => row.reserved).every(({ purpose }) => purpose === '×6')).toBe(true)
+    expect(inventory.filter((row) => row.reserved).every(({ purpose }) => purpose === 'x6')).toBe(true)
     const events = (await db.inventoryTransactions.toArray()).filter(({ type }) => type === 'reassign')
     expect(events.map(({ quantity }) => quantity).sort((a, b) => a - b)).toEqual([-4, -2, 2, 4])
     expect(events.every((row) => row.previousQuantity + row.quantity === row.newQuantity && row.relatedInventoryLotId)).toBe(true)
@@ -128,7 +128,7 @@ describe('операции стока и смены', () => {
       items, enabled: true, importedAt: date, metadata: {},
     }
     await db.importedCompositions.add(recipe)
-    await db.inventory.bulkAdd(items.map(({ id, coffeeName }) => stock(id, 24, { coffeeName, purpose: '×16' })))
+    await db.inventory.bulkAdd(items.map(({ id, coffeeName }) => stock(id, 24, { coffeeName, purpose: 'x16' })))
     const id = await createAssemblyPlan([{ composition: recipe, quantity: 6, jointAssembly: true }])
     const task = (await db.assemblyTasks.where('planId').equals(id).first())!
     await confirmAssemblyPlan(id)

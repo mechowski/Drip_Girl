@@ -4,6 +4,7 @@ import { format, parseISO } from 'date-fns'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { formatNumber, kilograms, matchesTaskAllocation, remainingCoffee } from '@/domain/calculations'
+import { purposeName } from '@/domain/purposes'
 import { useAppData } from '@/hooks/useAppData'
 import { approveSchedule, markBU, produce, writeOffProduction } from '@/persistence/actions'
 import { useAdmin } from './AdminContext'
@@ -38,7 +39,8 @@ export function ProductionTaskDialog({ taskId, initialMode, onClose, onReceipt }
   const lot = data.lots.find(({ id }) => id === task.lotId)
   const formatDef = data.settings.formats.find(({ id }) => id === task.formatId)
   const entries = data.productionEntries.filter((entry) => entry.taskId === taskId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-  const purposes = task.purpose ?? [...new Set(data.allocations.filter((item) => item.lotId === task.lotId && matchesTaskAllocation(task, item)).map(({ purpose }) => purpose))].join(' / ')
+  const purposeKeys = task.purpose ? [task.purpose] : [...new Set(data.allocations.filter((item) => item.lotId === task.lotId && matchesTaskAllocation(task, item)).map(({ purpose }) => purpose))]
+  const purposes = purposeKeys.map((key) => purposeName(data.settings.purposes, key)).join(' / ')
   const lotLabel = lot ? `${lot.country} / ${lot.name}` : 'Лот'
   const designation = [formatDef?.name, purposes].filter(Boolean).join(' · ')
   const remaining = Math.max(0, task.plannedQuantity - task.producedQuantity)

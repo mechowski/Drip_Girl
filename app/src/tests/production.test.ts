@@ -11,7 +11,7 @@ const baseline = {
   roastDate: '2025-10-06',
   weightKg: 0.242,
   degassingDays: 3,
-  allocations: [{ formatId: 'drip' as const, purpose: '×16', weightKg: 0.242 }],
+  allocations: [{ formatId: 'drip' as const, purpose: 'x16', weightKg: 0.242 }],
 }
 
 beforeEach(async () => {
@@ -47,23 +47,23 @@ describe('изготовление и история', () => {
     const lot = await createLot({
       ...baseline,
       allocations: [
-        { formatId: 'drip', purpose: '×16', weightKg: 0.0242 },
-        { formatId: 'drip', purpose: '×6', weightKg: 0.2178 },
+        { formatId: 'drip', purpose: 'x16', weightKg: 0.0242 },
+        { formatId: 'drip', purpose: 'x6', weightKg: 0.2178 },
       ],
     })
     const tasks = await db.productionTasks.where('lotId').equals(lot.id).toArray()
-    const task = tasks.find(({ purpose }) => purpose === '×16')!
+    const task = tasks.find(({ purpose }) => purpose === 'x16')!
     await db.productionTasks.bulkDelete(tasks.filter(({ id }) => id !== task.id).map(({ id }) => id))
     await db.productionTasks.update(task.id, { purpose: undefined, sourceWeightKg: 0.242, plannedQuantity: 20 })
     const early = await produce(task.id, 2, employee.id)
     expect(early.received).toBe(2)
     const firstStock = (await db.inventory.where('sourceLotId').equals(lot.id).first())!
-    expect(firstStock.purpose).toBe('×16')
+    expect(firstStock.purpose).toBe('x16')
     await db.inventory.update(firstStock.id, { quantity: 0 })
     const final = await produce(task.id, 18, employee.id)
     expect(final.task.status).toBe('completed')
     const newReceipts = (await db.inventory.where('sourceLotId').equals(lot.id).toArray()).filter(({ id }) => id !== firstStock.id)
-    expect(newReceipts).toMatchObject([{ purpose: '×6', quantity: 18 }])
+    expect(newReceipts).toMatchObject([{ purpose: 'x6', quantity: 18 }])
   })
 
   it('выпускает три назначения отдельно и использует обычный сток совместно без СТМ', async () => {
@@ -71,30 +71,30 @@ describe('изготовление и история', () => {
     const lot = await createLot({
       ...baseline, weightKg: 25,
       allocations: [
-        { formatId: 'drip', purpose: '×16', weightKg: 12.5 },
-        { formatId: 'drip', purpose: '×30', weightKg: 6 },
-        { formatId: 'drip', purpose: 'СТМ', weightKg: 6.5 },
+        { formatId: 'drip', purpose: 'x16', weightKg: 12.5 },
+        { formatId: 'drip', purpose: 'x30', weightKg: 6 },
+        { formatId: 'drip', purpose: 'stm', weightKg: 6.5 },
       ],
     })
     const tasks = await db.productionTasks.where('lotId').equals(lot.id).toArray()
     expect(tasks).toHaveLength(3)
-    expect(Object.fromEntries(tasks.map((task) => [task.purpose, task.sourceWeightKg]))).toEqual({ '×16': 12.5, '×30': 6, СТМ: 6.5 })
+    expect(Object.fromEntries(tasks.map((task) => [task.purpose, task.sourceWeightKg]))).toEqual({ x16: 12.5, x30: 6, stm: 6.5 })
     for (const task of tasks) {
       await produce(task.id, task.plannedQuantity, employee.id)
     }
     const inventory = await db.inventory.toArray()
-    const common = inventory.filter((item) => item.purpose !== 'СТМ').reduce((sum, item) => sum + item.quantity, 0)
+    const common = inventory.filter((item) => item.purpose !== 'stm').reduce((sum, item) => sum + item.quantity, 0)
     const item = { id: 'composition-item', country: lot.country, coffeeName: lot.name, formatId: 'drip' as const, quantityPerSet: 1 }
-    const result = allocateStock([{ item, quantity: common + 1, purpose: '×16' }], inventory)
+    const result = allocateStock([{ item, quantity: common + 1, purpose: 'x16' }], inventory)
     expect(result.moves).toHaveLength(0)
     expect(result.shortages).toMatchObject([{ quantity: 1, reason: 'shortage' }])
-    expect(new Set(result.allocations.map(({ lot }) => lot.purpose))).toEqual(new Set(['×16', '×30']))
+    expect(new Set(result.allocations.map(({ lot }) => lot.purpose))).toEqual(new Set(['x16', 'x30']))
   })
 
   it('разделяет ожидающую задачу при восстановлении старой базы', async () => {
     const lot = await createLot({ ...baseline, allocations: [
-      { formatId: 'drip', purpose: '×16', weightKg: 0.121 },
-      { formatId: 'drip', purpose: 'СТМ', weightKg: 0.121 },
+      { formatId: 'drip', purpose: 'x16', weightKg: 0.121 },
+      { formatId: 'drip', purpose: 'stm', weightKg: 0.121 },
     ] })
     const backup = await exportBackup()
     const first = (await db.productionTasks.where('lotId').equals(lot.id).first())!
@@ -103,8 +103,8 @@ describe('изготовление и история', () => {
     await importBackup(backup)
     const tasks = await db.productionTasks.where('lotId').equals(lot.id).toArray()
     expect(tasks).toEqual(expect.arrayContaining([
-      expect.objectContaining({ purpose: '×16', sourceWeightKg: 0.121, plannedQuantity: 10 }),
-      expect.objectContaining({ purpose: 'СТМ', sourceWeightKg: 0.121, plannedQuantity: 10 }),
+      expect.objectContaining({ purpose: 'x16', sourceWeightKg: 0.121, plannedQuantity: 10 }),
+      expect.objectContaining({ purpose: 'stm', sourceWeightKg: 0.121, plannedQuantity: 10 }),
     ]))
     expect(tasks).toHaveLength(2)
   })
@@ -168,7 +168,7 @@ describe('исправление и удаление лота', () => {
     const initialTask = (await db.productionTasks.where('lotId').equals(lot.id).first())!
     const changed = { ...baseline, name: 'Исправленный лот', weightKg: 0.484, allocations: [
       { ...baseline.allocations[0], weightKg: 0.242 },
-      { formatId: 'mega' as const, purpose: 'Мега', weightKg: 0.242 },
+      { formatId: 'mega' as const, purpose: 'mega', weightKg: 0.242 },
     ] }
     await updateLot(lot.id, changed)
     expect(await db.lots.get(lot.id)).toMatchObject({ name: lot.name, weightKg: 0.484 })
@@ -187,7 +187,8 @@ describe('исправление и удаление лота', () => {
     const task = (await db.productionTasks.where('lotId').equals(lot.id).first())!
     await produce(task.id, 4, employee.id)
     await expect(deleteLot(lot.id)).rejects.toThrow('на стоке')
-    await expect(updateLot(lot.id, baseline)).rejects.toThrow('После начала производства')
+    await updateLot(lot.id, baseline)
+    expect(await db.productionTasks.get(task.id)).toMatchObject({ producedQuantity: 4, plannedQuantity: 20 })
     await updateLot(lot.id, { country: lot.country, name: 'Ручное название', comment: 'Уточнено' })
     expect(await db.lots.get(lot.id)).toMatchObject({ name: lot.name, comment: 'Уточнено' })
     const catalog = (await getSettings()).moySkladCatalog!

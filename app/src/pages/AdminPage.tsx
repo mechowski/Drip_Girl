@@ -1,15 +1,15 @@
 import { MoySkladHistory } from '@/ui/MoySkladHistory'
 import { readServerSnapshot, serverCommand, serverMode } from '@/persistence/remote'
 import { useRef, useState, type FormEvent } from 'react'
-import { Download, Upload, Database, Trash2 } from 'lucide-react'
+import { Download, Upload } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { useAppData } from '@/hooks/useAppData'
-import { db, exportBackup, importBackup, resetAppData, tableNames, validateBackup } from '@/persistence/db'
-import { clearDemoData, seedDemoData, setMoySkladDripExcluded, updateSettings } from '@/persistence/actions'
+import { db, exportBackup, importBackup, tableNames, validateBackup } from '@/persistence/db'
+import { addPurpose, renamePurpose, setMoySkladDripExcluded, updateSettings } from '@/persistence/actions'
 import type { BackupData, MoySkladCatalog, MoySkladSources, Warning } from '@/domain/types'
 import { formatNumber } from '@/domain/calculations'
-import { useAdmin } from '@/ui/AdminContext'
+import { purposeUsage, validatePurposeName } from '@/domain/purposes'
 import { Badge, Button, Card, Field, Input, Modal, PageHeader } from '@/ui/components'
 import { QuickViewLink } from '@/ui/QuickViewLink'
 import { ProductSelector } from '@/ui/ProductSelector'
@@ -259,12 +259,6 @@ function MoySkladPanel({ saved, catalog, units, excludedDrips }: {
   </Card>
 }
 
-const resetConfirmations = [
-  { title: 'Точно сбросить приложение?', text: 'Все внесённые записи будут удалены, а настройки вернутся к исходным.', button: 'Да, продолжить' },
-  { title: 'Вы уверены?', text: 'Лоты, сток, сотрудники, отчёты и подключения Google Sheets будут удалены из приложения.', button: 'Да, я уверен' },
-  { title: 'Всё удалится', text: 'Это последнее подтверждение. Восстановить данные можно будет только из резервной копии.', button: 'Удалить все данные' },
-]
-
 const newest = <T extends { createdAt: string }>(rows: T[]) =>
   [...rows].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 
@@ -273,7 +267,7 @@ function warningLink(warning: Warning, data: ReturnType<typeof useAppData>) {
   if (warning.type === 'import') return { to: '/compositions?tab=google', label: 'Составы' }
   const taskId = warning.taskId ?? data.assemblyReports.find((report) => report.id === warning.reportId)?.taskId
   if (taskId && data.productionTasks.some((task) => task.id === taskId)) {
-    return { to: `/production?task=${encodeURIComponent(taskId)}`, label: 'Задача изготовления' }
+    return { to: `/?task=${encodeURIComponent(taskId)}`, label: 'Задача изготовления' }
   }
   if (taskId && data.assemblyTasks.some((task) => task.id === taskId)) {
     return { to: `/assembly#task-${encodeURIComponent(taskId)}`, label: 'Задание сборки' }
@@ -286,19 +280,17 @@ function warningLink(warning: Warning, data: ReturnType<typeof useAppData>) {
 
 export default function AdminPage() {
   const data = useAppData()
-  const { lock } = useAdmin()
   const [params, setParams] = useSearchParams()
   const section = params.get('section') ?? 'settings'
   const [formats, setFormats] = useState(() => data.settings.formats.map((format) => ({ ...format, coefficient: String(format.coefficient) })))
-  const [purpose, setPurpose] = useState('')
+  const [newPurpose, setNewPurpose] = useState('')
+  const [purposeEdit, setPurposeEdit] = useState<{ key: string; name: string } | null>(null)
+  const [purposeError, setPurposeError] = useState('')
+  const [purposeBusy, setPurposeBusy] = useState(false)
   const [backupError, setBackupError] = useState('')
   const backupSelection = useRef(0)
   const [importing, setImporting] = useState(false)
   const [backup, setBackup] = useState<BackupData | null>(null)
-  const [clearOpen, setClearOpen] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [resetStep, setResetStep] = useState<number | null>(null)
-  const resetConfirmation = resetStep === null ? null : resetConfirmations[resetStep]
 
   const saveSettings = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -309,19 +301,37 @@ export default function AdminPage() {
       toast.success('Настройки сохранены')
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Ошибка сохранения') }
   }
-  const addPurpose = async (event: FormEvent<HTMLFormElement>) => {
+  const submitPurpose = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const label = purpose.trim()
-    if (!label) return
-    if (data.settings.purposes.some((item) => item.toLocaleLowerCase('ru-RU') === label.toLocaleLowerCase('ru-RU'))) {
-      toast.error('Такое назначение уже есть')
-      return
-    }
+    const name = newPurpose.trim()
+    const error = validatePurposeName(data.settings.purposes, undefined, name)
+    if (error) { toast.error(error); return }
     try {
-      await updateSettings({ purposes: [...data.settings.purposes, label] })
-      setPurpose('')
+      await addPurpose(name)
+      setNewPurpose('')
       toast.success('Назначение добавлено')
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Ошибка сохранения') }
+  }
+  const openPurpose = (key: string) => {
+    const current = data.settings.purposes.find((item) => item.key === key)
+    if (!current) return
+    setPurposeError('')
+    setPurposeEdit({ key, name: current.name })
+  }
+  const savePurpose = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!purposeEdit || purposeBusy) return
+    const error = validatePurposeName(data.settings.purposes, purposeEdit.key, purposeEdit.name)
+    if (error) { setPurposeError(error); return }
+    setPurposeBusy(true)
+    setPurposeError('')
+    try {
+      await renamePurpose(purposeEdit.key, purposeEdit.name)
+      toast.success('Назначение переименовано')
+      setPurposeEdit(null)
+    } catch (cause) {
+      setPurposeError(cause instanceof Error ? cause.message : 'Не удалось переименовать назначение')
+    } finally { setPurposeBusy(false) }
   }
   const download = async () => {
     try {
@@ -363,40 +373,7 @@ export default function AdminPage() {
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Ошибка импорта') }
     finally { setImporting(false) }
   }
-  const runDemoAction = async (action: 'seed' | 'clear') => {
-    setBusy(true)
-    try {
-      if (action === 'seed') {
-        await seedDemoData()
-        toast.success('Демонстрационные лоты, сток и состав добавлены')
-      } else {
-        await clearDemoData()
-        setClearOpen(false)
-        toast.success('Демонстрационные данные удалены')
-      }
-    } catch (error) { toast.error(error instanceof Error ? error.message : 'Ошибка операции') }
-    finally { setBusy(false) }
-  }
-  const confirmReset = async () => {
-    if (busy || resetStep === null) return
-    if (resetStep < resetConfirmations.length - 1) {
-      setResetStep(resetStep + 1)
-      return
-    }
-    setBusy(true)
-    try {
-      if (serverMode()) await serverCommand('resetServerData', [])
-      else await resetAppData()
-      setResetStep(null)
-      toast.success('Все данные удалены, исходные настройки восстановлены')
-      lock()
-    } catch {
-      setResetStep(null)
-      toast.error('Не удалось сбросить приложение')
-    } finally {
-      setBusy(false)
-    }
-  }
+  const editedUsage = purposeEdit ? purposeUsage(data, purposeEdit.key) : undefined
   const changeWarning = async (warning: Warning) => {
     try { if (serverMode()) await serverCommand('markWarning', [warning.id, !warning.read]); else await db.warnings.update(warning.id, { read: !warning.read }) }
     catch { toast.error('Не удалось сохранить статус предупреждения') }
@@ -425,28 +402,16 @@ export default function AdminPage() {
       </Card>
       <Card>
         <h2 className="card-title">Назначения</h2>
-        <div className="my-3 flex flex-wrap gap-2">{data.settings.purposes.map((item) => <Badge key={item}>{item}</Badge>)}</div>
-        <form className="flex gap-2" onSubmit={addPurpose}>
-          <Input required aria-label="Новое назначение" value={purpose} onChange={(event) => setPurpose(event.target.value)} placeholder="Новое назначение" />
+        <p className="mt-1 text-sm text-muted">Нажмите на назначение, чтобы исправить название. Внутренний ключ при этом не меняется, поэтому связанные лоты, задачи, сток, резервы и наборы остаются согласованными.</p>
+        <div className="my-3 flex flex-wrap gap-2">{data.settings.purposes.map((item) => <button type="button" key={item.key} className="badge purpose-edit-button" aria-label={`Переименовать назначение ${item.name}`} onClick={() => openPurpose(item.key)}>{item.name}</button>)}</div>
+        <form className="flex gap-2" onSubmit={submitPurpose}>
+          <Input required aria-label="Новое назначение" value={newPurpose} onChange={(event) => setNewPurpose(event.target.value)} placeholder="Новое назначение" />
           <Button variant="secondary">Добавить</Button>
         </form>
       </Card>
       <Card className="flex flex-wrap items-center justify-between gap-3">
         <div><h2 className="card-title">Google Sheets</h2><p className="mt-1 text-sm text-muted">Подключение таблицы и выбор листов для импорта.</p></div>
         <Link className="button button-secondary button-md" to="/compositions?tab=google">Настроить импорт</Link>
-      </Card>
-      <Card>
-        <h2 className="card-title">Демонстрационные данные</h2>
-        <p className="my-2 text-sm text-muted">Четыре лота для ×16, два сотрудника, изготовленный сток и активный состав.</p>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" disabled={busy} onClick={() => runDemoAction('seed')}><Database size={17} />Заполнить тестовыми данными</Button>
-          <Button variant="danger" disabled={busy} onClick={() => setClearOpen(true)}><Trash2 size={17} />Очистить демонстрационные данные</Button>
-        </div>
-      </Card>
-      <Card>
-        <h2 className="card-title">Сброс приложения</h2>
-        <p className="my-2 text-sm text-muted">Удаляет все данные приложения в этом браузере и возвращает исходные настройки.</p>
-        <Button variant="danger" disabled={busy} onClick={() => setResetStep(0)}><Trash2 size={17} />Сбросить приложение</Button>
       </Card>
     </div>}
     {section === 'backup' && <Card>
@@ -517,19 +482,26 @@ export default function AdminPage() {
         </div>
       </div>
     </Modal>}
-    {resetConfirmation && <Modal key={resetStep} title={resetConfirmation.title} onClose={() => { if (!busy) setResetStep(null) }}>
-      <p>{resetConfirmation.text}</p>
-      <div className="modal-actions">
-        <Button variant="ghost" disabled={busy} onClick={() => setResetStep(null)}>Отмена</Button>
-        <Button variant="danger" disabled={busy} onClick={confirmReset}>{resetConfirmation.button}</Button>
-      </div>
-    </Modal>}
-    {clearOpen && <Modal title="Очистить демонстрационные данные?" onClose={() => { if (!busy) setClearOpen(false) }}>
-      <p>Будут удалены записи, созданные демонстрационной кнопкой.</p>
-      <div className="modal-actions">
-        <Button variant="ghost" disabled={busy} onClick={() => setClearOpen(false)}>Отмена</Button>
-        <Button variant="danger" disabled={busy} onClick={() => runDemoAction('clear')}>Очистить демо</Button>
-      </div>
+    {purposeEdit && editedUsage && <Modal title="Переименовать назначение" onClose={() => { if (!purposeBusy) setPurposeEdit(null) }}>
+      <form className="grid gap-4" onSubmit={savePurpose}>
+        <Field label="Название назначения"><Input autoFocus required maxLength={40} value={purposeEdit.name} onChange={(event) => { setPurposeEdit({ ...purposeEdit, name: event.target.value }); setPurposeError('') }} /></Field>
+        <p className="text-sm text-muted">Внутренний ключ назначения не меняется. Новое название сразу появится во всех связанных лотах, задачах, стоке, резервах, наборах и фильтрах.</p>
+        <div className="notice">
+          <p>Будут затронуты:</p>
+          <ul className="mt-1 grid gap-1 text-sm">
+            <li>лотов — {formatNumber(editedUsage.lots)}</li>
+            <li>задач производства — {formatNumber(editedUsage.tasks)}</li>
+            <li>строк стока — {formatNumber(editedUsage.inventory)}</li>
+            <li>резервов — {formatNumber(editedUsage.reservations)}; ожидаемых резервов — {formatNumber(editedUsage.expectedReservations)}</li>
+            <li>выпусков — {formatNumber(editedUsage.entries)}</li>
+          </ul>
+        </div>
+        {purposeError && <p className="text-sm text-danger" role="alert">{purposeError}</p>}
+        <div className="modal-actions">
+          <Button type="button" variant="ghost" disabled={purposeBusy} onClick={() => setPurposeEdit(null)}>Отмена</Button>
+          <Button disabled={purposeBusy || purposeEdit.name.trim() === (data.settings.purposes.find((item) => item.key === purposeEdit.key)?.name ?? '')}>{purposeBusy ? 'Сохраняем…' : 'Сохранить название'}</Button>
+        </div>
+      </form>
     </Modal>}
   </>
 }

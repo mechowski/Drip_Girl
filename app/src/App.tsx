@@ -1,13 +1,14 @@
 import { loginServer, logoutServer, passwordlessServer, serverMode, storageChanged } from '@/persistence/remote'
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router'
-import { ArrowLeftRight, Archive, Boxes, CalendarDays, ChevronRight, ClipboardList, Coffee, Database, Factory, Layers3, LayoutDashboard, LogOut, Menu, Moon, ShieldCheck, Sun, Users } from 'lucide-react'
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router'
+import { ArrowLeftRight, Archive, Boxes, ChevronRight, ClipboardList, Coffee, Database, Layers3, LayoutDashboard, LogOut, Menu, Moon, ShieldCheck, Sun, Users } from 'lucide-react'
 import { toast, Toaster } from 'sonner'
 import { MotionConfig } from 'framer-motion'
 import { useAppData } from '@/hooks/useAppData'
 import { updateSettings } from '@/persistence/actions'
 import { useMoySkladRefresh } from '@/hooks/useMoySkladRefresh'
 import { useSheetRefresh } from '@/hooks/useSheetRefresh'
+import { isCalendarDate } from '@/domain/calendar'
 import { AdminProvider, useAdmin } from '@/ui/AdminContext'
 import { AppDataProvider } from '@/ui/AppDataProvider'
 import { Badge, Button, Field, Input, Loading, Modal } from '@/ui/components'
@@ -17,8 +18,6 @@ import './App.css'
 
 const DashboardPage = lazy(() => import('@/pages/DashboardPage'))
 const LotsPage = lazy(() => import('@/pages/LotsPage'))
-const CalendarPage = lazy(() => import('@/pages/CalendarPage'))
-const ProductionPage = lazy(() => import('@/pages/ProductionPage'))
 const InventoryPage = lazy(() => import('@/pages/InventoryPage'))
 const CompositionsPage = lazy(() => import('@/pages/CompositionsPage'))
 const AssemblyPage = lazy(() => import('@/pages/AssemblyPage'))
@@ -29,18 +28,36 @@ const AdminPage = lazy(() => import('@/pages/AdminPage'))
 const productionNavigation = [
   { to: '/today', label: 'Сегодня', icon: LayoutDashboard },
   { to: '/', label: 'Лоты', icon: Coffee },
-  { to: '/production', label: 'Производство', icon: Factory },
   { to: '/inventory', label: 'Сток', icon: Boxes },
   { to: '/assembly', label: 'Сборка', icon: ClipboardList },
 ]
 const managementNavigation = [
-  { to: '/calendar', label: 'Календарь', icon: CalendarDays },
   { to: '/compositions', label: 'Составы', icon: Layers3 },
   { to: '/reports', label: 'Отчёты', icon: Archive },
   { to: '/employees', label: 'Сотрудники', icon: Users, adminOnly: true },
   { to: '/admin', label: 'Админпанель', icon: ShieldCheck, adminOnly: true },
 ]
-const mobileNavigation = [productionNavigation[0], productionNavigation[2], productionNavigation[3], productionNavigation[4]]
+const mobileNavigation = [...productionNavigation]
+
+// Старые закладки производства и календаря открывают задание в «Лотах» и
+// окно календаря на «Сегодня».
+function LegacyProductionRedirect() {
+  const [params] = useSearchParams()
+  const next = new URLSearchParams()
+  const task = params.get('task')
+  if (task) {
+    next.set('task', task)
+    if (params.get('action') === 'produce') next.set('action', 'produce')
+  }
+  const query = next.toString()
+  return <Navigate to={query ? `/?${query}` : '/'} replace />
+}
+
+function LegacyCalendarRedirect() {
+  const [params] = useSearchParams()
+  const date = params.get('date')
+  return <Navigate to={`/today?calendar=${date && isCalendarDate(date) ? date : ''}`} replace />
+}
 
 function LoginModal() {
   const { loginOpen, setLoginOpen } = useAdmin()
@@ -118,8 +135,8 @@ function Shell() {
           {data.loading ? <Loading /> : <QuickViews><Routes>
             <Route path="/today" element={<DashboardPage />} />
             <Route path="/" element={<LotsPage />} />
-            <Route path="/calendar" element={<CalendarPage />} />
-            <Route path="/production" element={<ProductionPage />} />
+            <Route path="/calendar" element={<LegacyCalendarRedirect />} />
+            <Route path="/production" element={<LegacyProductionRedirect />} />
             <Route path="/inventory" element={<InventoryPage />} />
             <Route path="/compositions" element={<CompositionsPage />} />
             <Route path="/assembly" element={<AssemblyPage />} />
@@ -132,7 +149,7 @@ function Shell() {
       </main>
     </div>
     <nav className="bottom-nav" aria-label="Мобильная навигация">{navItems(mobileNavigation)}<button type="button" className={inMobileMenu ? 'active' : undefined} aria-haspopup="dialog" aria-expanded={mobileMenu} onClick={() => setMobileMenu(true)}><Menu size={20} aria-hidden="true" /><span>Ещё</span></button></nav>
-    {mobileMenu && <Modal title="Все разделы" onClose={() => setMobileMenu(false)}><div className="mobile-menu-grid">{[productionNavigation[1], ...visibleManagement].map(({ to, label, icon: Icon }) => <button type="button" key={to} aria-current={to === location.pathname ? 'page' : undefined} onClick={() => { navigate(to); setMobileMenu(false) }}><Icon size={21} aria-hidden="true" /><span>{label}</span></button>)}</div></Modal>}
+    {mobileMenu && <Modal title="Все разделы" onClose={() => setMobileMenu(false)}><div className="mobile-menu-grid">{visibleManagement.map(({ to, label, icon: Icon }) => <button type="button" key={to} aria-current={to === location.pathname ? 'page' : undefined} onClick={() => { navigate(to); setMobileMenu(false) }}><Icon size={21} aria-hidden="true" /><span>{label}</span></button>)}</div></Modal>}
     <LoginModal /><Toaster position="top-right" richColors closeButton />
   </div>
 }

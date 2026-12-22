@@ -6,13 +6,14 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { format, parseISO } from 'date-fns'
 import { useAppData } from '@/hooks/useAppData'
-import { cancelAssemblyTask, confirmAssemblyPlan, createAssemblyPlan, warnAdmin } from '@/persistence/actions'
+import { cancelAssemblyTask, confirmAssemblyPlan, createAssemblyPlan, updateAssemblyTask, warnAdmin } from '@/persistence/actions'
 import { allocateStock, compositionCapacity, describeShortage, formatNumber, matchDemands, taskDemands } from '@/domain/calculations'
 import { assemblyStock } from '@/domain/moySkladAssemblyStock'
 import { moySkladSetName } from '@/domain/compositions'
+import { purposeName } from '@/domain/purposes'
 import { previewAssemblyReservation } from '@/domain/expectedOutput'
 import { QuickViewLink } from '@/ui/QuickViewLink'
-import type { AssemblyTask, ImportedComposition, ManualComposition } from '@/domain/types'
+import type { AssemblyTask, ImportedComposition, ManualComposition, PurposeDefinition } from '@/domain/types'
 import { useAdmin } from '@/ui/AdminContext'
 import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Textarea } from '@/ui/components'
 
@@ -20,6 +21,7 @@ import { AssemblyReportDialog } from '@/ui/AssemblyReportDialog'
 import { ShiftCorrectionDialog, type ShiftCorrection } from '@/ui/ShiftCorrectionDialog'
 
 type Composition = ImportedComposition | ManualComposition
+type EditInput = { compositionId: string; quantity: number; jointAssembly: boolean; comment: string; date: string }
 interface DraftItem { composition: Composition; comment?: string; jointAssembly?: boolean }
 const statusLabels = { draft: 'Черновик', pending: 'Ожидает подтверждения', confirmed: 'Подтверждено', partial: 'Выполнено частично', completed: 'Выполнено', transferred: 'Перенесено', cancelled: 'Отменено' }
 const kindLabels = { x6: '×6', mega6: 'Мега ×6', x16: '×16', x30: '×30', subscription: 'Подписка', limit: 'Лимита' }
@@ -46,6 +48,10 @@ export default function AssemblyPage() {
   const [cancelTask, setCancelTask] = useState<AssemblyTask>()
   const [cancelReason, setCancelReason] = useState('')
   const [correction, setCorrection] = useState<ShiftCorrection>()
+  const [editTask, setEditTask] = useState<AssemblyTask>()
+  const [editForm, setEditForm] = useState<{ compositionId: string; quantity: string; jointAssembly: boolean; comment: string; date: string }>()
+  const [editApproval, setEditApproval] = useState<{ taskId: string; input: EditInput; preview: ReturnType<typeof previewAssemblyReservation> }>()
+  const [editError, setEditError] = useState('')
 
   const inventory = assemblyStock(data)
   const today = format(new Date(), 'yyyy-MM-dd')
@@ -106,6 +112,78 @@ export default function AssemblyPage() {
       toast.success('Резерв подтверждён')
       switchTab('tasks')
     })
+  }
+
+  function openEditTask(task: AssemblyTask) {
+    setEditError('')
+    setEditTask(task)
+    setEditForm({ compositionId: task.compositionId, quantity: String(task.plannedQuantity), jointAssembly: Boolean(task.jointAssembly), comment: task.comment ?? '', date: task.productionDate })
+  }
+
+  function buildEditPreview(task: AssemblyTask, input: EditInput) {
+    const composition = compositions.find(({ id }) => id === input.compositionId)
+    if (!composition) return { error: 'Состав отключён или недоступен. Выберите актуальный состав.' }
+    if (!Number.isSafeInteger(input.quantity) || input.quantity <= 0) return { error: 'Количество наборов должно быть целым положительным числом.' }
+    const hasReports = task.completedQuantity > 0 || data.assemblyReports.some((report) => report.taskId === task.id)
+    if (hasReports && input.quantity < task.completedQuantity) return { error: `Количество не может быть меньше уже собранного: собрано ${task.completedQuantity} шт.` }
+    const closed = data.productionDays.find(({ date, status }) => date === input.date && status === 'closed')
+    const date = closed?.nextWorkingDate ?? input.date
+    const name = moySkladSetName(composition, data.settings.moySkladCatalog) ?? composition.name
+    const base: AssemblyTask = {
+      ...task, compositionId: composition.id, compositionKind: composition.kind, compositionSnapshot: composition.items,
+      moySkladProductId: composition.moySkladProductId, name, jointAssembly: input.jointAssembly,
+      comment: input.comment.trim() || undefined, productionDate: date,
+    }
+    let target: AssemblyTask | undefined
+    if (hasReports) {
+      const structural = composition.id !== task.compositionId || input.quantity !== task.plannedQuantity || input.jointAssembly !== Boolean(task.jointAssembly)
+      if (!structural) return { inplace: true as const }
+      const remainder = input.quantity - task.completedQuantity
+      if (remainder > 0) target = { ...base, id: 'preview-new-task', plannedQuantity: remainder, completedQuantity: 0, status: 'confirmed', createdAt: new Date().toISOString() }
+    } else {
+      target = { ...base, status: 'confirmed', plannedQuantity: input.quantity, completedQuantity: 0 }
+    }
+    if (!target) return { closeOnly: true as const }
+    // Симулируем освобождение резервов этого задания, чтобы проверить новый вариант до сохранения.
+    const freed = new Map<string, number>()
+    for (const reservation of data.reservations.filter((row) => row.assemblyTaskId === task.id && row.status === 'active')) {
+      freed.set(reservation.inventoryLotId, (freed.get(reservation.inventoryLotId) ?? 0) + (reservation.quantity - reservation.consumedQuantity))
+    }
+    const inventory = assemblyStock(data).map((lot) => freed.has(lot.id) ? { ...lot, reserved: Math.max(0, lot.reserved - (freed.get(lot.id) ?? 0)) } : lot)
+    const previewData = { ...data, inventory, expectedReservations: data.expectedReservations.filter((row) => row.assemblyTaskId !== task.id) }
+    return { target, preview: previewAssemblyReservation([target], previewData, date, today) }
+  }
+
+  async function saveEdit(input: EditInput, approval?: { moves?: string; expected?: string }) {
+    if (!editTask || busy) return
+    setBusy(true)
+    setEditError('')
+    try {
+      await updateAssemblyTask(editTask.id, input, approval)
+      toast.success('Задание обновлено')
+      setEditApproval(undefined)
+      setEditTask(undefined)
+      setEditForm(undefined)
+    } catch (error) {
+      const message = errorText(error)
+      setEditError(message)
+      toast.error(message)
+    } finally { setBusy(false) }
+  }
+
+  function submitEdit(event: FormEvent) {
+    event.preventDefault()
+    if (!editTask || !editForm || busy) return
+    const input: EditInput = { compositionId: editForm.compositionId, quantity: Number(editForm.quantity), jointAssembly: editForm.jointAssembly, comment: editForm.comment, date: editForm.date }
+    const prepared = buildEditPreview(editTask, input)
+    if ('error' in prepared) { setEditError(prepared.error ?? 'Не удалось проверить изменение'); return }
+    if ('inplace' in prepared || 'closeOnly' in prepared) { void saveEdit(input); return }
+    if (prepared.preview.shortages.length) { setEditError(prepared.preview.shortages.map(describeShortage).join(' ')); return }
+    if (prepared.preview.physical.moves.length || prepared.preview.expected.length) {
+      setEditApproval({ taskId: editTask.id, input, preview: prepared.preview })
+      return
+    }
+    void saveEdit(input)
   }
 
   function onFormSubmit(event: FormEvent, action: () => Promise<void>) {
@@ -205,7 +283,7 @@ export default function AssemblyPage() {
             </li>
           })}</ul>
           {preview.shortages.map((issue, index) => <p key={index} className="mb-2 text-sm text-danger">{describeShortage(issue)}</p>)}
-          {preview.expected.length > 0 && <ExpectedCoverage preview={preview} />}
+          {preview.expected.length > 0 && <ExpectedCoverage preview={preview} purposes={data.settings.purposes} />}
           {!preview.shortages.length && preview.physical.moves.length > 0 && <p className="notice my-3">Для запуска требуется подтвердить перенос остатков другого назначения.</p>}
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => editPlan(item.id, pendingTasks)}>Пересчитать план</Button>
@@ -251,17 +329,19 @@ export default function AssemblyPage() {
               <Button disabled={!canReport} onClick={() => setReportTask(task)}><ClipboardCheck size={17} />Отчитаться</Button>
               <Button variant="secondary" onClick={() => { setWarningText(''); setWarningTask(task) }}><AlertTriangle size={17} />Предупредить администратора</Button>
             </>}
+            {unlocked && !['completed', 'cancelled'].includes(task.status) && <Button variant="secondary" onClick={() => openEditTask(task)}>Редактировать задание</Button>}
             {unlocked && !['completed', 'cancelled'].includes(task.status) && <Button variant="ghost" onClick={() => { setCancelReason(''); setCancelTask(task) }}>Отменить остаток</Button>}
           </div>
+          {unlocked && ['completed', 'cancelled'].includes(task.status) && <p className="mt-2 text-sm text-muted">Завершённое или отменённое задание не редактируется. Для нового количества создайте задание в плане сборки: <button type="button" className="underline" onClick={() => switchTab('plan')}>перейти к плану</button>.</p>}
           {reportable.includes(task.status) && !canReport && <p className="mt-2 text-sm text-muted">{dayClosed ? 'Производственный день закрыт.' : task.productionDate > today ? 'Отчёт будет доступен в назначенную смену.' : jointSubmitted ? 'Совместный отчёт за эту смену уже отправлен.' : task.jointAssembly ? 'Для совместного отчёта нужны два активных сотрудника.' : 'Для отчёта требуется активный сотрудник.'}</p>}
         </Card>
       })}</div>}
     </section>}
     {approval && unlocked && <Modal title={approval.preview.expected.length ? 'Согласовать резерв под ожидаемый выпуск' : 'Согласовать переназначение'} onClose={() => setApproval(undefined)}>
-      {approval.preview.expected.length > 0 && <ExpectedCoverage preview={approval.preview} />}
+      {approval.preview.expected.length > 0 && <ExpectedCoverage preview={approval.preview} purposes={data.settings.purposes} />}
       {approval.preview.physical.moves.length > 0 && <>
         <h3 className="mb-2 font-semibold">Переназначение фактического стока</h3>
-        <ul className="mb-4 grid gap-2">{approval.preview.physical.moves.map(({ demand, lot, quantity }, index) => <li className="detail-line" key={index}><span>{lot.country} / {lot.coffeeName}<br /><small>{lot.purpose} → {demand.purpose}</small></span><strong>{formatNumber(quantity)} шт.</strong></li>)}</ul>
+        <ul className="mb-4 grid gap-2">{approval.preview.physical.moves.map(({ demand, lot, quantity }, index) => <li className="detail-line" key={index}><span>{lot.country} / {lot.coffeeName}<br /><small>{purposeName(data.settings.purposes, lot.purpose)} → {demand.purpose ? purposeName(data.settings.purposes, demand.purpose) : ''}</small></span><strong>{formatNumber(quantity)} шт.</strong></li>)}</ul>
       </>}
       <Button disabled={busy} onClick={() => reserve(approval.planId, approval.preview.physical.approvalKey, approval.preview.approvalKey)}>
         {approval.preview.expected.length
@@ -284,18 +364,52 @@ export default function AssemblyPage() {
         setCancelTask(undefined)
       })}><div className="notice">Отчёты останутся в истории. Неиспользованный резерв будет освобождён.</div><Field label="Причина"><Textarea required value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} /></Field><Button variant="danger" disabled={busy}>Подтвердить отмену</Button></form>
     </Modal>}
+    {editTask && editForm && unlocked && <Modal title="Редактировать задание" onClose={() => { if (!busy) { setEditTask(undefined); setEditForm(undefined); setEditError('') } }}>
+      <form className="grid gap-4" onSubmit={submitEdit}>
+        {editTask.completedQuantity > 0 && <p className="notice">По заданию уже есть отчёты. Если изменить состав, количество или совместную сборку, остаток будет закрыт, а на несобранное количество создастся новое задание. Прошлые отчёты сохранятся.</p>}
+        {editTask.status === 'pending' ? <p className="text-sm text-muted">Задание ещё в черновике плана: резерв не создаётся, дата общая для черновика.</p>
+          : editTask.completedQuantity === 0 && <p className="notice">Резерв этого задания будет освобождён и проверен заново по актуальному стоку.</p>}
+        <Field label="Состав"><select className="field-control" value={editForm.compositionId} onChange={(event) => setEditForm({ ...editForm, compositionId: event.target.value })}>
+          {!compositions.some(({ id }) => id === editForm.compositionId) && <option value={editForm.compositionId}>{editTask.name} · недоступен</option>}
+          {compositions.map((composition) => <option key={composition.id} value={composition.id}>{composition.name} · {kindLabels[composition.kind]}</option>)}
+        </select></Field>
+        <div className="form-grid">
+          <Field label="Количество наборов"><Input type="number" min={Math.max(1, editTask.completedQuantity)} step="1" required value={editForm.quantity} onChange={(event) => setEditForm({ ...editForm, quantity: event.target.value })} /></Field>
+          <Field label="Дата задания"><Input type="date" required value={editForm.date} onChange={(event) => setEditForm({ ...editForm, date: event.target.value })} /></Field>
+        </div>
+        <label className="check-filter min-h-9"><input type="checkbox" checked={editForm.jointAssembly} onChange={(event) => setEditForm({ ...editForm, jointAssembly: event.target.checked })} />Совместная сборка</label>
+        <Field label="Комментарий"><Textarea value={editForm.comment} onChange={(event) => setEditForm({ ...editForm, comment: event.target.value })} /></Field>
+        {editError && <p className="text-sm text-danger" role="alert">{editError}</p>}
+        <div className="modal-actions">
+          <Button type="button" variant="ghost" disabled={busy} onClick={() => { setEditTask(undefined); setEditForm(undefined); setEditError('') }}>Отмена</Button>
+          <Button disabled={busy}>{busy ? 'Сохраняем…' : 'Сохранить задание'}</Button>
+        </div>
+      </form>
+    </Modal>}
+    {editApproval && unlocked && <Modal title="Согласовать изменение задания" onClose={() => { if (!busy) setEditApproval(undefined) }}>
+      {editApproval.preview.expected.length > 0 && <ExpectedCoverage preview={editApproval.preview} purposes={data.settings.purposes} />}
+      {editApproval.preview.physical.moves.length > 0 && <>
+        <h3 className="mb-2 font-semibold">Переназначение фактического стока</h3>
+        <ul className="mb-4 grid gap-2">{editApproval.preview.physical.moves.map(({ demand, lot, quantity }, index) => <li className="detail-line" key={index}><span>{lot.country} / {lot.coffeeName}<br /><small>{purposeName(data.settings.purposes, lot.purpose)} → {demand.purpose ? purposeName(data.settings.purposes, demand.purpose) : ''}</small></span><strong>{formatNumber(quantity)} шт.</strong></li>)}</ul>
+      </>}
+      {editError && <p className="text-sm text-danger" role="alert">{editError}</p>}
+      <div className="modal-actions">
+        <Button variant="ghost" disabled={busy} onClick={() => setEditApproval(undefined)}>Отмена</Button>
+        <Button disabled={busy} onClick={() => void saveEdit(editApproval.input, { moves: editApproval.preview.physical.approvalKey, expected: editApproval.preview.approvalKey })}>{editApproval.preview.expected.length ? 'Подтвердить резерв под выпуск' : 'Подтвердить переназначение'}</Button>
+      </div>
+    </Modal>}
     {correction && unlocked && <ShiftCorrectionDialog edit={correction} employees={data.employees} onClose={() => setCorrection(undefined)} />}
   </>
 }
 
-function ExpectedCoverage({ preview }: { preview: ReturnType<typeof previewAssemblyReservation> }) {
+function ExpectedCoverage({ preview, purposes }: { preview: ReturnType<typeof previewAssemblyReservation>; purposes: readonly PurposeDefinition[] }) {
   return <div className="notice my-3">
     <h4 className="font-semibold">Покрытие сегодняшним выпуском</h4>
     <ul className="grid gap-2">
       {preview.expected.map(({ demand, lot, quantity }) => <li className="detail-line" key={JSON.stringify([demand.taskId, demand.item.id, lot.id])}>
         <div>
           <p>{demand.name} · не хватает {formatNumber(quantity)} шт.</p>
-          <QuickViewLink className="underline" to={`/production?task=${encodeURIComponent(lot.productionTaskId)}`}>{lot.country} / {lot.coffeeName} · {lot.purpose}</QuickViewLink>
+          <QuickViewLink className="underline" to={`/?task=${encodeURIComponent(lot.productionTaskId)}`}>{lot.country} / {lot.coffeeName} · {purposeName(purposes, lot.purpose)}</QuickViewLink>
         </div>
       </li>)}
     </ul>

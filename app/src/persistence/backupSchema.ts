@@ -3,6 +3,7 @@ import { z } from 'zod'
 const id = z.string().trim().min(1)
 const text = z.string()
 const label = z.string().trim().min(1)
+const purposeDefinition = z.strictObject({ key: label, name: label })
 const date = z.iso.date()
 const timestamp = z.iso.datetime({ offset: true })
 const count = z.number().int().nonnegative()
@@ -141,7 +142,9 @@ export const rowSchemas = {
     id: z.literal('settings'), schemaVersion: positiveCount, theme: z.enum(['light', 'dark']), adminPassword: text, updatedAt: timestamp, moySkladSyncedAt: timestamp.optional(), moySkladSnapshotId: id.optional(), moySkladSources: moySkladSourcesSchema.optional(), moySkladCatalog: moySkladCatalogSchema.optional(), moySkladUnitsPerItem: moySkladUnitsSchema.optional(), moySkladSkuSnapshot: moySkladSkuSnapshotSchema.optional(), moySkladExcludedProducts: moySkladExcludedSchema.optional(), stockFacts: stockFactsSchema.optional(),
     formats: z.array(z.looseObject({ id: formatId, name: label, coefficient, unit: z.literal('шт.') })).length(4)
       .refine((formats) => new Set(formats.map((item) => item.id)).size === 4, 'Форматы должны содержать четыре разных идентификатора'),
-    purposes: z.array(label).min(1), nonWorkingDays: z.array(date), workingOverrides: z.array(date),
+    purposes: z.array(z.union([label, purposeDefinition])).min(1)
+      .refine((items) => new Set(items.map((item) => typeof item === 'string' ? item : item.key)).size === items.length, 'Ключи назначений не должны повторяться'),
+    nonWorkingDays: z.array(date), workingOverrides: z.array(date),
     calendarSource: z.looseObject({ nonWorkingDays: z.array(date), workingDays: z.array(date) }).optional(),
   }),
 }

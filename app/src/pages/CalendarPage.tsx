@@ -13,17 +13,16 @@ import { buildShiftCalendarEntries } from '@/ui/shiftCalendarEntries'
 
 const displayDate = (date: string) => format(parseISO(date), 'dd.MM.yyyy')
 
-export default function CalendarPage() {
+// Содержимое полного календаря: используется в окне календаря на «Сегодня».
+// Отдельной вкладки больше нет; старые ссылки с датой открывают это окно.
+export function CalendarContent({ now = new Date(), initialDay }: { now?: Date; initialDay?: Date }) {
   const data = useAppData()
   const { unlocked } = useAdmin()
   const [edit, setEdit] = useState(false)
   const [day, setDay] = useState('')
   const [mode, setMode] = useState<'working' | 'closed' | 'default'>('closed')
   const [busy, setBusy] = useState(false)
-  const [params] = useSearchParams()
-  const dateParam = params.get('date')
-  const now = new Date()
-  const selectedDate = dateParam && isCalendarDate(dateParam) ? parseISO(dateParam) : undefined
+  const selectedDate = initialDay
   const monthEntries = buildShiftCalendarEntries(data, unlocked, true)
   const source = data.settings.calendarSource ?? DEFAULT_CALENDAR_SOURCE
   const sourceYears = [...new Set([...source.nonWorkingDays, ...source.workingDays].map((value) => value.slice(0, 4)))].sort()
@@ -56,8 +55,11 @@ export default function CalendarPage() {
   }, 'Источник производственного календаря обновлён')
 
   return <>
-    <PageHeader title="Календарь" description="Изготовление, сборка, дегазация и упаковка в Б/у" action={unlocked && <Button variant="secondary" onClick={() => setEdit(true)}>Настроить дни</Button>} />
-    <ShiftCalendar key={dateParam} now={now} initialDay={selectedDate} full entries={monthEntries}
+    <div className="calendar-toolbar">
+      <p className="text-sm text-muted">Изготовление, сборка, дегазация и упаковка в Б/у</p>
+      {unlocked && <Button variant="secondary" onClick={() => setEdit(true)}>Настроить дни</Button>}
+    </div>
+    <ShiftCalendar key={selectedDate ? selectedDate.toISOString() : 'today'} now={now} initialDay={selectedDate} full entries={monthEntries}
       isWorking={(date) => isWorkingDay(date, data.settings)} />
     {unlocked && edit && <Modal title="Нерабочие и рабочие дни" onClose={() => { if (!busy) setEdit(false) }}>
       <div className="grid gap-5">
@@ -89,5 +91,17 @@ export default function CalendarPage() {
         </div>
       </div>
     </Modal>}
+  </>
+}
+
+
+// Старая страница календаря (прямой адрес /calendar перенаправляет в окно на «Сегодня»).
+export default function CalendarPage() {
+  const [params] = useSearchParams()
+  const dateParam = params.get('date')
+  const selectedDate = dateParam && isCalendarDate(dateParam) ? parseISO(dateParam) : undefined
+  return <>
+    <PageHeader title="Календарь" description="Изготовление, сборка, дегазация и упаковка в Б/у" />
+    <CalendarContent initialDay={selectedDate} />
   </>
 }

@@ -62,6 +62,7 @@ export function createRepositoryApi({ pool, repository, store, origin, passwordl
     reassignInventory: [3, true],
     createAssemblyPlan: [4, true],
     confirmAssemblyPlan: [3, true],
+    updateAssemblyTask: [3, true],
     reportAssembly: [4],
     cancelAssemblyTask: [2, true],
     warnAdmin: [2],
@@ -69,9 +70,9 @@ export function createRepositoryApi({ pool, repository, store, origin, passwordl
     correctAssemblyReport: [4, true],
     correctProductionEntry: [4, true],
     updateProductionCalendar: [1, true],
-    addManualComposition: [4, true],
-    updateManualComposition: [4, true],
-    updateImportedComposition: [3, true],
+    addManualComposition: [3, true],
+    updateManualComposition: [3, true],
+    updateImportedComposition: [2, true],
     saveAlias: [3, true],
     saveImportedCompositions: [4, true],
     saveCsvCompositions: [3, true],
@@ -99,6 +100,8 @@ export function createRepositoryApi({ pool, repository, store, origin, passwordl
     readProductivity: [1, true],
     previewBackup: [1, true],
     updateSettings: [1],
+    addPurpose: [1, true],
+    renamePurpose: [2, true],
     updateStockFact: [2, true],
   }
 
@@ -174,7 +177,7 @@ export function createRepositoryApi({ pool, repository, store, origin, passwordl
     const body = await readBody(req)
     const args = JSON.parse(body)
     if (!Array.isArray(args) || args.length > arity) return reply(400, { error: 'Некорректные параметры команды' })
-    if (command === 'addManualComposition' && args.length === 4 && typeof args[3] !== 'string') {
+    if (command === 'addManualComposition' && (args.length < 3 || typeof args[2] !== 'string' || !args[2])) {
       return reply(400, { error: 'Укажите идентификатор товара МоегоСклада' })
     }
     if (command === 'createAssemblyPlan' && args[1] === null) args[1] = undefined

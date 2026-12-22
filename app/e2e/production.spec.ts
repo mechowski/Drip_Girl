@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { seedDemoData } from './seed'
 
 test('сквозной производственный сценарий с сохранением и архивом', async ({ page }) => {
   const errors: string[] = []
@@ -7,8 +8,7 @@ test('сквозной производственный сценарий с со
   await page.getByRole('button', { name: 'Войти как администратор' }).click()
 
   await page.getByRole('link', { name: 'Админпанель' }).click()
-  await page.getByRole('button', { name: 'Заполнить тестовыми данными' }).click()
-  await expect(page.getByText('Демонстрационные лоты, сток и состав добавлены')).toBeVisible()
+  await seedDemoData(page)
   await expect(page.locator('.setting-row')).toHaveCount(4)
   await page.getByRole('link', { name: 'Сток', exact: true }).click()
   await expect(page.locator('.stock-pool')).toHaveCount(4)

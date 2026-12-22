@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 8
+export const SCHEMA_VERSION = 9
 
 export type FormatId = 'drip' | 'mega' | 'smol30' | 'smol60'
 export type TaskStatus = 'open' | 'completed' | 'cancelled'
@@ -9,6 +9,14 @@ export interface FormatDefinition {
   name: string
   coefficient: number
   unit: 'шт.'
+}
+
+// Назначение хранит постоянный ключ и отдельное отображаемое название. Ключ
+// никогда не меняется при исправлении опечатки: на него ссылаются лоты, задачи,
+// сток, резервы и правила форматов, а название берётся из справочника.
+export interface PurposeDefinition {
+  key: string
+  name: string
 }
 
 export interface CalendarSource {
@@ -68,7 +76,7 @@ export interface AppSettings {
   id: 'settings'
   schemaVersion: number
   formats: FormatDefinition[]
-  purposes: string[]
+  purposes: PurposeDefinition[]
   adminPassword: string
   nonWorkingDays: string[]
   workingOverrides: string[]
@@ -431,6 +439,18 @@ export const DEFAULT_CALENDAR_SOURCE: CalendarSource = {
   workingDays: [],
 }
 
+export const DEFAULT_PURPOSES: PurposeDefinition[] = [
+  { key: 'x6', name: '×6' },
+  { key: 'x16', name: '×16' },
+  { key: 'x30', name: '×30' },
+  { key: 'stm', name: 'СТМ' },
+  { key: 'mega', name: 'Мега' },
+  { key: 'subscription', name: 'Подписка' },
+  { key: 'limit', name: 'Лимита' },
+  { key: 'smol30', name: '30 г' },
+  { key: 'smol60', name: '60 г' },
+]
+
 export const DEFAULT_SETTINGS: AppSettings = {
   id: 'settings',
   schemaVersion: SCHEMA_VERSION,
@@ -440,7 +460,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     { id: 'smol30', name: 'СМОЛ 30 г', coefficient: 0.035, unit: 'шт.' },
     { id: 'smol60', name: 'СМОЛ 60 г', coefficient: 0.07, unit: 'шт.' },
   ],
-  purposes: ['×6', '×16', '×30', 'СТМ', 'Мега', 'Подписка', 'Лимита', '30 г', '60 г'],
+  purposes: DEFAULT_PURPOSES,
   adminPassword: '1337',
   nonWorkingDays: [],
   workingOverrides: [],

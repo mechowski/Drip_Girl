@@ -43,7 +43,7 @@ test('два профиля видят выпуск, а последний ос�
     const employeeName = randomUUID().slice(0, 10)
     const set = catalogProduct('Проверка ' + employeeName, 'sets')
     const empty = await (await command(admin.request, 'exportServerBackup')).json()
-    expect(empty.schemaVersion).toBe(8)
+    expect(empty.schemaVersion).toBe(9)
     empty.data.settings[0].moySkladCatalog = { updatedAt: new Date().toISOString(), products: [catalogProduct(employeeName, 'drips'), set] }
     expect((await command(operator.request, 'importServerBackup', [empty])).status()).toBe(403)
     expect((await command(admin.request, 'importServerBackup', [{ ...empty, data: {} }])).status()).toBe(422)
@@ -67,13 +67,13 @@ test('два профиля видят выпуск, а последний ос�
     await dialog.getByLabel('Назначение 1', { exact: true }).selectOption({ label: '×16' })
     await dialog.getByRole('button', { name: 'Создать лот и задачи' }).click()
     await expect(dialog).toHaveCount(0)
-    await expect(second.getByRole('rowheader', { name: 'МойСклад / ' + employeeName })).toBeVisible({ timeout: 12000 })
+    await expect(second.getByRole('heading', { name: 'МойСклад / ' + employeeName })).toBeVisible({ timeout: 12000 })
 
     const snapshot = await (await admin.request.get('/api/repository/snapshot')).json()
     const lot = snapshot.lots.find((row: { name: string }) => row.name === employeeName)
     const task = snapshot.productionTasks.find((row: { lotId: string }) => row.lotId === lot.id)
     const button = first.locator('.lot-panel').filter({ hasText: employeeName }).getByRole('button', { name: 'Внести выпуск' })
-    await first.getByRole('link', { name: 'Производство', exact: true }).click()
+    await first.getByRole('link', { name: 'Лоты', exact: true }).click()
     await button.click()
     const release = first.getByRole('dialog', { name: 'Внести выпуск' })
     await release.getByLabel('Фактическое количество, шт.').fill('10')
@@ -84,7 +84,7 @@ test('два профиля видят выпуск, а последний ос�
     await expect(second.getByText(employeeName, { exact: false }).first()).toBeVisible({ timeout: 12000 })
 
     const input = { id: randomUUID(), country: lot.country, coffeeName: lot.name, inventoryLotId: lot.id, formatId: 'drip', quantityPerSet: 1 }
-    expect((await command(admin.request, 'addManualComposition', ['', 'limit', [input], set.id])).status()).toBe(200)
+    expect((await command(admin.request, 'addManualComposition', ['limit', [input], set.id])).status()).toBe(200)
     const work = await (await admin.request.get('/api/repository/snapshot')).json()
     const composition = work.manualCompositions.find((row: { items: Array<{ inventoryLotId: string }> }) => row.items.some(item => item.inventoryLotId === lot.id))
     const firstPlan = await command(admin.request, 'createAssemblyPlan', [[{ composition, quantity: 10 }]])

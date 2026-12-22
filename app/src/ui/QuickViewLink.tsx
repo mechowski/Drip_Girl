@@ -5,7 +5,7 @@ import { QuickViewContext, type QuickView } from './QuickViewContext'
 function getQuickView(to: string): QuickView | undefined {
   const base = new URL(to, 'https://local.invalid')
   const params = base.searchParams
-  if (base.pathname === '/production' && params.get('task')) {
+  if ((base.pathname === '/production' || base.pathname === '/') && params.get('task')) {
     return { kind: 'production', id: params.get('task')!, mode: params.get('action') === 'produce' ? 'release' : 'details' }
   }
   if (base.pathname === '/assembly') {

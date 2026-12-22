@@ -17,13 +17,13 @@ describe('атомарный производственный контур', () 
     const second = await addEmployee('Мария', 'Петрова')
     const names = ['A', 'B', 'C', 'D']
     for (const name of names) {
-      const lot = await createLot({ country: 'Страна', name, roastDate: '2026-11-02', weightKg: 2.42, degassingDays: 3, allocations: [{ formatId: 'drip', purpose: 'Лимита', weightKg: 2.42 }] })
+      const lot = await createLot({ country: 'Страна', name, roastDate: '2026-11-02', weightKg: 2.42, degassingDays: 3, allocations: [{ formatId: 'drip', purpose: 'limit', weightKg: 2.42 }] })
       const task = await db.productionTasks.where('lotId').equals(lot.id).first()
       await produce(task!.id, 100, first.id)
     }
     expect(await db.inventory.count()).toBe(4)
     const items = names.map((name) => ({ id: uid(), country: 'Страна', coffeeName: name, formatId: 'drip' as const, quantityPerSet: 4 }))
-    await addManualComposition('Тест ×16', 'limit', items, await testCatalogProduct('Тест ×16', 'sets'))
+    await addManualComposition('limit', items, await testCatalogProduct('Тест ×16', 'sets'))
     const composition = (await db.manualCompositions.toArray())[0]
     const planId = await createAssemblyPlan([{ composition, quantity: 5 }])
     await confirmAssemblyPlan(planId)
@@ -47,7 +47,7 @@ describe('атомарный производственный контур', () 
   it('откатывает весь план при нехватке одного лота', async () => {
     const employee = await addEmployee('Анна', 'Иванова')
     for (const name of ['A', 'B']) {
-      const lot = await createLot({ country: 'Страна', name, roastDate: '2026-11-02', weightKg: 1.21, degassingDays: 3, allocations: [{ formatId: 'drip', purpose: '×16', weightKg: 1.21 }] })
+      const lot = await createLot({ country: 'Страна', name, roastDate: '2026-11-02', weightKg: 1.21, degassingDays: 3, allocations: [{ formatId: 'drip', purpose: 'x16', weightKg: 1.21 }] })
       const task = await db.productionTasks.where('lotId').equals(lot.id).first()
       await produce(task!.id, name === 'A' ? 100 : 4, employee.id)
     }
@@ -61,7 +61,7 @@ describe('атомарный производственный контур', () 
 
   it('завершает задачу после изготовления и списания всего остатка', async () => {
     const employee = await addEmployee('Анна', 'Иванова')
-    const lot = await createLot({ country: 'Страна', name: 'Финальный лот', roastDate: '2026-11-02', weightKg: 1.21, degassingDays: 3, allocations: [{ formatId: 'drip', purpose: '×16', weightKg: 1.21 }] })
+    const lot = await createLot({ country: 'Страна', name: 'Финальный лот', roastDate: '2026-11-02', weightKg: 1.21, degassingDays: 3, allocations: [{ formatId: 'drip', purpose: 'x16', weightKg: 1.21 }] })
     const task = (await db.productionTasks.where('lotId').equals(lot.id).first())!
     await produce(task.id, 99, employee.id)
     expect((await db.productionTasks.get(task.id))?.status).toBe('open')

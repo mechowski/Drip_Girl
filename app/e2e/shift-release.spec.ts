@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { chooseCatalogProduct, seedCatalog } from './catalog-fixture'
+import { seedDemoData } from './seed'
 
 for (const width of [1440, 390]) {
   for (const theme of ['light', 'dark']) {
@@ -36,8 +37,7 @@ for (const width of [1440, 390]) {
       await bell.click()
       await alerts.getByRole('link', { name: 'Открыть журнал' }).click()
       await page.getByRole('button', { name: 'Настройки производства' }).click()
-      await page.getByRole('button', { name: 'Заполнить тестовыми данными' }).click()
-      await expect(page.getByText('Демонстрационные лоты, сток и состав добавлены')).toBeVisible()
+      await seedDemoData(page)
 
       await page.getByRole('link', { name: 'Сегодня', exact: true }).click()
       await page.getByRole('link', { name: 'Новый лот' }).click()
@@ -94,11 +94,12 @@ for (const width of [1440, 390]) {
       await capture('inventory')
 
       await page.setViewportSize({ width: 375, height: 812 })
-      await page.getByRole('link', { name: 'Производство', exact: true }).click()
+      await page.getByRole('link', { name: 'Лоты', exact: true }).click()
       await expect(page.getByRole('group', { name: 'Показать задачи' })).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
       await page.getByRole('button', { name: 'Ещё', exact: true }).click()
-      await expect(page.getByRole('dialog').getByRole('button', { name: 'Лоты', exact: true })).toBeVisible()
+      await expect(page.getByRole('dialog').getByRole('button', { name: 'Составы', exact: true })).toBeVisible()
+      await expect(page.getByRole('dialog').getByRole('button', { name: 'Лоты', exact: true })).toHaveCount(0)
       expect(errors).toEqual([])
     })
   }

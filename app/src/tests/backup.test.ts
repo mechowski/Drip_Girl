@@ -39,7 +39,7 @@ describe('резервная копия IndexedDB', () => {
     const mismatch = structuredClone(original)
     mismatch.data.inventory.push({
       id: 'stock', sourceLotId: 'lot', country: 'Кения', coffeeName: 'Тест', formatId: 'drip',
-      purpose: '×16', quantity: 10, reserved: 5, manufacturedAt: stamp, createdAt: stamp, inBU: false,
+      purpose: 'x16', quantity: 10, reserved: 5, manufacturedAt: stamp, createdAt: stamp, inBU: false,
     })
     await expect(importBackup(mismatch)).rejects.toThrow('не сходится резерв')
     expect((await exportBackup()).data).toEqual(original.data)
@@ -103,7 +103,7 @@ describe('резервная копия IndexedDB', () => {
     const demo = (await db.employees.toArray()).find((person) => person.isDemo)!
     await createLot({
       country: 'Кения', name: 'Рабочий лот', roastDate: '2026-11-02', weightKg: 2, degassingDays: 3,
-      responsibleId: demo.id, allocations: [{ formatId: 'drip', purpose: '×16', weightKg: 1 }],
+      responsibleId: demo.id, allocations: [{ formatId: 'drip', purpose: 'x16', weightKg: 1 }],
     })
     await expect(clearDemoData()).rejects.toThrow('Демо используется')
     expect(await db.lots.count()).toBe(5)
