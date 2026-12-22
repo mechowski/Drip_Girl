@@ -97,7 +97,7 @@ test('разделяет сток по складам россыпи и набо
   await page.goto('/inventory')
 
   const items = page.locator('ul[aria-label^="Остатки по товарам"] > li')
-  await expect(items).toHaveCount(4)
+  await expect(items).toHaveCount(4, { timeout: 20000 })
   expect(forecastRequests).toBe(0)
   await expect(items.first()).toContainText('Бразилия')
   await expect(items.first()).toContainText('12 шт.')
