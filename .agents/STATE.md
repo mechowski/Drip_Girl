@@ -21,8 +21,9 @@
 ## Проверки (22.12.2026)
 
 - `npm run lint` — ок; `npm test` — 134 теста в 15 файлах; `npm run test:server` — 32; `npm run build`; `npm run build:server`.
-- Локальный e2e: 21 прошёл, 2 серверных пропущены без `DRIP_SERVER_TEST_URL`. Серверный e2e: 2/2 на отдельном томе (`DRIP_SERVER_TEST_URL=http://localhost:3001`). Образ пересобран `DOCKER_BUILDKIT=0` (buildx упирался в песочницу).
-- Скриншоты «Было»: `audit/2026-12-22-bylo-stalo/before/` (22 кадра); «После» и PDF — `audit/2026-12-22-bylo-stalo/after/`, `audit/2026-12-22-было-стало.pdf`.
+- Локальный e2e: 21 прошёл, 2 серверных пропущены без `DRIP_SERVER_TEST_URL` (один флейк `moysklad-stock` по 5-секундному таймауту загрузки исправлен: таймаут 20 с, точечный прогон прошёл). Серверный e2e: 2/2 на отдельном томе (`DRIP_SERVER_TEST_URL=http://localhost:3001`). Образ пересобран `DOCKER_BUILDKIT=0` (buildx упирался в песочницу).
+- Серверная миграция проверена на реальной PostgreSQL: тестовая БД переведена в старые названия и `schemaVersion 8`, контейнер перезапущен; `/api/repository/snapshot` показал `schemaVersion 9` и ключ `x16` в allocations, productionTasks, inventory, productionEntries и dailyReports.
+- Скриншоты и PDF: `audit/2026-12-22-bylo-stalo/` — 22 кадра «Было», 38 «После» (22 парных + 16 after-only: окна, диалоги, combobox, старые адреса), скрипты съёмки/сборки; `audit/2026-12-22-было-стало.pdf` — 26 страниц 16:9, 56 изображений, проверено: 0 проблем вёрстки. Профиль `/tmp/drip-shots-profile` (данные мигрированы 8→9), origin `http://127.0.0.1:4174`.
 - Не запускалось: реальные МойСклад/Google Sheets (только тестовые ответы); публикация и обновление сервера.
 
 ## Открытые вопросы

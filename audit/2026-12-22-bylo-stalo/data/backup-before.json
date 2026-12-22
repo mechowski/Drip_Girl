@@ -1,0 +1,907 @@
+{
+  "schemaVersion": 8,
+  "exportedAt": "2026-12-22T18:46:18.886Z",
+  "data": {
+    "lots": [
+      {
+        "id": "9bbb2d63-bc11-4443-81a3-bf5390409dd2",
+        "country": "Бразилия",
+        "name": "Серрадо",
+        "roastDate": "2026-12-15",
+        "weightKg": 2.5,
+        "degassingDays": 3,
+        "responsibleId": "3788a469-3af2-468f-ab48-ace4876220de",
+        "createdAt": "2026-12-22T18:31:54.118Z",
+        "isDemo": true
+      },
+      {
+        "id": "ac090f32-bc32-4a19-b29c-c022c483b4e5",
+        "country": "Колумбия",
+        "name": "Уила",
+        "roastDate": "2026-12-15",
+        "weightKg": 2.5,
+        "degassingDays": 3,
+        "responsibleId": "3788a469-3af2-468f-ab48-ace4876220de",
+        "createdAt": "2026-12-22T18:31:54.116Z",
+        "isDemo": true
+      },
+      {
+        "id": "ac8e9f5c-0731-4397-9e65-95e6262c9ecd",
+        "country": "Эфиопия",
+        "name": "Гуджи",
+        "roastDate": "2026-12-15",
+        "weightKg": 2.5,
+        "degassingDays": 3,
+        "responsibleId": "3788a469-3af2-468f-ab48-ace4876220de",
+        "createdAt": "2026-12-22T18:31:54.112Z",
+        "isDemo": true
+      },
+      {
+        "id": "e1f6ad74-6245-44a0-a627-0e6554947f28",
+        "country": "Кения",
+        "name": "Ньери",
+        "roastDate": "2026-12-15",
+        "weightKg": 2.5,
+        "degassingDays": 3,
+        "responsibleId": "3788a469-3af2-468f-ab48-ace4876220de",
+        "createdAt": "2026-12-22T18:31:54.119Z",
+        "isDemo": true
+      }
+    ],
+    "allocations": [
+      {
+        "formatId": "drip",
+        "purpose": "×16",
+        "weightKg": 2.5,
+        "position": 0,
+        "id": "0a0e9329-0e37-438d-ba89-6d442efd488b",
+        "lotId": "ac090f32-bc32-4a19-b29c-c022c483b4e5",
+        "isDemo": true
+      },
+      {
+        "formatId": "drip",
+        "purpose": "×16",
+        "weightKg": 2.5,
+        "position": 0,
+        "id": "39e8d584-42ae-4a2b-bdfc-9fd42d040efe",
+        "lotId": "9bbb2d63-bc11-4443-81a3-bf5390409dd2",
+        "isDemo": true
+      },
+      {
+        "formatId": "drip",
+        "purpose": "×16",
+        "weightKg": 2.5,
+        "position": 0,
+        "id": "6743d8b2-9e6a-4377-809f-c04535724241",
+        "lotId": "e1f6ad74-6245-44a0-a627-0e6554947f28",
+        "isDemo": true
+      },
+      {
+        "formatId": "drip",
+        "purpose": "×16",
+        "weightKg": 2.5,
+        "position": 0,
+        "id": "74c6fe0f-3977-4601-9296-cf2f3a160394",
+        "lotId": "ac8e9f5c-0731-4397-9e65-95e6262c9ecd",
+        "isDemo": true
+      }
+    ],
+    "productionTasks": [
+      {
+        "id": "542a525b-f76d-4ada-84e2-22e4050d8bfc",
+        "lotId": "ac8e9f5c-0731-4397-9e65-95e6262c9ecd",
+        "formatId": "drip",
+        "purpose": "×16",
+        "sourceWeightKg": 2.5,
+        "coefficientSnapshot": 0.0121,
+        "plannedQuantity": 206,
+        "producedQuantity": 206,
+        "writtenOffKg": 0,
+        "readyDate": "2026-12-18",
+        "plannedDate": "2026-12-18",
+        "actualDegassingDays": 3,
+        "scheduleDecision": "none",
+        "approved": true,
+        "inBU": false,
+        "status": "completed",
+        "comment": "",
+        "createdAt": "2026-12-22T18:31:54.112Z",
+        "responsibleId": "3788a469-3af2-468f-ab48-ace4876220de",
+        "isDemo": true
+      },
+      {
+        "id": "75fd017e-aa64-4acb-b3dd-d743bf725ba4",
+        "lotId": "ac090f32-bc32-4a19-b29c-c022c483b4e5",
+        "formatId": "drip",
+        "purpose": "×16",
+        "sourceWeightKg": 2.5,
+        "coefficientSnapshot": 0.0121,
+        "plannedQuantity": 206,
+        "producedQuantity": 206,
+        "writtenOffKg": 0,
+        "readyDate": "2026-12-18",
+        "plannedDate": "2026-12-18",
+        "actualDegassingDays": 3,
+        "scheduleDecision": "none",
+        "approved": true,
+        "inBU": false,
+        "status": "completed",
+        "comment": "",
+        "createdAt": "2026-12-22T18:31:54.116Z",
+        "responsibleId": "3788a469-3af2-468f-ab48-ace4876220de",
+        "isDemo": true
+      },
+      {
+        "id": "c6d70aa9-52d3-4906-b350-8946adbc2e86",
+        "lotId": "e1f6ad74-6245-44a0-a627-0e6554947f28",
+        "formatId": "drip",
+        "purpose": "×16",
+        "sourceWeightKg": 2.5,
+        "coefficientSnapshot": 0.0121,
+        "plannedQuantity": 206,
+        "producedQuantity": 206,
+        "writtenOffKg": 0,
+        "readyDate": "2026-12-18",
+        "plannedDate": "2026-12-18",
+        "actualDegassingDays": 3,
+        "scheduleDecision": "none",
+        "approved": true,
+        "inBU": false,
+        "status": "completed",
+        "comment": "",
+        "createdAt": "2026-12-22T18:31:54.119Z",
+        "responsibleId": "3788a469-3af2-468f-ab48-ace4876220de",
+        "isDemo": true
+      },
+      {
+        "id": "d9da932e-9790-40f2-afc5-4863c357abac",
+        "lotId": "9bbb2d63-bc11-4443-81a3-bf5390409dd2",
+        "formatId": "drip",
+        "purpose": "×16",
+        "sourceWeightKg": 2.5,
+        "coefficientSnapshot": 0.0121,
+        "plannedQuantity": 206,
+        "producedQuantity": 206,
+        "writtenOffKg": 0,
+        "readyDate": "2026-12-18",
+        "plannedDate": "2026-12-18",
+        "actualDegassingDays": 3,
+        "scheduleDecision": "none",
+        "approved": true,
+        "inBU": false,
+        "status": "completed",
+        "comment": "",
+        "createdAt": "2026-12-22T18:31:54.118Z",
+        "responsibleId": "3788a469-3af2-468f-ab48-ace4876220de",
+        "isDemo": true
+      }
+    ],
+    "productionEntries": [
+      {
+        "id": "145118a7-5d38-4731-8c36-993909aa96f0",
+        "taskId": "c6d70aa9-52d3-4906-b350-8946adbc2e86",
+        "lotId": "e1f6ad74-6245-44a0-a627-0e6554947f28",
+        "quantity": 206,
+        "responsibleId": "3788a469-3af2-468f-ab48-ace4876220de",
+        "coefficientSnapshot": 0.0121,
+        "purposeQuantities": {
+          "×16": 206
+        },
+        "createdAt": "2026-12-22T18:31:54.120Z",
+        "comment": "Демонстрационное изготовление",
+        "isDemo": true
+      },
+      {
+        "id": "34fc1976-9303-4ade-aa4d-6c22382029fc",
+        "taskId": "75fd017e-aa64-4acb-b3dd-d743bf725ba4",
+        "lotId": "ac090f32-bc32-4a19-b29c-c022c483b4e5",
+        "quantity": 206,
+        "responsibleId": "3788a469-3af2-468f-ab48-ace4876220de",
+        "coefficientSnapshot": 0.0121,
+        "purposeQuantities": {
+          "×16": 206
+        },
+        "createdAt": "2026-12-22T18:31:54.117Z",
+        "comment": "Демонстрационное изготовление",
+        "isDemo": true
+      },
+      {
+        "id": "38e8c309-47a2-49f3-a37a-e40edec8501d",
+        "taskId": "d9da932e-9790-40f2-afc5-4863c357abac",
+        "lotId": "9bbb2d63-bc11-4443-81a3-bf5390409dd2",
+        "quantity": 206,
+        "responsibleId": "3788a469-3af2-468f-ab48-ace4876220de",
+        "coefficientSnapshot": 0.0121,
+        "purposeQuantities": {
+          "×16": 206
+        },
+        "createdAt": "2026-12-22T18:31:54.118Z",
+        "comment": "Демонстрационное изготовление",
+        "isDemo": true
+      },
+      {
+        "id": "9761642d-31fd-45b8-af7a-d60ba00aa9ed",
+        "taskId": "542a525b-f76d-4ada-84e2-22e4050d8bfc",
+        "lotId": "ac8e9f5c-0731-4397-9e65-95e6262c9ecd",
+        "quantity": 206,
+        "responsibleId": "3788a469-3af2-468f-ab48-ace4876220de",
+        "coefficientSnapshot": 0.0121,
+        "purposeQuantities": {
+          "×16": 206
+        },
+        "createdAt": "2026-12-22T18:31:54.113Z",
+        "comment": "Демонстрационное изготовление",
+        "isDemo": true
+      }
+    ],
+    "inventory": [
+      {
+        "id": "6147d60b-bd1a-4070-8a03-18e2eda90220",
+        "sourceLotId": "e1f6ad74-6245-44a0-a627-0e6554947f28",
+        "productionTaskId": "c6d70aa9-52d3-4906-b350-8946adbc2e86",
+        "productionEntryId": "145118a7-5d38-4731-8c36-993909aa96f0",
+        "country": "Кения",
+        "coffeeName": "Ньери",
+        "formatId": "drip",
+        "purpose": "×16",
+        "shared": true,
+        "quantity": 206,
+        "reserved": 8,
+        "manufacturedAt": "2026-12-22T18:31:54.120Z",
+        "createdAt": "2026-12-22T18:31:54.120Z",
+        "inBU": false,
+        "isDemo": true
+      },
+      {
+        "id": "6432c258-81d3-4634-8722-d3c5150f7376",
+        "sourceLotId": "ac090f32-bc32-4a19-b29c-c022c483b4e5",
+        "productionTaskId": "75fd017e-aa64-4acb-b3dd-d743bf725ba4",
+        "productionEntryId": "34fc1976-9303-4ade-aa4d-6c22382029fc",
+        "country": "Колумбия",
+        "coffeeName": "Уила",
+        "formatId": "drip",
+        "purpose": "×16",
+        "shared": true,
+        "quantity": 206,
+        "reserved": 8,
+        "manufacturedAt": "2026-12-22T18:31:54.117Z",
+        "createdAt": "2026-12-22T18:31:54.117Z",
+        "inBU": false,
+        "isDemo": true
+      },
+      {
+        "id": "a2bf65c4-3e48-4766-b035-50993919a55e",
+        "sourceLotId": "9bbb2d63-bc11-4443-81a3-bf5390409dd2",
+        "productionTaskId": "d9da932e-9790-40f2-afc5-4863c357abac",
+        "productionEntryId": "38e8c309-47a2-49f3-a37a-e40edec8501d",
+        "country": "Бразилия",
+        "coffeeName": "Серрадо",
+        "formatId": "drip",
+        "purpose": "×16",
+        "shared": true,
+        "quantity": 206,
+        "reserved": 8,
+        "manufacturedAt": "2026-12-22T18:31:54.118Z",
+        "createdAt": "2026-12-22T18:31:54.118Z",
+        "inBU": false,
+        "isDemo": true
+      },
+      {
+        "id": "dee83e4c-319f-445a-9aeb-a161403982c8",
+        "sourceLotId": "ac8e9f5c-0731-4397-9e65-95e6262c9ecd",
+        "productionTaskId": "542a525b-f76d-4ada-84e2-22e4050d8bfc",
+        "productionEntryId": "9761642d-31fd-45b8-af7a-d60ba00aa9ed",
+        "country": "Эфиопия",
+        "coffeeName": "Гуджи",
+        "formatId": "drip",
+        "purpose": "×16",
+        "shared": true,
+        "quantity": 206,
+        "reserved": 8,
+        "manufacturedAt": "2026-12-22T18:31:54.113Z",
+        "createdAt": "2026-12-22T18:31:54.113Z",
+        "inBU": false,
+        "isDemo": true
+      }
+    ],
+    "inventoryTransactions": [
+      {
+        "id": "0188a1f9-63a0-4c5f-a205-a62babee29ae",
+        "inventoryLotId": "6432c258-81d3-4634-8722-d3c5150f7376",
+        "type": "reserve",
+        "quantity": 8,
+        "previousQuantity": 206,
+        "newQuantity": 206,
+        "previousReserved": 0,
+        "newReserved": 8,
+        "assemblyTaskId": "ccb7ec6c-bf28-49d0-9fc0-b16fde17e2c7",
+        "author": "Администратор",
+        "createdAt": "2026-12-22T18:31:56.158Z",
+        "isDemo": true
+      },
+      {
+        "id": "195cec67-6097-4792-ad35-f50b746da3ab",
+        "inventoryLotId": "6147d60b-bd1a-4070-8a03-18e2eda90220",
+        "type": "receipt",
+        "quantity": 206,
+        "previousQuantity": 0,
+        "newQuantity": 206,
+        "author": "Иванова Анна",
+        "createdAt": "2026-12-22T18:31:54.120Z",
+        "isDemo": true
+      },
+      {
+        "id": "4fb64c4e-8821-4c8a-884d-864c48a85018",
+        "inventoryLotId": "dee83e4c-319f-445a-9aeb-a161403982c8",
+        "type": "reserve",
+        "quantity": 8,
+        "previousQuantity": 206,
+        "newQuantity": 206,
+        "previousReserved": 0,
+        "newReserved": 8,
+        "assemblyTaskId": "ccb7ec6c-bf28-49d0-9fc0-b16fde17e2c7",
+        "author": "Администратор",
+        "createdAt": "2026-12-22T18:31:56.158Z",
+        "isDemo": true
+      },
+      {
+        "id": "5085428f-d493-4405-a0d2-bec049b558b7",
+        "inventoryLotId": "a2bf65c4-3e48-4766-b035-50993919a55e",
+        "type": "reserve",
+        "quantity": 8,
+        "previousQuantity": 206,
+        "newQuantity": 206,
+        "previousReserved": 0,
+        "newReserved": 8,
+        "assemblyTaskId": "ccb7ec6c-bf28-49d0-9fc0-b16fde17e2c7",
+        "author": "Администратор",
+        "createdAt": "2026-12-22T18:31:56.158Z",
+        "isDemo": true
+      },
+      {
+        "id": "94e416bc-b045-4917-ad3f-f495b166aacf",
+        "inventoryLotId": "dee83e4c-319f-445a-9aeb-a161403982c8",
+        "type": "receipt",
+        "quantity": 206,
+        "previousQuantity": 0,
+        "newQuantity": 206,
+        "author": "Иванова Анна",
+        "createdAt": "2026-12-22T18:31:54.113Z",
+        "isDemo": true
+      },
+      {
+        "id": "b339623a-f712-4977-8091-813dab1b7e3f",
+        "inventoryLotId": "a2bf65c4-3e48-4766-b035-50993919a55e",
+        "type": "receipt",
+        "quantity": 206,
+        "previousQuantity": 0,
+        "newQuantity": 206,
+        "author": "Иванова Анна",
+        "createdAt": "2026-12-22T18:31:54.118Z",
+        "isDemo": true
+      },
+      {
+        "id": "d28cc224-7fe3-430e-8c55-d775dafe3b21",
+        "inventoryLotId": "6432c258-81d3-4634-8722-d3c5150f7376",
+        "type": "receipt",
+        "quantity": 206,
+        "previousQuantity": 0,
+        "newQuantity": 206,
+        "author": "Иванова Анна",
+        "createdAt": "2026-12-22T18:31:54.117Z",
+        "isDemo": true
+      },
+      {
+        "id": "f5b9d2f8-88e1-4ff7-9ef5-4cb764b16a95",
+        "inventoryLotId": "6147d60b-bd1a-4070-8a03-18e2eda90220",
+        "type": "reserve",
+        "quantity": 8,
+        "previousQuantity": 206,
+        "newQuantity": 206,
+        "previousReserved": 0,
+        "newReserved": 8,
+        "assemblyTaskId": "ccb7ec6c-bf28-49d0-9fc0-b16fde17e2c7",
+        "author": "Администратор",
+        "createdAt": "2026-12-22T18:31:56.158Z",
+        "isDemo": true
+      }
+    ],
+    "reservations": [
+      {
+        "id": "23d21306-9a9d-4691-8ebc-6a0052cfb493",
+        "assemblyTaskId": "ccb7ec6c-bf28-49d0-9fc0-b16fde17e2c7",
+        "compositionId": "0751b655-8ea4-4730-b77f-17e37e269a5c",
+        "compositionItemId": "bfe52295-a314-49f2-973f-a02b0aa7c64f",
+        "inventoryLotId": "6147d60b-bd1a-4070-8a03-18e2eda90220",
+        "quantity": 8,
+        "consumedQuantity": 0,
+        "status": "active",
+        "createdAt": "2026-12-22T18:31:56.158Z",
+        "isDemo": true
+      },
+      {
+        "id": "31128c89-947c-4f48-9f4e-23a52bb3d95a",
+        "assemblyTaskId": "ccb7ec6c-bf28-49d0-9fc0-b16fde17e2c7",
+        "compositionId": "0751b655-8ea4-4730-b77f-17e37e269a5c",
+        "compositionItemId": "6cfadee5-2a78-46a6-afc7-73181ccbe552",
+        "inventoryLotId": "6432c258-81d3-4634-8722-d3c5150f7376",
+        "quantity": 8,
+        "consumedQuantity": 0,
+        "status": "active",
+        "createdAt": "2026-12-22T18:31:56.158Z",
+        "isDemo": true
+      },
+      {
+        "id": "b079a7d9-7a5b-4394-82fd-04764e9463b3",
+        "assemblyTaskId": "ccb7ec6c-bf28-49d0-9fc0-b16fde17e2c7",
+        "compositionId": "0751b655-8ea4-4730-b77f-17e37e269a5c",
+        "compositionItemId": "f30c5a04-54c5-4184-a6a0-5850514c0a16",
+        "inventoryLotId": "dee83e4c-319f-445a-9aeb-a161403982c8",
+        "quantity": 8,
+        "consumedQuantity": 0,
+        "status": "active",
+        "createdAt": "2026-12-22T18:31:56.158Z",
+        "isDemo": true
+      },
+      {
+        "id": "c64fb76d-2477-4805-b263-e289903b4e14",
+        "assemblyTaskId": "ccb7ec6c-bf28-49d0-9fc0-b16fde17e2c7",
+        "compositionId": "0751b655-8ea4-4730-b77f-17e37e269a5c",
+        "compositionItemId": "aa5d2fa2-483b-46d3-8d39-f76c11fb0cc8",
+        "inventoryLotId": "a2bf65c4-3e48-4766-b035-50993919a55e",
+        "quantity": 8,
+        "consumedQuantity": 0,
+        "status": "active",
+        "createdAt": "2026-12-22T18:31:56.158Z",
+        "isDemo": true
+      }
+    ],
+    "expectedReservations": [],
+    "aliases": [],
+    "sheetConnections": [],
+    "importedCompositions": [
+      {
+        "id": "0751b655-8ea4-4730-b77f-17e37e269a5c",
+        "sheetConnectionId": "demo",
+        "sheetName": "×16",
+        "column": 1,
+        "name": "Восточная коллекция ×16",
+        "kind": "x16",
+        "items": [
+          {
+            "id": "f30c5a04-54c5-4184-a6a0-5850514c0a16",
+            "country": "Эфиопия",
+            "coffeeName": "Гуджи",
+            "formatId": "drip",
+            "quantityPerSet": 4,
+            "inventoryLotId": "ac8e9f5c-0731-4397-9e65-95e6262c9ecd"
+          },
+          {
+            "id": "6cfadee5-2a78-46a6-afc7-73181ccbe552",
+            "country": "Колумбия",
+            "coffeeName": "Уила",
+            "formatId": "drip",
+            "quantityPerSet": 4,
+            "inventoryLotId": "ac090f32-bc32-4a19-b29c-c022c483b4e5"
+          },
+          {
+            "id": "aa5d2fa2-483b-46d3-8d39-f76c11fb0cc8",
+            "country": "Бразилия",
+            "coffeeName": "Серрадо",
+            "formatId": "drip",
+            "quantityPerSet": 4,
+            "inventoryLotId": "9bbb2d63-bc11-4443-81a3-bf5390409dd2"
+          },
+          {
+            "id": "bfe52295-a314-49f2-973f-a02b0aa7c64f",
+            "country": "Кения",
+            "coffeeName": "Ньери",
+            "formatId": "drip",
+            "quantityPerSet": 4,
+            "inventoryLotId": "e1f6ad74-6245-44a0-a627-0e6554947f28"
+          }
+        ],
+        "enabled": true,
+        "metadata": {
+          "Источник": "Демонстрационные данные"
+        },
+        "importedAt": "2026-12-22T18:31:54.121Z",
+        "isDemo": true
+      }
+    ],
+    "manualCompositions": [],
+    "assemblyPlans": [
+      {
+        "id": "4ddccb6d-8a3d-493e-a4f2-824616f42fb5",
+        "date": "2026-12-22",
+        "status": "confirmed",
+        "createdAt": "2026-12-22T18:31:56.090Z",
+        "isDemo": false
+      },
+      {
+        "id": "69d4e63c-8bc1-484d-8963-6c09f0f75ea1",
+        "date": "2026-12-22",
+        "status": "draft",
+        "createdAt": "2026-12-22T18:32:00.839Z",
+        "isDemo": false
+      }
+    ],
+    "assemblyTasks": [
+      {
+        "id": "ccb7ec6c-bf28-49d0-9fc0-b16fde17e2c7",
+        "planId": "4ddccb6d-8a3d-493e-a4f2-824616f42fb5",
+        "compositionId": "0751b655-8ea4-4730-b77f-17e37e269a5c",
+        "compositionKind": "x16",
+        "compositionSnapshot": [
+          {
+            "id": "f30c5a04-54c5-4184-a6a0-5850514c0a16",
+            "country": "Эфиопия",
+            "coffeeName": "Гуджи",
+            "formatId": "drip",
+            "quantityPerSet": 4,
+            "inventoryLotId": "ac8e9f5c-0731-4397-9e65-95e6262c9ecd"
+          },
+          {
+            "id": "6cfadee5-2a78-46a6-afc7-73181ccbe552",
+            "country": "Колумбия",
+            "coffeeName": "Уила",
+            "formatId": "drip",
+            "quantityPerSet": 4,
+            "inventoryLotId": "ac090f32-bc32-4a19-b29c-c022c483b4e5"
+          },
+          {
+            "id": "aa5d2fa2-483b-46d3-8d39-f76c11fb0cc8",
+            "country": "Бразилия",
+            "coffeeName": "Серрадо",
+            "formatId": "drip",
+            "quantityPerSet": 4,
+            "inventoryLotId": "9bbb2d63-bc11-4443-81a3-bf5390409dd2"
+          },
+          {
+            "id": "bfe52295-a314-49f2-973f-a02b0aa7c64f",
+            "country": "Кения",
+            "coffeeName": "Ньери",
+            "formatId": "drip",
+            "quantityPerSet": 4,
+            "inventoryLotId": "e1f6ad74-6245-44a0-a627-0e6554947f28"
+          }
+        ],
+        "name": "Восточная коллекция ×16",
+        "plannedQuantity": 2,
+        "completedQuantity": 0,
+        "status": "confirmed",
+        "productionDate": "2026-12-22",
+        "createdAt": "2026-12-22T18:31:56.091Z",
+        "isDemo": true
+      },
+      {
+        "id": "fcf40674-1b59-421b-98ab-c48af0a94f15",
+        "planId": "69d4e63c-8bc1-484d-8963-6c09f0f75ea1",
+        "compositionId": "0751b655-8ea4-4730-b77f-17e37e269a5c",
+        "compositionKind": "x16",
+        "compositionSnapshot": [
+          {
+            "id": "f30c5a04-54c5-4184-a6a0-5850514c0a16",
+            "country": "Эфиопия",
+            "coffeeName": "Гуджи",
+            "formatId": "drip",
+            "quantityPerSet": 4,
+            "inventoryLotId": "ac8e9f5c-0731-4397-9e65-95e6262c9ecd"
+          },
+          {
+            "id": "6cfadee5-2a78-46a6-afc7-73181ccbe552",
+            "country": "Колумбия",
+            "coffeeName": "Уила",
+            "formatId": "drip",
+            "quantityPerSet": 4,
+            "inventoryLotId": "ac090f32-bc32-4a19-b29c-c022c483b4e5"
+          },
+          {
+            "id": "aa5d2fa2-483b-46d3-8d39-f76c11fb0cc8",
+            "country": "Бразилия",
+            "coffeeName": "Серрадо",
+            "formatId": "drip",
+            "quantityPerSet": 4,
+            "inventoryLotId": "9bbb2d63-bc11-4443-81a3-bf5390409dd2"
+          },
+          {
+            "id": "bfe52295-a314-49f2-973f-a02b0aa7c64f",
+            "country": "Кения",
+            "coffeeName": "Ньери",
+            "formatId": "drip",
+            "quantityPerSet": 4,
+            "inventoryLotId": "e1f6ad74-6245-44a0-a627-0e6554947f28"
+          }
+        ],
+        "name": "Восточная коллекция ×16",
+        "plannedQuantity": 1,
+        "completedQuantity": 0,
+        "status": "pending",
+        "productionDate": "2026-12-22",
+        "createdAt": "2026-12-22T18:32:00.839Z",
+        "isDemo": true
+      }
+    ],
+    "assemblyReports": [],
+    "employees": [
+      {
+        "id": "3788a469-3af2-468f-ab48-ace4876220de",
+        "firstName": "Анна",
+        "lastName": "Иванова",
+        "active": true,
+        "createdAt": "2026-12-22T18:31:54.107Z",
+        "isDemo": true
+      },
+      {
+        "id": "aba21934-a98b-4884-9868-c59313dd761a",
+        "firstName": "Мария",
+        "lastName": "Петрова",
+        "active": true,
+        "createdAt": "2026-12-22T18:31:54.110Z",
+        "isDemo": true
+      }
+    ],
+    "productionDays": [],
+    "dailyReports": [],
+    "warnings": [],
+    "adjustments": [],
+    "auditEvents": [
+      {
+        "id": "0fd7aaf1-1c09-4a41-9a66-184d1a9b25bf",
+        "action": "create",
+        "entityType": "employee",
+        "entityId": "aba21934-a98b-4884-9868-c59313dd761a",
+        "description": "Добавлен сотрудник Петрова Мария",
+        "createdAt": "2026-12-22T18:31:54.110Z",
+        "isDemo": true
+      },
+      {
+        "id": "101e2e23-5853-4ede-aa74-ed6d21b3bb83",
+        "action": "produce",
+        "entityType": "production",
+        "entityId": "75fd017e-aa64-4acb-b3dd-d743bf725ba4",
+        "description": "Изготовлено 206 шт. (Обычный дрип)",
+        "createdAt": "2026-12-22T18:31:54.117Z",
+        "isDemo": true
+      },
+      {
+        "id": "18118f81-8910-457f-af95-d8242d4bec82",
+        "action": "produce",
+        "entityType": "production",
+        "entityId": "c6d70aa9-52d3-4906-b350-8946adbc2e86",
+        "description": "Изготовлено 206 шт. (Обычный дрип)",
+        "createdAt": "2026-12-22T18:31:54.121Z",
+        "isDemo": true
+      },
+      {
+        "id": "1b1d72ad-e8b6-46e8-90fb-39bef62b554a",
+        "action": "produce",
+        "entityType": "production",
+        "entityId": "d9da932e-9790-40f2-afc5-4863c357abac",
+        "description": "Изготовлено 206 шт. (Обычный дрип)",
+        "createdAt": "2026-12-22T18:31:54.119Z",
+        "isDemo": true
+      },
+      {
+        "id": "277a4ca7-ea1e-4b7e-803b-858581508e43",
+        "action": "create",
+        "entityType": "employee",
+        "entityId": "3788a469-3af2-468f-ab48-ace4876220de",
+        "description": "Добавлен сотрудник Иванова Анна",
+        "createdAt": "2026-12-22T18:31:54.109Z",
+        "isDemo": true
+      },
+      {
+        "id": "3b6ebd2b-131e-4293-ae81-ed719ff870d6",
+        "action": "update",
+        "entityType": "settings",
+        "entityId": "settings",
+        "description": "Настройки обновлены",
+        "createdAt": "2026-12-22T18:36:59.855Z",
+        "isDemo": false
+      },
+      {
+        "id": "3c88500b-6da1-4dd3-8512-c220fff4d764",
+        "action": "update",
+        "entityType": "settings",
+        "entityId": "settings",
+        "description": "Настройки обновлены",
+        "createdAt": "2026-12-22T18:41:34.298Z",
+        "isDemo": false
+      },
+      {
+        "id": "3dfeb030-c3cb-4ab3-8df8-4ff6439c3da6",
+        "action": "produce",
+        "entityType": "production",
+        "entityId": "542a525b-f76d-4ada-84e2-22e4050d8bfc",
+        "description": "Изготовлено 206 шт. (Обычный дрип)",
+        "createdAt": "2026-12-22T18:31:54.116Z",
+        "isDemo": true
+      },
+      {
+        "id": "4c5caf3b-cf1d-41f4-88b5-806c7ff5b746",
+        "action": "create",
+        "entityType": "assembly",
+        "entityId": "4ddccb6d-8a3d-493e-a4f2-824616f42fb5",
+        "description": "План сборки: 1 заданий",
+        "createdAt": "2026-12-22T18:31:56.091Z",
+        "isDemo": false
+      },
+      {
+        "id": "5555888c-a6ad-49ea-9770-168a4d3fbb29",
+        "action": "update",
+        "entityType": "settings",
+        "entityId": "settings",
+        "description": "Настройки обновлены",
+        "createdAt": "2026-12-22T18:43:02.375Z",
+        "isDemo": false
+      },
+      {
+        "id": "851f15c7-60bd-4fab-8a3e-d7ccbaadf9f5",
+        "action": "confirm",
+        "entityType": "assembly",
+        "entityId": "4ddccb6d-8a3d-493e-a4f2-824616f42fb5",
+        "description": "План подтверждён, сток зарезервирован",
+        "createdAt": "2026-12-22T18:31:56.161Z",
+        "isDemo": false
+      },
+      {
+        "id": "871ea211-fcb7-49d5-aee7-31b2a904e32d",
+        "action": "update",
+        "entityType": "settings",
+        "entityId": "settings",
+        "description": "Настройки обновлены",
+        "createdAt": "2026-12-22T18:41:44.263Z",
+        "isDemo": false
+      },
+      {
+        "id": "96933d78-eceb-48eb-b647-4590fa55d106",
+        "action": "update",
+        "entityType": "settings",
+        "entityId": "settings",
+        "description": "Настройки обновлены",
+        "createdAt": "2026-12-22T18:45:03.245Z",
+        "isDemo": false
+      },
+      {
+        "id": "9c8f7253-22ed-4986-974b-76161866e94f",
+        "action": "update",
+        "entityType": "settings",
+        "entityId": "settings",
+        "description": "Настройки обновлены",
+        "createdAt": "2026-12-22T18:36:56.301Z",
+        "isDemo": false
+      },
+      {
+        "id": "a0d809c5-87fd-4f6a-a35d-8ce440b4578d",
+        "action": "create",
+        "entityType": "lot",
+        "entityId": "e1f6ad74-6245-44a0-a627-0e6554947f28",
+        "description": "Создан лот Кения / Ньери, 2.5 кг",
+        "createdAt": "2026-12-22T18:31:54.120Z",
+        "isDemo": true
+      },
+      {
+        "id": "bec83953-1e26-49f8-8cbb-6a6ea5642796",
+        "action": "update",
+        "entityType": "settings",
+        "entityId": "settings",
+        "description": "Настройки обновлены",
+        "createdAt": "2026-12-22T18:43:06.484Z",
+        "isDemo": false
+      },
+      {
+        "id": "d2b0585f-7e29-4603-9982-4099c2da5afc",
+        "action": "update",
+        "entityType": "settings",
+        "entityId": "settings",
+        "description": "Настройки обновлены",
+        "createdAt": "2026-12-22T18:44:55.733Z",
+        "isDemo": false
+      },
+      {
+        "id": "db30779b-8e4b-4ad4-b052-b761ded409bc",
+        "action": "create",
+        "entityType": "lot",
+        "entityId": "ac8e9f5c-0731-4397-9e65-95e6262c9ecd",
+        "description": "Создан лот Эфиопия / Гуджи, 2.5 кг",
+        "createdAt": "2026-12-22T18:31:54.112Z",
+        "isDemo": true
+      },
+      {
+        "id": "dd099f88-e229-477d-9fba-91fdaa209fad",
+        "action": "create",
+        "entityType": "lot",
+        "entityId": "9bbb2d63-bc11-4443-81a3-bf5390409dd2",
+        "description": "Создан лот Бразилия / Серрадо, 2.5 кг",
+        "createdAt": "2026-12-22T18:31:54.118Z",
+        "isDemo": true
+      },
+      {
+        "id": "e315a90c-32af-4041-987c-5230f201f23d",
+        "action": "create",
+        "entityType": "lot",
+        "entityId": "ac090f32-bc32-4a19-b29c-c022c483b4e5",
+        "description": "Создан лот Колумбия / Уила, 2.5 кг",
+        "createdAt": "2026-12-22T18:31:54.116Z",
+        "isDemo": true
+      },
+      {
+        "id": "ff4202ad-4dfb-47ff-8a31-95cbed762a08",
+        "action": "create",
+        "entityType": "assembly",
+        "entityId": "69d4e63c-8bc1-484d-8963-6c09f0f75ea1",
+        "description": "План сборки: 1 заданий",
+        "createdAt": "2026-12-22T18:32:00.839Z",
+        "isDemo": false
+      }
+    ],
+    "settings": [
+      {
+        "id": "settings",
+        "schemaVersion": 8,
+        "formats": [
+          {
+            "id": "drip",
+            "name": "Обычный дрип",
+            "coefficient": 0.0121,
+            "unit": "шт."
+          },
+          {
+            "id": "mega",
+            "name": "Мега",
+            "coefficient": 0.022,
+            "unit": "шт."
+          },
+          {
+            "id": "smol30",
+            "name": "СМОЛ 30 г",
+            "coefficient": 0.035,
+            "unit": "шт."
+          },
+          {
+            "id": "smol60",
+            "name": "СМОЛ 60 г",
+            "coefficient": 0.07,
+            "unit": "шт."
+          }
+        ],
+        "purposes": [
+          "×6",
+          "×16",
+          "×30",
+          "СТМ",
+          "Мега",
+          "Подписка",
+          "Лимита",
+          "30 г",
+          "60 г"
+        ],
+        "adminPassword": "1337",
+        "nonWorkingDays": [],
+        "workingOverrides": [],
+        "calendarSource": {
+          "nonWorkingDays": [
+            "2026-01-01",
+            "2026-01-02",
+            "2026-01-05",
+            "2026-01-06",
+            "2026-01-07",
+            "2026-01-08",
+            "2026-01-09",
+            "2026-02-23",
+            "2026-03-09",
+            "2026-05-01",
+            "2026-05-11",
+            "2026-06-12",
+            "2026-11-04",
+            "2026-12-31"
+          ],
+          "workingDays": []
+        },
+        "theme": "light",
+        "updatedAt": "2026-12-22T18:45:03.245Z"
+      }
+    ]
+  }
+}

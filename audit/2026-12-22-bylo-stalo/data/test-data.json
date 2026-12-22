@@ -1,0 +1,171 @@
+{
+  "preparedAt": "2026-12-22T18:46:20.020Z",
+  "origin": "http://127.0.0.1:4174",
+  "profile": "/tmp/drip-shots-profile",
+  "sourceBuild": "/tmp/drip-baseline-dist",
+  "backupFile": "data/backup-before.json",
+  "backupExportedAt": "2026-12-22T18:46:18.886Z",
+  "schemaVersion": 8,
+  "counts": {
+    "lots": 4,
+    "allocations": 4,
+    "productionTasks": 4,
+    "productionEntries": 4,
+    "inventory": 4,
+    "inventoryTransactions": 8,
+    "reservations": 4,
+    "expectedReservations": 0,
+    "aliases": 0,
+    "sheetConnections": 0,
+    "importedCompositions": 1,
+    "manualCompositions": 0,
+    "assemblyPlans": 2,
+    "assemblyTasks": 2,
+    "assemblyReports": 0,
+    "employees": 2,
+    "productionDays": 0,
+    "dailyReports": 0,
+    "warnings": 0,
+    "adjustments": 0,
+    "auditEvents": 21,
+    "settings": 1
+  },
+  "demo": {
+    "lots": [
+      {
+        "id": "9bbb2d63-bc11-4443-81a3-bf5390409dd2",
+        "name": "Бразилия / Серрадо",
+        "roastDate": "2026-12-15",
+        "weightKg": 2.5
+      },
+      {
+        "id": "ac090f32-bc32-4a19-b29c-c022c483b4e5",
+        "name": "Колумбия / Уила",
+        "roastDate": "2026-12-15",
+        "weightKg": 2.5
+      },
+      {
+        "id": "ac8e9f5c-0731-4397-9e65-95e6262c9ecd",
+        "name": "Эфиопия / Гуджи",
+        "roastDate": "2026-12-15",
+        "weightKg": 2.5
+      },
+      {
+        "id": "e1f6ad74-6245-44a0-a627-0e6554947f28",
+        "name": "Кения / Ньери",
+        "roastDate": "2026-12-15",
+        "weightKg": 2.5
+      }
+    ],
+    "employees": [
+      {
+        "id": "3788a469-3af2-468f-ab48-ace4876220de",
+        "name": "Иванова Анна",
+        "active": true
+      },
+      {
+        "id": "aba21934-a98b-4884-9868-c59313dd761a",
+        "name": "Петрова Мария",
+        "active": true
+      }
+    ],
+    "composition": [
+      {
+        "id": "0751b655-8ea4-4730-b77f-17e37e269a5c",
+        "name": "Восточная коллекция ×16",
+        "kind": "x16",
+        "enabled": true,
+        "isDemo": true,
+        "items": [
+          "Эфиопия / Гуджи ×4",
+          "Колумбия / Уила ×4",
+          "Бразилия / Серрадо ×4",
+          "Кения / Ньери ×4"
+        ]
+      }
+    ],
+    "inventory": [
+      {
+        "id": "6147d60b-bd1a-4070-8a03-18e2eda90220",
+        "country": "Кения",
+        "coffeeName": "Ньери",
+        "purpose": "×16",
+        "quantity": 206,
+        "reserved": 8
+      },
+      {
+        "id": "6432c258-81d3-4634-8722-d3c5150f7376",
+        "country": "Колумбия",
+        "coffeeName": "Уила",
+        "purpose": "×16",
+        "quantity": 206,
+        "reserved": 8
+      },
+      {
+        "id": "a2bf65c4-3e48-4766-b035-50993919a55e",
+        "country": "Бразилия",
+        "coffeeName": "Серрадо",
+        "purpose": "×16",
+        "quantity": 206,
+        "reserved": 8
+      },
+      {
+        "id": "dee83e4c-319f-445a-9aeb-a161403982c8",
+        "country": "Эфиопия",
+        "coffeeName": "Гуджи",
+        "purpose": "×16",
+        "quantity": 206,
+        "reserved": 8
+      }
+    ]
+  },
+  "assembly": {
+    "confirmedTasks": [
+      {
+        "id": "ccb7ec6c-bf28-49d0-9fc0-b16fde17e2c7",
+        "planId": "4ddccb6d-8a3d-493e-a4f2-824616f42fb5",
+        "name": "Восточная коллекция ×16",
+        "plannedQuantity": 2,
+        "completedQuantity": 0,
+        "productionDate": "2026-12-22",
+        "status": "confirmed",
+        "comment": null
+      }
+    ],
+    "pendingTasks": [
+      {
+        "id": "fcf40674-1b59-421b-98ab-c48af0a94f15",
+        "planId": "69d4e63c-8bc1-484d-8963-6c09f0f75ea1",
+        "name": "Восточная коллекция ×16",
+        "plannedQuantity": 1,
+        "completedQuantity": 0,
+        "productionDate": "2026-12-22",
+        "status": "pending"
+      }
+    ],
+    "draftPlans": [
+      {
+        "id": "69d4e63c-8bc1-484d-8963-6c09f0f75ea1",
+        "date": "2026-12-22",
+        "status": "draft"
+      }
+    ],
+    "activeReservations": 4,
+    "assemblyReports": 0
+  },
+  "expected": {
+    "demoLots": 4,
+    "demoEmployees": 2,
+    "importedDemoCompositions": 1,
+    "confirmedTasksWithoutReports": 1,
+    "draftPlans": 1,
+    "reports": 0
+  },
+  "notes": [
+    "Все данные — тестовые, созданы в локальном режиме (IndexedDB) через интерфейс.",
+    "Одно подтверждённое задание «Восточная коллекция ×16» на 2 набора без отчётов.",
+    "Один черновик плана «Восточная коллекция ×16» на 1 набор — для кадра «Сборка → План».",
+    "Демо-лоты уже прошли производственные операции (выпуск и сток), поэтому форма «Редактировать лот» показывает только комментарий и привязку.",
+    "Профиль /tmp/drip-shots-profile нельзя удалять: в нём данные для «После»."
+  ]
+}
