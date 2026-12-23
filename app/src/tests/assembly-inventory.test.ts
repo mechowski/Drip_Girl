@@ -44,12 +44,15 @@ describe('распределение стока по составам', () => {
     expect(compositionCapacity([item('independent', independent)], inventory, otherDemands).maximum).toBe(4)
   })
 
-  it('различает форматы даже при явном сопоставлении, а СМОЛ исключает из сборки', () => {
+  it('различает форматы даже при явном сопоставлении и не смешивает СМОЛ с дрипами', () => {
     const inventory = [stock('m', 18, { sourceLotId: 'lot', formatId: 'mega', purpose: 'mega' }), stock('d', 12, { sourceLotId: 'lot' })]
     const selected = item('selected', { inventoryLotId: 'lot', formatId: 'mega' })
     expect(compositionCapacity([selected], inventory).maximum).toBe(3)
     expect(compositionCapacity([selected], [inventory[1]]).valid).toBe(false)
-    expect(compositionCapacity([item('small', { formatId: 'smol30' })], [stock('s', 100, { formatId: 'smol30' })]).valid).toBe(false)
+    const smol = item('small', { formatId: 'smol30', quantityPerSet: 3 })
+    const smolStock = stock('s', 12, { formatId: 'smol30', purpose: 'smol30' })
+    expect(compositionCapacity([smol], [inventory[1]]).valid).toBe(false)
+    expect(compositionCapacity([smol], [smolStock], [], 'smolAssorti6').maximum).toBe(4)
   })
 
   it('объединяет одноимённые партии и не путает два неоднозначных написания', () => {

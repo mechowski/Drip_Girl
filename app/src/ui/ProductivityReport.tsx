@@ -4,11 +4,10 @@ import { formatNumber } from '@/domain/calculations'
 import { isCalendarDate } from '@/domain/calendar'
 import { employeeProductivity, moscowDayKey, type ProductivityPeriodType, type ProductivitySummary } from '@/domain/productivity'
 import { buildProductivityWorkbook, productivityFileName, productivityPeriodLabel, XLSX_MIME_TYPE } from '@/domain/productivityWorkbook'
+import { compositionKindLabel } from '@/domain/compositions'
 import type { AppData } from '@/hooks/useAppData'
 import { serverCommand, serverMode } from '@/persistence/remote'
 import { Button, Field, Input } from './components'
-
-const formatLabels: Record<string, string> = { x16: '×16', x30: '×30', x6: '×6', mega6: 'Мега ×6', subscription: 'Подписка', limit: 'Лимита', unknown: 'Формат неизвестен' }
 
 function downloadWorkbook(summary: ProductivitySummary) {
   const url = URL.createObjectURL(new Blob([buildProductivityWorkbook(summary)], { type: XLSX_MIME_TYPE }))
@@ -100,7 +99,7 @@ export function ProductivityReport({ data }: { data: AppData }) {
           {row.producedDrips > 0 && <>Изготовлено: {formatNumber(row.producedDrips)} шт.{row.assembledSets > 0 ? ' · ' : ''}</>}
           {row.assembledSets > 0 && <>Собрано: {formatNumber(row.assembledSets)} наб.</>}
         </span>
-        {Object.entries(summary.byFormat[row.employeeId] ?? {}).map(([kind, count]) => <span key={kind} className="text-sm text-muted">{formatLabels[kind] ?? kind}: {formatNumber(count)} наб.</span>)}
+        {Object.entries(summary.byFormat[row.employeeId] ?? {}).map(([kind, count]) => <span key={kind} className="text-sm text-muted">{compositionKindLabel(kind, data.settings)}: {formatNumber(count)} наб.</span>)}
       </li>)}</ul> : <p className="text-sm text-muted">За этот период нет выработки — выгрузка в Excel недоступна.</p>}
     </div>}
   </div>

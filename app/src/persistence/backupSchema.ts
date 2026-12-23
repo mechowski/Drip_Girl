@@ -109,7 +109,7 @@ export const rowSchemas = {
     kind: z.enum(['x16', 'x30']), items: z.array(compositionItem).min(1), enabled: z.boolean(), metadata: z.record(text, text), importedAt: timestamp,
   }),
   manualCompositions: z.looseObject({
-    ...created, name: label, kind: z.enum(['x6', 'mega6', 'subscription', 'limit']), items: z.array(compositionItem).min(1), enabled: z.boolean(),
+    ...created, name: label, kind: z.enum(['x6', 'mega6', 'subscription', 'limit', 'smol6', 'smolAssorti6']), items: z.array(compositionItem).min(1), enabled: z.boolean(),
     moySkladProductId: moySkladId.optional(),
   }),
   assemblyPlans: z.looseObject({ ...created, date, status: z.enum(['draft', 'confirmed']) }),

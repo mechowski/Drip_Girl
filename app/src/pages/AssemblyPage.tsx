@@ -9,7 +9,7 @@ import { useAppData } from '@/hooks/useAppData'
 import { cancelAssemblyTask, confirmAssemblyPlan, createAssemblyPlan, updateAssemblyTask, warnAdmin } from '@/persistence/actions'
 import { allocateStock, compositionCapacity, describeShortage, formatNumber, matchDemands, taskDemands } from '@/domain/calculations'
 import { assemblyStock } from '@/domain/moySkladAssemblyStock'
-import { moySkladSetName } from '@/domain/compositions'
+import { compositionKindLabel, moySkladSetName } from '@/domain/compositions'
 import { purposeName } from '@/domain/purposes'
 import { previewAssemblyReservation } from '@/domain/expectedOutput'
 import { QuickViewLink } from '@/ui/QuickViewLink'
@@ -24,7 +24,6 @@ type Composition = ImportedComposition | ManualComposition
 type EditInput = { compositionId: string; quantity: number; jointAssembly: boolean; comment: string; date: string }
 interface DraftItem { composition: Composition; comment?: string; jointAssembly?: boolean }
 const statusLabels = { draft: 'Черновик', pending: 'Ожидает подтверждения', confirmed: 'Подтверждено', partial: 'Выполнено частично', completed: 'Выполнено', transferred: 'Перенесено', cancelled: 'Отменено' }
-const kindLabels = { x6: '×6', mega6: 'Мега ×6', x16: '×16', x30: '×30', subscription: 'Подписка', limit: 'Лимита' }
 const reportable = ['confirmed', 'partial', 'transferred']
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Ошибка операции'
 const isPlanQuantity = (quantity: number) => Number.isSafeInteger(quantity) && quantity > 0
@@ -214,7 +213,7 @@ export default function AssemblyPage() {
             const short = validQuantity && quantity > capacity.maximum
             const requested = validQuantity && !short ? allocateStock([...otherDemands, ...matchDemands(composition.items, quantity, composition.kind)], inventory) : undefined
             return <Card key={composition.id} className="flex flex-col">
-              <p className="eyebrow">{kindLabels[composition.kind]}</p>
+              <p className="eyebrow">{compositionKindLabel(composition.kind, data.settings)}</p>
               <h3 className="card-title">{composition.name}</h3>
               <div className="my-4 flex flex-wrap items-end justify-between gap-2">
                 <div><strong className="text-3xl">{formatNumber(capacity.maximum)}</strong>{' '}<span className="text-sm text-muted">наборов доступно</span>
@@ -371,7 +370,7 @@ export default function AssemblyPage() {
           : editTask.completedQuantity === 0 && <p className="notice">Резерв этого задания будет освобождён и проверен заново по актуальному стоку.</p>}
         <Field label="Состав"><select className="field-control" value={editForm.compositionId} onChange={(event) => setEditForm({ ...editForm, compositionId: event.target.value })}>
           {!compositions.some(({ id }) => id === editForm.compositionId) && <option value={editForm.compositionId}>{editTask.name} · недоступен</option>}
-          {compositions.map((composition) => <option key={composition.id} value={composition.id}>{composition.name} · {kindLabels[composition.kind]}</option>)}
+          {compositions.map((composition) => <option key={composition.id} value={composition.id}>{composition.name} · {compositionKindLabel(composition.kind, data.settings)}</option>)}
         </select></Field>
         <div className="form-grid">
           <Field label="Количество наборов"><Input type="number" min={Math.max(1, editTask.completedQuantity)} step="1" required value={editForm.quantity} onChange={(event) => setEditForm({ ...editForm, quantity: event.target.value })} /></Field>

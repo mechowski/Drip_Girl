@@ -10,7 +10,7 @@ import { useAppData, type AppData } from '@/hooks/useAppData'
 import { addManualComposition, deleteComposition, linkMoySkladComposition, saveAlias, saveImportedCompositions, toggleComposition, updateImportedComposition, updateManualComposition } from '@/persistence/actions'
 import { assemblyStock } from '@/domain/moySkladAssemblyStock'
 import { available, compositionCapacity, exactCoffeeKey, formatNumber, isPrivateLabel, strictCoffeeName, uid } from '@/domain/calculations'
-import { localCsvName, matchingCsvCompositions, type CsvImportChoice } from '@/domain/compositions'
+import { canEditCompositionItemFormat, compositionItemFormatIds, compositionKindLabel, hasVariableCompositionItems, localCsvName, MANUAL_COMPOSITION_KINDS, matchingCsvCompositions, type CsvImportChoice } from '@/domain/compositions'
 import { fetchSheetCsv, listPublicSheets, parseCompositionSheet, parseLocalCompositionCsv, previewCompositionSheet, spreadsheetId, type PublicSheet } from '@/integrations/googleSheets'
 import { currentSheetConnection, selectedPublicSheets, sheetSelection } from '@/integrations/sheetSync'
 import type { CompositionItem, FormatId, ImportedComposition, ManualComposition, MoySkladProduct, SheetConnection } from '@/domain/types'
@@ -19,16 +19,24 @@ import { ProductSelector } from '@/ui/ProductSelector'
 import { Combobox, type ComboboxOption } from '@/ui/Combobox'
 import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Textarea } from '@/ui/components'
 
-const formatLabels = { x16: '×16', x30: '×30', mega6: 'Мега ×6', subscription: 'Подписка', x6: 'Дрип ×6', limit: 'Лимита' }
 type Composition = ManualComposition | ImportedComposition
 const errorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback
 
 function newItems(kind: ManualComposition['kind']): CompositionItem[] {
-  const length = kind === 'subscription' ? 6 : 1
-  const quantity = kind === 'subscription' ? 5 : kind === 'limit' ? 1 : 6
+  const length = kind === 'subscription' ? 6 : kind === 'smolAssorti6' ? 2 : 1
+  const quantity = kind === 'subscription' ? 5 : kind === 'smolAssorti6' ? 3 : kind === 'limit' ? 1 : 6
+  const formatId = compositionItemFormatIds(kind)[0] ?? 'drip'
   return Array.from({ length }, () => ({
-    id: uid(), country: '', coffeeName: '', formatId: kind === 'mega6' ? 'mega' : 'drip', quantityPerSet: quantity,
+    id: uid(), country: '', coffeeName: '', formatId, quantityPerSet: quantity,
   }))
+}
+
+function extraItem(kind: ManualComposition['kind'], previous?: CompositionItem): CompositionItem {
+  return {
+    id: uid(), country: '', coffeeName: '',
+    formatId: kind === 'smolAssorti6' ? previous?.formatId ?? 'smol30' : 'drip',
+    quantityPerSet: 1,
+  }
 }
 
 function CompositionForm({ composition, data, onClose }: { composition?: Composition; data: AppData; onClose: (saved?: boolean) => void }) {
@@ -40,7 +48,11 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
   const [items, setItems] = useState(() => composition?.items ?? newItems('x6'))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const variableItems = !imported && kind === 'limit'
+  const variableItems = !imported && hasVariableCompositionItems(kind)
+  const formatEditable = !imported && canEditCompositionItemFormat(kind)
+  const allowedFormatIds: readonly FormatId[] = imported ? ['drip', 'mega'] : compositionItemFormatIds(kind)
+  const totalQuantity = items.reduce((sum, item) => sum + (Number.isInteger(item.quantityPerSet) && item.quantityPerSet > 0 ? item.quantityPerSet : 0), 0)
+  const totalMatchesKind = imported || kind !== 'smolAssorti6' || (items.length > 0 && totalQuantity === 6)
 
   const stockByFormat = new Map<FormatId, Map<string, number>>()
   for (const batch of data.inventory) {
@@ -55,7 +67,7 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
     && lot.moySkladProductId && activeProducts.has(lot.moySkladProductId) && !excludedProducts.has(lot.moySkladProductId))
   const canKeepLot = (item: CompositionItem) => composition?.items.some((saved) =>
     saved.id === item.id && saved.inventoryLotId === item.inventoryLotId && saved.moySkladProductId === item.moySkladProductId && saved.formatId === item.formatId)
-  const canSaveItems = items.every((item) => item.inventoryLotId
+  const canSaveItems = totalMatchesKind && items.every((item) => item.inventoryLotId
     ? stockByFormat.get(item.formatId)?.has(item.inventoryLotId) || canKeepLot(item)
     : item.coffeeName && (warehouseLots.some(lot => lot.moySkladProductId === item.moySkladProductId) || canKeepLot(item)))
 
@@ -85,11 +97,11 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
   return <Modal title={composition ? 'Редактирование состава' : 'Новый ручной состав'} onClose={() => { if (!saving) onClose() }} wide>
     <form onSubmit={submit} className="grid gap-4">
       <div className="form-grid">
-        {imported ? <Field label="Тип"><Input readOnly value={formatLabels[imported.kind]} /></Field> : <Field label="Тип"><select className="field-control" value={kind} onChange={(event) => {
+        {imported ? <Field label="Тип"><Input readOnly value={compositionKindLabel(imported.kind, data.settings)} /></Field> : <Field label="Тип"><select className="field-control" value={kind} onChange={(event) => {
           const next = event.target.value as ManualComposition['kind']
           setKind(next)
           setItems(newItems(next))
-        }}><option value="x6">Обычный дрип ×6</option><option value="mega6">Мега ×6</option><option value="subscription">Подписка (6 × 5)</option><option value="limit">Лимита</option></select></Field>}
+        }}>{MANUAL_COMPOSITION_KINDS.map((value) => <option key={value} value={value}>{compositionKindLabel(value, data.settings)}</option>)}</select></Field>}
       </div>
       {!composition && catalog && <ProductSelector label="Готовый набор в МоёмСкладе" products={catalog.products}
         category="sets" value={productId} onChange={(product) => setProductId(product?.id)} allowClear disabled={saving} />}
@@ -127,13 +139,13 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
                     inventoryLotId: lot?.id, moySkladProductId: lot?.moySkladProductId ?? external?.moySkladProductId })
                 }} />
             </div>
-            <select aria-label={`Формат состава ${index + 1}`} className="field-control" disabled={!variableItems} value={item.formatId} onChange={(event) => {
+            <select aria-label={`Формат состава ${index + 1}`} className="field-control" disabled={!formatEditable} value={item.formatId} onChange={(event) => {
               const formatId = event.target.value as FormatId
               const next = { ...item, formatId }
               updateItem(item.id, item.inventoryLotId && stockByFormat.get(formatId)?.has(item.inventoryLotId) || canKeepLot(next)
                 ? next : { formatId, inventoryLotId: undefined, moySkladProductId: undefined, country: '', coffeeName: '' })
             }}>
-              {data.settings.formats.filter((entry) => entry.id === 'drip' || entry.id === 'mega').map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+              {data.settings.formats.filter((entry) => allowedFormatIds.includes(entry.id) || entry.id === item.formatId).map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
             </select>
             <Input aria-label={`Пакетов в наборе ${index + 1}`} type="number" min="1" step="1" required disabled={!variableItems} value={item.quantityPerSet || ''} onChange={(event) => updateItem(item.id, { quantityPerSet: Number(event.target.value) })} />
             {variableItems && <button type="button" className="icon-button" aria-label={`Удалить позицию ${index + 1}`} onClick={() => setItems(items.filter((entry) => entry.id !== item.id))}><Trash2 size={17} /></button>}
@@ -141,7 +153,8 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
           {!availableLots.length && !warehouseLots.length && !item.coffeeName && <p className="mt-1 text-sm text-muted">Нет доступных пакетов. Проверьте локальный выпуск или остатки МоегоСклада.</p>}
         </div>
       })}</div>
-      {variableItems && <Button type="button" variant="ghost" onClick={() => setItems([...items, ...newItems('limit')])}><Plus size={16} />Добавить позицию</Button>}
+      {variableItems && <Button type="button" variant="ghost" onClick={() => setItems([...items, extraItem(kind, items.at(-1))])}><Plus size={16} />Добавить позицию</Button>}
+      {!imported && kind === 'smolAssorti6' && <p className={`text-sm ${totalMatchesKind ? 'text-muted' : 'text-danger'}`} role="status" aria-live="polite">В наборе {totalQuantity} из 6 пакетов{totalMatchesKind ? '' : ' — измените количество в позициях, чтобы получилось 6'}</p>}
       {error && <p className="text-sm text-danger" role="alert">{error}</p>}
       <Button disabled={saving || !canSaveItems || (!imported && !composition && !productId)}>{saving ? 'Сохранение…' : 'Сохранить состав'}</Button>
     </form>
@@ -383,7 +396,7 @@ export default function CompositionsPage() {
   const setSelectedId = (id?: string) => setParams(id ? { composition: id } : {}, { replace: true })
   const compositions = [...data.importedCompositions, ...data.manualCompositions].sort((left, right) => left.name.localeCompare(right.name, 'ru'))
   const selected = compositions.find((item) => item.id === selectedId)
-  const capacity = selected && compositionCapacity(selected.items, assemblyStock(data))
+  const capacity = selected && compositionCapacity(selected.items, assemblyStock(data), [], selected.kind)
   const connection = currentSheetConnection(data.sheetConnections)
   const csvConnection = data.sheetConnections.find((entry) => entry.url === localCsvName)
   const createManual = () => setCompositionEdit('new')
@@ -433,14 +446,14 @@ export default function CompositionsPage() {
       <Card className="stock-journal"><table className="stock-table" aria-label="Составы наборов">
         <thead><tr><th scope="col">Набор</th><th scope="col">Формат</th><th scope="col">Источник</th><th scope="col">Состояние</th><th scope="col"><span className="sr-only">Действие</span></th></tr></thead>
         <tbody>{compositions.map((item) => <tr className="inventory-row" key={item.id}>
-          <th scope="row">{item.name}</th><td className="stock-date">{formatLabels[item.kind]}</td><td className="stock-destinations">{source(item)}</td>
+          <th scope="row">{item.name}</th><td className="stock-date">{compositionKindLabel(item.kind, data.settings)}</td><td className="stock-destinations">{source(item)}</td>
           <td className="stock-status"><Badge tone={item.enabled ? 'success' : 'neutral'}>{item.enabled ? 'Активен' : 'Отключён'}</Badge></td>
           <td className="stock-action"><Button size="sm" variant="secondary" onClick={() => setSelectedId(item.id)} aria-label={`Открыть состав ${item.name}`}>Открыть</Button></td>
         </tr>)}</tbody>
       </table></Card>)}
     {selected && capacity && !compositionEdit && !deleteOpen && <Modal title={selected.name} onClose={() => setSelectedId(undefined)} wide>
       <div className="grid gap-4">
-        <div><p className="text-sm text-muted">{formatLabels[selected.kind]} / {source(selected)}</p><p>Можно собрать <strong>{selected.enabled ? capacity.maximum : '—'} наб.</strong></p></div>
+        <div><p className="text-sm text-muted">{compositionKindLabel(selected.kind, data.settings)} / {source(selected)}</p><p>Можно собрать <strong>{selected.enabled ? capacity.maximum : '—'} наб.</strong></p></div>
         {productPicker('sets', 'Готовый набор в МоёмСкладе', selected.moySkladProductId)}
         <section><h3 className="mb-3 font-semibold">Ингредиенты и сток</h3>
           <ul className="composition-ingredients" role="list" aria-label="Позиции набора">{capacity.matches.map((match) => {
@@ -479,7 +492,11 @@ export default function CompositionsPage() {
         </div>}
       </div>
     </Modal>}
-    {tab === 'manual' && <Card><h2 className="card-title">Ручные форматы</h2><p className="mt-2 max-w-2xl text-muted">×6 — шесть дрипов одного лота. Мега ×6 — шесть пакетов Мега. Подписка — шесть лотов по пять дрипов. Лимита — произвольные позиции и количество.</p></Card>}
+    {tab === 'manual' && <Card><h2 className="card-title">Ручные форматы</h2><p className="mt-2 max-w-2xl text-muted">
+      {compositionKindLabel('x6', data.settings)} — шесть обычных дрипов одного лота. {compositionKindLabel('mega6', data.settings)} — шесть пакетов Мега одного лота.{' '}
+      {compositionKindLabel('subscription', data.settings)} (6 × 5) — шесть разных лотов по пять обычных дрипов. {compositionKindLabel('limit', data.settings)} — произвольные позиции и количество.{' '}
+      {compositionKindLabel('smol6', data.settings)} — шесть пакетов СМОЛ (30 г или 60 г) одного лота. {compositionKindLabel('smolAssorti6', data.settings)} — несколько позиций СМОЛ (30 г и 60 г), сумма пакетов в наборе — 6.
+    </p><p className="mt-2 max-w-2xl text-sm text-muted">Подписи назначений и названия форматов подставляются из справочников «Админпанели» и меняются вместе с ними.</p></Card>}
     {tab === 'google' && <SheetImporter connection={connection} csvConnection={csvConnection} />}
     {unlocked && compositionEdit && <CompositionForm composition={compositionEdit === 'new' ? undefined : compositionEdit} data={data} onClose={(saved) => {
       setCompositionEdit(undefined)

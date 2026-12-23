@@ -211,7 +211,7 @@ export function matchComposition(items: CompositionItem[], inventory: InventoryL
 // переименование «×16» не ломает подбор стока для наборов вида ×16.
 const assemblyPurposes: Record<string, string> = { x6: 'x6', mega6: 'mega', x16: 'x16', x30: 'x30', subscription: 'subscription', limit: 'limit' }
 
-const isAssemblyFormat = (formatId: FormatId) => formatId === 'drip' || formatId === 'mega'
+const isAssemblyFormat = (formatId: FormatId) => formatId === 'drip' || formatId === 'mega' || formatId === 'smol30' || formatId === 'smol60'
 
 export function compareStockFifo(a: InventoryLot, b: InventoryLot): number {
   return Number(Boolean(a.moySkladSkuPool)) - Number(Boolean(b.moySkladSkuPool))
@@ -229,7 +229,12 @@ export interface StockDemand {
 }
 
 export function matchDemands(items: CompositionItem[], count: number, kind?: string): StockDemand[] {
-  return items.map((item) => ({ item, quantity: item.quantityPerSet * count, purpose: kind ? assemblyPurposes[kind] : undefined }))
+  // Форматы СМОЛ всегда связаны с собственным назначением (smol30 / smol60):
+  // позиция 30 г не должна уводить сток в другое назначение и наоборот.
+  const purposeFor = (item: CompositionItem) => item.formatId === 'smol30' || item.formatId === 'smol60'
+    ? item.formatId
+    : kind ? assemblyPurposes[kind] : undefined
+  return items.map((item) => ({ item, quantity: item.quantityPerSet * count, purpose: purposeFor(item) }))
 }
 
 export function taskDemands(tasks: AssemblyTask[]): StockDemand[] {

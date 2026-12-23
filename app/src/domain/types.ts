@@ -1,6 +1,7 @@
 export const SCHEMA_VERSION = 9
 
 export type FormatId = 'drip' | 'mega' | 'smol30' | 'smol60'
+export type ManualCompositionKind = 'x6' | 'mega6' | 'subscription' | 'limit' | 'smol6' | 'smolAssorti6'
 export type TaskStatus = 'open' | 'completed' | 'cancelled'
 export type AssemblyStatus = 'draft' | 'pending' | 'confirmed' | 'partial' | 'completed' | 'transferred' | 'cancelled'
 
@@ -288,7 +289,7 @@ export interface ManualComposition {
   moySkladProductId?: string
   id: string
   name: string
-  kind: 'x6' | 'mega6' | 'subscription' | 'limit'
+  kind: ManualCompositionKind
   items: CompositionItem[]
   enabled: boolean
   createdAt: string
