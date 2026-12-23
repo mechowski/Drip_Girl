@@ -99,23 +99,23 @@ test('в админке выбирает склады и группы смоло
   await expect(panel.getByRole('button', { name: /^Склады/ })).toHaveAttribute('aria-expanded', 'true')
   await expect(panel.getByRole('button', { name: /^Группы товаров/ })).toHaveAttribute('aria-expanded', 'true')
   await expect(panel.getByRole('checkbox', { name: 'Склад смолов', exact: true })).toBeVisible()
-  await expect(panel.getByRole('checkbox', { name: 'СМОЛ 30 г', exact: true })).toBeVisible()
+  await expect(panel.getByRole('checkbox', { name: 'Продукция/Смолы/СМОЛ 30 г', exact: true })).toBeVisible()
 
   await panel.getByRole('checkbox', { name: 'Склад смолов', exact: true }).check()
-  await panel.getByRole('checkbox', { name: 'Смолы', exact: true }).check()
+  await panel.getByRole('checkbox', { name: 'Продукция/Смолы', exact: true }).check()
   await panel.getByRole('checkbox', { name: 'Включить подгруппы' }).check()
-  await expect(panel.getByRole('checkbox', { name: 'Смолы', exact: true })).toBeChecked()
+  await expect(panel.getByRole('checkbox', { name: 'Продукция/Смолы', exact: true })).toBeChecked()
 
-  await panel.getByRole('button', { name: 'Свернуть ветку «Смолы»' }).click()
-  await expect(panel.getByRole('checkbox', { name: 'СМОЛ 30 г', exact: true })).toBeHidden()
-  await panel.getByRole('button', { name: 'Развернуть ветку «Смолы»' }).click()
-  await expect(panel.getByRole('checkbox', { name: 'СМОЛ 30 г', exact: true })).toBeVisible()
+  await panel.getByRole('button', { name: 'Свернуть ветку «Смолы» (Продукция/Смолы)' }).click()
+  await expect(panel.getByRole('checkbox', { name: 'Продукция/Смолы/СМОЛ 30 г', exact: true })).toBeHidden()
+  await panel.getByRole('button', { name: 'Развернуть ветку «Смолы» (Продукция/Смолы)' }).click()
+  await expect(panel.getByRole('checkbox', { name: 'Продукция/Смолы/СМОЛ 30 г', exact: true })).toBeVisible()
 
   const groupsBranch = panel.getByRole('button', { name: /^Группы товаров/ })
   await groupsBranch.click()
-  await expect(panel.getByRole('checkbox', { name: 'Смолы', exact: true })).toBeHidden()
+  await expect(panel.getByRole('checkbox', { name: 'Продукция/Смолы', exact: true })).toBeHidden()
   await groupsBranch.click()
-  await expect(panel.getByRole('checkbox', { name: 'Смолы', exact: true })).toBeVisible()
+  await expect(panel.getByRole('checkbox', { name: 'Продукция/Смолы', exact: true })).toBeVisible()
 
   const selectedSmolsTrigger = page.getByRole('button', { name: /^Смолы: склады 1, группы 1\./ })
   await expect(selectedSmolsTrigger).toHaveText('Склады: 1 · Группы: 1')
@@ -125,8 +125,12 @@ test('в админке выбирает склады и группы смоло
   await expect(selectedSmolsTrigger).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(panel).toBeVisible()
-  await page.keyboard.press('Escape')
+  for (let step = 0; step < 40; step++) {
+    await page.keyboard.press('Tab')
+    if (!(await panel.isVisible())) break
+  }
   await expect(panel).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Предпросмотр: смолы' })).toBeFocused()
 
   await page.getByRole('button', { name: 'Сохранить выбор' }).click()
   const dialog = page.getByRole('dialog', { name: 'Сохранить источники МоегоСклада?' })
@@ -226,7 +230,7 @@ test('на ширине 375 px нижние пункты выпадающего 
   const panel = page.getByRole('group', { name: 'Склады и группы товаров · Смолы' })
   await expect(panel).toBeVisible()
 
-  const child = panel.getByRole('checkbox', { name: 'СМОЛ 60 г', exact: true })
+  const child = panel.getByRole('checkbox', { name: 'Продукция/Смолы/СМОЛ 60 г', exact: true })
   await child.scrollIntoViewIfNeeded()
   await child.check()
   await expect(child).toBeChecked()

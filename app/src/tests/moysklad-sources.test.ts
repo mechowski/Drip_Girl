@@ -5,6 +5,8 @@ import { MOYSKLAD_SOURCE_KINDS, MOYSKLAD_SOURCE_LABELS, buildMoySkladDirectoryTr
 import { moySkladStockScope } from '@/domain/moySkladAssemblyStock'
 import { db } from '@/persistence/db'
 import { migrateStoredData } from '@/persistence/migrations'
+import { moySkladSkuReport } from '@/persistence/moySkladSku'
+import { readAppSnapshot } from '@/persistence/snapshot'
 
 const group = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 const storeId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
@@ -68,6 +70,28 @@ describe('источники МоегоСклада', () => {
     expect(moySkladStockScope(legacy)).toBe(moySkladStockScope(empty))
     expect(moySkladStockScope(withSmolStore)).not.toBe(moySkladStockScope(empty))
     expect(moySkladStockScope(withSmolGroup)).not.toBe(moySkladStockScope(empty))
+  })
+
+  it('считает прежний снимок устаревшим после появления склада у смолов', async () => {
+    const timestamp = '2026-12-01T10:00:00.000Z'
+    const productId = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
+    const legacy = { ...DEFAULT_SETTINGS, moySkladSources: oldMoySkladSources } as unknown as AppSettings
+    const legacyScope = moySkladStockScope(legacy)
+    await db.open()
+    await db.settings.put({
+      ...DEFAULT_SETTINGS,
+      moySkladSources: {
+        ...completeMoySkladSources(oldMoySkladSources),
+        smols: { groups: [], storeIds: [storeId] },
+      },
+      moySkladCatalog: { updatedAt: timestamp, products: [{
+        id: productId, name: 'СМОЛ 30 г', article: '', group: 'Смолы', unit: 'шт.', type: 'product', categories: ['smols'], active: true,
+      }] },
+      moySkladSkuSnapshot: { startedAt: timestamp, fetchedAt: timestamp, scope: legacyScope, rows: [] },
+    })
+    const report = moySkladSkuReport(await readAppSnapshot())
+    expect(report.staleSnapshot).toBe(true)
+    expect(report.rows.find(row => row.id === productId)).toMatchObject({ categories: ['smols'], physical: null, available: null })
   })
 
   it('обновление Dexie со схемы 9 добавляет категорию смолов в сохранённые источники', async () => {

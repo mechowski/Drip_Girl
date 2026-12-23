@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import {
   buildMoySkladDirectoryTree,
@@ -84,19 +84,26 @@ export function MoySkladSourceTree({ title, source, groups, stores, disabled = f
     })
   }
 
+  function closeWhenFocusLeaves(event: FocusEvent<HTMLDivElement>) {
+    const next = event.relatedTarget
+    if (next instanceof Node && !event.currentTarget.contains(next)) setOpen(false)
+  }
+
   const renderGroup = (node: MoySkladDirectoryNode): ReactNode => {
     const key = `group:${node.key}`
     const hasChildren = node.children.length > 0
     const expanded = !collapsed.has(key)
     const selected = node.id ? source.groups.find(group => group.id === node.id) : undefined
+    const branchTitle = node.path === node.label ? `«${node.label}»` : `«${node.label}» (${node.path})`
     return <li key={node.key}>
       <div className="source-tree-row">
         {hasChildren ? <button type="button" className="source-tree-toggle" aria-expanded={expanded}
-          aria-label={`${expanded ? 'Свернуть' : 'Развернуть'} ветку «${node.label}»`} onClick={() => toggleCollapsed(key)}>
+          aria-label={`${expanded ? 'Свернуть' : 'Развернуть'} ветку ${branchTitle}`} onClick={() => toggleCollapsed(key)}>
           {expanded ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
         </button> : <span className="source-tree-spacer" aria-hidden="true" />}
         {node.id ? <label className="source-tree-check">
           <input type="checkbox" checked={Boolean(selected)}
+            aria-label={node.path || node.label}
             onChange={event => toggleGroup(node.id!, event.target.checked)} />
           <span title={node.path}>{node.label}</span>
         </label> : <span className="source-tree-folder" title={node.path}>{node.label}</span>}
@@ -113,7 +120,7 @@ export function MoySkladSourceTree({ title, source, groups, stores, disabled = f
     </li>
   }
 
-  return <div ref={rootRef} className="source-tree-select">
+  return <div ref={rootRef} className="source-tree-select" onBlur={closeWhenFocusLeaves}>
     <button ref={triggerRef} type="button" className="source-tree-trigger" disabled={disabled}
       aria-label={`${title}: склады ${source.storeIds.length}, группы ${source.groups.length}. Выбрать источники`}
       aria-expanded={shown} aria-controls={shown ? panelId : undefined}
@@ -133,6 +140,7 @@ export function MoySkladSourceTree({ title, source, groups, stores, disabled = f
           {stores.map(store => <li key={store.id}>
             <label className="source-tree-check">
               <input type="checkbox" checked={source.storeIds.includes(store.id)}
+                aria-label={store.path || store.name}
                 onChange={event => toggleStore(store.id, event.target.checked)} />
               <span title={store.path}>{store.name}</span>
             </label>

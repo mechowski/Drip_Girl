@@ -110,7 +110,7 @@ if (serverStorage) {
     const startedAt = new Date().toISOString()
     const { settings } = await repository.readAppSnapshot()
     const sources = Object.values(settings.moySkladSources ?? {}).filter(source => source.groups.length && source.storeIds.length)
-    if (!sources.length) throw new Error('Выберите склады для дрипов или наборов в настройках МоегоСклада')
+    if (!sources.length) throw new Error('Выберите склады для дрипов, готовых наборов или смолов в настройках МоегоСклада')
     const storeNames = await readMoySkladStoreNames([...new Set(sources.flatMap(source => source.storeIds))], token).catch(() => new Map())
     const rowsById = new Map()
     for (const source of sources) {

@@ -132,7 +132,7 @@ function MoySkladPanel({ saved, catalog, units, excludedDrips }: {
             .map(id => ({ id, name: `Недоступный склад · ${id}`, path: `Недоступный склад · ${id}` }))] : []
           return <fieldset key={kind} className="grid min-w-0 content-start gap-3 rounded-md border p-3">
             <legend className="px-1 font-semibold">{title}</legend>
-            <MoySkladSourceTree title={title} source={source} groups={groups} stores={stores}
+            <MoySkladSourceTree key={checking ? 'checking' : 'ready'} title={title} source={source} groups={groups} stores={stores}
               disabled={!result || checking} onChange={next => editSource(kind, () => next)} />
             <div><Button variant="secondary" disabled={!result || previewing || checking || !source.groups.length || !source.storeIds.length}
               onClick={() => void previewSource(kind, title)}>{previewing ? 'Загружаем…' : `Предпросмотр: ${title.toLowerCase()}`}</Button></div>
