@@ -27,14 +27,20 @@ export function MoySkladSourceTree({ title, source, groups, stores, disabled = f
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const pointerDownRef = useRef(false)
   const panelId = useId()
   const tree = useMemo(() => buildMoySkladDirectoryTree(groups), [groups])
   const shown = open && !disabled
 
   useEffect(() => {
     if (!shown) return
-    const closeOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) setOpen(false)
+    // Закрываем по клику снаружи, а не по pointerdown: иначе панель исчезает
+    // до отпускания кнопки, макет под курсором сдвигается и кнопка не получает click.
+    const closeOutside = (event: MouseEvent) => {
+      const root = rootRef.current
+      // composedPath, а не contains(event.target): React может перерисовать кликнутую
+      // иконку внутри дерева и отсоединить её до того, как click дойдёт до document.
+      if (root && !event.composedPath().includes(root)) setOpen(false)
     }
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
@@ -42,11 +48,23 @@ export function MoySkladSourceTree({ title, source, groups, stores, disabled = f
       setOpen(false)
       triggerRef.current?.focus()
     }
-    document.addEventListener('pointerdown', closeOutside)
+    const markPointerDown = () => { pointerDownRef.current = true }
+    const clearPointerDown = () => { pointerDownRef.current = false }
+    document.addEventListener('pointerdown', markPointerDown, true)
+    document.addEventListener('pointerup', clearPointerDown, true)
+    document.addEventListener('pointercancel', clearPointerDown, true)
+    document.addEventListener('keydown', clearPointerDown, true)
+    document.addEventListener('click', closeOutside)
     document.addEventListener('keydown', closeOnEscape)
+    window.addEventListener('blur', clearPointerDown)
     return () => {
-      document.removeEventListener('pointerdown', closeOutside)
+      document.removeEventListener('pointerdown', markPointerDown, true)
+      document.removeEventListener('pointerup', clearPointerDown, true)
+      document.removeEventListener('pointercancel', clearPointerDown, true)
+      document.removeEventListener('keydown', clearPointerDown, true)
+      document.removeEventListener('click', closeOutside)
       document.removeEventListener('keydown', closeOnEscape)
+      window.removeEventListener('blur', clearPointerDown)
     }
   }, [shown])
 
@@ -85,6 +103,9 @@ export function MoySkladSourceTree({ title, source, groups, stores, disabled = f
   }
 
   function closeWhenFocusLeaves(event: FocusEvent<HTMLDivElement>) {
+    // При нажатии указателем фокус уходит на внешнюю кнопку раньше её click.
+    // Не закрываем панель в этот момент, чтобы клик по кнопке не потерялся.
+    if (pointerDownRef.current) return
     const next = event.relatedTarget
     if (next instanceof Node && !event.currentTarget.contains(next)) setOpen(false)
   }
