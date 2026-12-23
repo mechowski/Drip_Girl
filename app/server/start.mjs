@@ -116,7 +116,7 @@ if (serverStorage) {
     for (const source of sources) {
       for (const row of await previewMoySkladSource(source, token, fetch, storeNames)) {
         const quantity = acceptedSkuQuantity(row, settings.moySkladUnitsPerItem?.[row.id])
-        if (rowsById.has(row.id)) throw new Error('Один товар вошёл в две категории. Разведите группы дрипов и готовых наборов.')
+        if (rowsById.has(row.id)) throw new Error('Один товар вошёл в две категории. Разведите группы дрипов, готовых наборов и смолов.')
         rowsById.set(row.id, { id: row.id, quantity, unit: row.unit, stores: row.stores })
       }
     }

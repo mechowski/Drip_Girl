@@ -221,7 +221,7 @@ it('резервирует и списывает складские дрипы �
   const storeId = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
   const group = { id: 'dddddddd-dddd-dddd-dddd-dddddddddddd', includeSubgroups: false }
   const settings = { ...DEFAULT_SETTINGS,
-    moySkladSources: { drips: { groups: [group], storeIds: [storeId] }, sets: { groups: [group], storeIds: [storeId] } },
+    moySkladSources: { drips: { groups: [group], storeIds: [storeId] }, sets: { groups: [group], storeIds: [storeId] }, smols: { groups: [], storeIds: [] } },
     moySkladCatalog: { updatedAt: time(9).toISOString(), products: (['drips', 'sets'] as const).map((category, index) => ({
       id: index ? set : drip, name: category, article: '', group: '', unit: 'шт', type: 'product', categories: [category], active: true,
     })) },

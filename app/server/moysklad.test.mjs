@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { acceptedSkuQuantity, checkMoySkladConnection, createMoySkladSetForecastReader, createSetForecastJob, createStockService, fetchMoySkladStock, HOUR, MoySkladConnectionError, previewMoySkladSource, readMoySkladHistory, validateConfig } from './moysklad.mjs'
+import { acceptedSkuQuantity, checkMoySkladConnection, createMoySkladSetForecastReader, createSetForecastJob, createStockService, fetchMoySkladCatalog, fetchMoySkladStock, HOUR, MoySkladConnectionError, previewMoySkladSource, readMoySkladHistory, validateConfig } from './moysklad.mjs'
 
 const store = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 const other = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
@@ -156,6 +156,51 @@ test('обороты читаются отдельно по складам и о
       return Response.json({ rows: [row(product), row(other)] })
     })
   assert.deepEqual(reports, [{ id: product, storeId: store, name: 'Дрип', article: '', unit: 'шт', opening: 4, income: 4, outcome: 3, closing: 5 }])
+})
+
+test('каталог смолов собирается из их собственной группы', async () => {
+  const source = { groups: [{ id: other, includeSubgroups: true }], storeIds: [store] }
+  let requests = 0
+  const products = await fetchMoySkladCatalog({
+    drips: { groups: [], storeIds: [] },
+    sets: { groups: [], storeIds: [] },
+    smols: source,
+  }, 'test-token', async (url) => {
+    requests++
+    assert.equal(url.pathname, '/api/remap/1.2/entity/assortment')
+    assert.match(url.searchParams.get('filter'), new RegExp(`productFolder=.*${other}`))
+    assert.match(url.searchParams.get('filter'), /withSubFolders=true/)
+    return Response.json({ rows: [
+      { id: product, name: 'СМОЛ 30 г', uom: { name: 'шт.' }, meta: { type: 'product' } },
+    ] })
+  })
+  assert.equal(requests, 1)
+  assert.deepEqual(products, [{
+    id: product, name: 'СМОЛ 30 г', article: '', unit: 'шт.', group: '', type: 'product', categories: ['smols'], active: true,
+  }])
+})
+
+test('остатки на дату читаются по складам, выбранным для смолов', async () => {
+  const settings = {
+    moySkladSources: { smols: { groups: [], storeIds: [store] } },
+    moySkladCatalog: { products: [{ id: product, name: 'СМОЛ 30 г', categories: ['smols'], article: '', unit: 'шт.' }] },
+  }
+  let requests = 0
+  let query
+  const rows = await readMoySkladHistory({ kind: 'stock', category: 'smols', from: '2026-12-01' }, settings, 'test-token',
+    async (url) => {
+      requests++
+      query = url
+      return Response.json({ rows: [{
+        meta: { href: `https://api.moysklad.ru/api/remap/1.2/entity/product/${product}` },
+        stockByStore: [{ meta: { href: `https://api.moysklad.ru/api/remap/1.2/entity/store/${store}` }, stock: 7 }],
+      }] })
+    })
+  assert.equal(requests, 1)
+  assert.ok(query.pathname.endsWith('/report/stock/bystore'))
+  assert.match(query.searchParams.get('filter'), new RegExp(`/store/${store}`))
+  assert.match(query.searchParams.get('filter'), /stockMode=all/)
+  assert.deepEqual(rows, [{ id: product, storeId: store, name: 'СМОЛ 30 г', article: '', unit: 'шт.', quantity: 7 }])
 })
 
 test('показывает путь и код ошибки 400 без содержимого ответа', async () => {

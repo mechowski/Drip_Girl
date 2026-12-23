@@ -1,5 +1,6 @@
 import { moySkladAppliedQuantity } from './moySkladPosting'
 import { EXTERNAL_STOCK_PURPOSE } from './purposes'
+import { MOYSKLAD_SOURCE_KINDS } from './moySkladSources'
 import type { AppSettings, AssemblyReport, AssemblyTask, CoffeeLot, InventoryLot, ProductionEntry } from './types'
 
 interface StockData {
@@ -12,10 +13,14 @@ interface StockData {
 }
 
 export function moySkladStockScope(settings: AppSettings) {
-  const sources = (['drips', 'sets'] as const).map(category => {
-    const source = settings.moySkladSources?.[category]
-    return [source?.groups.map(group => [group.id, group.includeSubgroups]).sort() ?? [], source?.storeIds.slice().sort() ?? []]
-  })
+  const sources = MOYSKLAD_SOURCE_KINDS
+    // Пока для смолов ничего не выбрано, область снимка совпадает с прежней:
+    // обновление приложения не делает уже сохранённый снимок устаревшим.
+    .filter(category => category !== 'smols' || Boolean(settings.moySkladSources?.smols?.groups.length || settings.moySkladSources?.smols?.storeIds.length))
+    .map(category => {
+      const source = settings.moySkladSources?.[category]
+      return [source?.groups.map(group => [group.id, group.includeSubgroups]).sort() ?? [], source?.storeIds.slice().sort() ?? []]
+    })
   return JSON.stringify([sources, Object.entries(settings.moySkladUnitsPerItem ?? {}).sort()])
 }
 

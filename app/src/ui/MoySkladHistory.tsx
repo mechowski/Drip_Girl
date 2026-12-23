@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { formatNumber } from '@/domain/calculations'
 import { moscowDayKey } from '@/domain/productivity'
 import { serverCommand } from '@/persistence/remote'
-import type { MoySkladSources } from '@/domain/types'
+import { MOYSKLAD_SOURCE_KINDS, MOYSKLAD_SOURCE_LABELS } from '@/domain/moySkladSources'
+import type { MoySkladSourceKind, MoySkladSources } from '@/domain/types'
 import { Button, Field, Input } from './components'
 
 interface HistoryRow {
@@ -22,8 +23,8 @@ const amount = (value?: number | null) => value == null ? 'Нет данных' 
 
 export function MoySkladHistory({ sources, onConfigure }: { sources?: MoySkladSources; onConfigure: () => void }) {
   const [kind, setKind] = useState<'stock' | 'turnover'>('stock')
-  const [category, setCategory] = useState<keyof MoySkladSources>(() =>
-    !sources?.drips?.storeIds.length && sources?.sets?.storeIds.length ? 'sets' : 'drips')
+  const [category, setCategory] = useState<MoySkladSourceKind>(() =>
+    MOYSKLAD_SOURCE_KINDS.find(kind => sources?.[kind]?.storeIds.length) ?? 'drips')
   const [from, setFrom] = useState(() => moscowDayKey(new Date().toISOString()))
   const [to, setTo] = useState(from)
   const [result, setResult] = useState<{ kind: typeof kind; rows: HistoryRow[] }>()
@@ -49,18 +50,18 @@ export function MoySkladHistory({ sources, onConfigure }: { sources?: MoySkladSo
         <option value="stock">Остаток на дату</option><option value="turnover">Обороты за период</option>
       </select></Field>
       <Field label="Товары"><select className="field-control" value={category} disabled={loading} onChange={event => {
-        setCategory(event.target.value as typeof category)
+        setCategory(event.target.value as MoySkladSourceKind)
         setResult(undefined)
         setError('')
       }}>
-        <option value="drips">Дрипы</option><option value="sets">Готовые наборы</option>
+        {MOYSKLAD_SOURCE_KINDS.map(kind => <option key={kind} value={kind}>{MOYSKLAD_SOURCE_LABELS[kind]}</option>)}
       </select></Field>
       <Field label={kind === 'stock' ? 'Дата' : 'Начало периода'}><Input type="date" required value={from} onChange={event => setFrom(event.target.value)} /></Field>
       {kind === 'turnover' && <Field label="Конец периода"><Input type="date" min={from} required value={to} onChange={event => setTo(event.target.value)} /></Field>}
       <div className="self-end"><Button disabled={loading || !storeCount}>{loading ? 'Загружаем…' : 'Показать'}</Button></div>
     </form>
     {storeCount ? <p className="text-sm text-muted">Складов в отчёте: {storeCount}</p> : <div className="grid gap-2">
-      <p className="text-sm">{category === 'drips' ? 'Для дрипов' : 'Для готовых наборов'} ещё нет сохранённых складов.</p>
+      <p className="text-sm">Для категории «{MOYSKLAD_SOURCE_LABELS[category]}» ещё нет сохранённых складов.</p>
       <div><Button type="button" variant="secondary" size="sm" onClick={onConfigure}>Выбрать склады</Button></div>
     </div>}
     {error && <p role="alert">{error}</p>}

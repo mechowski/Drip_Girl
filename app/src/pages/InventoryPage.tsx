@@ -51,6 +51,7 @@ export default function InventoryPage() {
   const showTaskTab = unlocked && serverMode()
   const posting = showTaskTab && tab === 'tasks'
   const sets = tab === 'sets'
+  const smols = tab === 'smols'
   const fact = tab === 'fact'
   const taskId = params.get('task')
   const [query, setQuery] = useState('')
@@ -145,10 +146,11 @@ export default function InventoryPage() {
 
   const heading = <>
     <PageHeader title="Сток" description="Остатки, факт в цеху, активные резервы и история партий"
-      action={unlocked && !skuMode && !sets && !fact && <Button variant="secondary" disabled={refreshing} onClick={() => void refreshStock()}>{refreshing ? 'Обновляем…' : 'Обновить сток'}</Button>} />
+      action={unlocked && !skuMode && !sets && !smols && !fact && <Button variant="secondary" disabled={refreshing} onClick={() => void refreshStock()}>{refreshing ? 'Обновляем…' : 'Обновить сток'}</Button>} />
     <nav className="tabs mb-4" aria-label="Разделы стока">
-      <button type="button" className={!posting && !sets && !fact ? 'active' : ''} aria-pressed={!posting && !sets && !fact} onClick={() => setParams({})}>Россыпь дрипов</button>
+      <button type="button" className={!posting && !sets && !smols && !fact ? 'active' : ''} aria-pressed={!posting && !sets && !smols && !fact} onClick={() => setParams({})}>Россыпь дрипов</button>
       <button type="button" className={sets ? 'active' : ''} aria-pressed={sets} onClick={() => { if (!sets) setParams({ tab: 'sets' }) }}>Наборы дрипов</button>
+      <button type="button" className={smols ? 'active' : ''} aria-pressed={smols} onClick={() => { if (!smols) setParams({ tab: 'smols' }) }}>Смолы</button>
       <button type="button" className={fact ? 'active' : ''} aria-pressed={fact} onClick={() => { if (!fact) setParams({ tab: 'fact' }) }}>Факт</button>
       {showTaskTab && <button type="button" className={posting ? 'active' : ''} aria-pressed={posting} onClick={() => { if (!posting) setParams({ tab: 'tasks' }) }}>Задачи</button>}
     </nav>
@@ -160,10 +162,16 @@ export default function InventoryPage() {
     : <Empty title="Факт по товарам недоступен" text={data.settings.moySkladCatalog
       ? 'Войдите как администратор, чтобы изменять факт по товарам.'
       : 'Загрузите словарь и остатки МоегоСклада в серверном режиме.'} />}</>
-  const category = sets ? 'sets' : 'drips'
+  const category = smols ? 'smols' : sets ? 'sets' : 'drips'
   const skuStock = unlocked && skuMode ? <MoySkladSkuStock key={category} data={data} category={category} /> : null
-  if (sets) return <>{heading}{skuStock ?? <Empty title="Остатки наборов недоступны"
-    text={skuMode ? 'Войдите как администратор, чтобы посмотреть остатки наборов.' : 'Остатки готовых наборов загружаются из МоегоСклада в серверном режиме.'} />}</>
+  if (sets || smols) {
+    const title = sets ? 'Остатки наборов недоступны' : 'Остатки смолов недоступны'
+    const text = skuMode
+      ? `Войдите как администратор, чтобы посмотреть остатки ${sets ? 'наборов' : 'смолов'}.`
+      : sets ? 'Остатки готовых наборов загружаются из МоегоСклада в серверном режиме.'
+        : 'Остатки смолов загружаются из МоегоСклада в серверном режиме.'
+    return <>{heading}{skuStock ?? <Empty title={title} text={text} />}</>
+  }
 
   return <>
     {heading}

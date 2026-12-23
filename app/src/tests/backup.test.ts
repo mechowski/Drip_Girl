@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { db, exportBackup, importBackup, tableNames, validateBackup } from '@/persistence/db'
 import { addEmployee, clearDemoData, seedDemoData } from '@/persistence/repository'
 import { createTestLot as createLot } from './catalogFixture'
-import { DEFAULT_SETTINGS, SCHEMA_VERSION, type CoffeeLot, type ProductionTask } from '@/domain/types'
+import { DEFAULT_SETTINGS, SCHEMA_VERSION, type AppSettings, type CoffeeLot, type ProductionTask } from '@/domain/types'
 
 const stamp = '2026-01-07T14:00:00.000Z'
 const legacyLot: CoffeeLot = {
@@ -56,6 +56,28 @@ describe('резервная копия IndexedDB', () => {
     expect(() => validateBackup(original)).toThrow('moySkladLink')
     ;(original.data.assemblyReports[0] as Record<string, unknown>).moySkladLink = 'https://online.moysklad.ru/app/#processing'
     expect(validateBackup(original)).toEqual(original)
+  })
+
+  it('дополняет старую копию схемой 10 без категории смолов и принимает новые источники', async () => {
+    await db.open()
+    const old = structuredClone(await exportBackup()) as unknown as { schemaVersion: number; data: Record<string, unknown[]> }
+    const storeId = '11111111-1111-1111-1111-111111111111'
+    const productId = '22222222-2222-2222-2222-222222222222'
+    const oldSources = { drips: { groups: [], storeIds: [] }, sets: { groups: [], storeIds: [] } }
+    old.schemaVersion = 9
+    ;(old.data.settings[0] as Record<string, unknown>).moySkladSources = oldSources
+    await importBackup(old)
+    const imported = (await db.settings.get('settings'))!
+    expect(imported.schemaVersion).toBe(SCHEMA_VERSION)
+    expect(imported.moySkladSources).toEqual({ ...oldSources, smols: { groups: [], storeIds: [] } })
+
+    const current = await exportBackup()
+    const settings = current.data.settings[0] as AppSettings
+    settings.moySkladSources = { ...imported.moySkladSources!, smols: { groups: [], storeIds: [storeId] } }
+    settings.moySkladCatalog = { updatedAt: stamp, products: [{
+      id: productId, name: 'СМОЛ 30 г', article: '', group: 'Смолы', unit: 'шт.', type: 'product', categories: ['smols'], active: true,
+    }] }
+    expect(validateBackup(current)).toEqual(current)
   })
 
   it('восстанавливает схему 2, отдельную дату Б/у и историю', async () => {

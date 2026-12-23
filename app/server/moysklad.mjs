@@ -6,6 +6,7 @@ export const HOUR = 60 * 60 * 1000
 const endpoint = 'https://api.moysklad.ru/api/remap/1.2/report/stock/bystore/current'
 const externalId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const formats = new Set(['drip', 'mega', 'smol30', 'smol60'])
+const sourceKinds = ['drips', 'sets', 'smols']
 
 export function validateConfig(config) {
   if (config?.accounting !== 'physical-excludes-local-movements' || !Array.isArray(config.stores) ||
@@ -195,10 +196,10 @@ async function readCatalogGroup(source, token, fetchImpl) {
 
 export async function fetchMoySkladCatalog(sources, token, fetchImpl = fetch) {
   const catalog = new Map()
-  if (!sources || !['drips', 'sets'].some(kind => sources[kind]?.groups.length)) {
+  if (!sources || !sourceKinds.some(kind => sources[kind]?.groups.length)) {
     throw new MoySkladConnectionError('Сохраните группы в настройках МоегоСклада')
   }
-  for (const kind of ['drips', 'sets']) {
+  for (const kind of sourceKinds) {
     if (!sources[kind]?.groups.length) continue
     for (const item of await readCatalogGroup(sources[kind], token, fetchImpl)) {
       const categories = [...(catalog.get(item.id)?.categories ?? []), kind]
@@ -311,7 +312,7 @@ const moscowHeaders = date => ({ 'X-Lognex-Accept-Timezone': moscowTime(date).to
 export async function readMoySkladHistory(options, settings, token, fetchImpl = fetch) {
   if (!token?.trim()) throw new MoySkladConnectionError('Задайте MOYSKLAD_TOKEN в локальном .env и перезапустите приложение')
   const { kind, category, from, to } = options ?? {}
-  if (!['stock', 'turnover'].includes(kind) || !['drips', 'sets'].includes(category) ||
+  if (!['stock', 'turnover'].includes(kind) || !sourceKinds.includes(category) ||
       !reportDate(from) || (kind === 'turnover' && (!reportDate(to) || from > to))) {
     throw new MoySkladConnectionError('Укажите корректный период и тип товаров')
   }

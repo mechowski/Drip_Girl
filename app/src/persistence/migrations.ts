@@ -1,6 +1,7 @@
 import { db } from './db'
 import { SCHEMA_VERSION, type AppSettings, type DailyReport, type ExpectedReservation, type InventoryLot, type InventoryTransaction, type LotAllocation, type ProductionEntry, type ProductionTask } from '@/domain/types'
 import { migrateLegacyPurposes } from '@/domain/purposes'
+import { completeMoySkladSources } from '@/domain/moySkladSources'
 
 // Серверное хранилище не проходит миграции Dexie: при старте переводим
 // сохранённые назначения старого формата (названия) в постоянные ключи.
@@ -18,7 +19,11 @@ export async function migrateStoredData(): Promise<boolean> {
       inventoryTransactions: await db.inventoryTransactions.toArray() as InventoryTransaction[],
       dailyReports: await db.dailyReports.toArray() as DailyReport[],
     })
-    await db.settings.put({ ...(migrated.settings as AppSettings), id: 'settings', schemaVersion: SCHEMA_VERSION })
+    const settings = migrated.settings as AppSettings
+    await db.settings.put({
+      ...settings, id: 'settings', schemaVersion: SCHEMA_VERSION,
+      ...(settings.moySkladSources && { moySkladSources: completeMoySkladSources(settings.moySkladSources) }),
+    })
     if (migrated.allocations) await db.table('allocations').bulkPut(migrated.allocations)
     if (migrated.productionTasks) await db.table('productionTasks').bulkPut(migrated.productionTasks)
     if (migrated.inventory) await db.table('inventory').bulkPut(migrated.inventory)

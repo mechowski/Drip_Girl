@@ -96,7 +96,7 @@ test('переименованные в админке теги одинаков
   await chooseLot(page, 1, 'Лимит дрип')
   await chooseCatalogProduct(page, 'Готовый набор в МоёмСкладе', 'Набор тег')
   await page.getByRole('button', { name: 'Сохранить состав' }).click()
-  await expect(page.getByText('Состав сохранён')).toBeVisible()
+  await expect(page.getByText('Состав сохранён').last()).toBeVisible()
 
   const row = page.getByRole('row').filter({ hasText: 'Набор тег' })
   await expect(row.locator('.stock-date')).toHaveText('Лимитка')
@@ -254,7 +254,7 @@ test('Смол ×6 и Смол ассорти ×6 создаются, привя
     const report = page.getByRole('dialog', { name: `Отчёт: ${name}` })
     await report.getByLabel('Сборщик').selectOption({ label: 'Иванова Анна' })
     await report.getByRole('button', { name: 'Отправить отчёт' }).click()
-    await expect(page.getByText('Отчёт принят, сток списан по FIFO')).toBeVisible()
+    await expect(page.getByText('Отчёт принят, сток списан по FIFO').last()).toBeVisible()
   }
 
   await goTo(page, 'Сток')

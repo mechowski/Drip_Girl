@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 9
+export const SCHEMA_VERSION = 10
 
 export type FormatId = 'drip' | 'mega' | 'smol30' | 'smol60'
 export type ManualCompositionKind = 'x6' | 'mega6' | 'subscription' | 'limit' | 'smol6' | 'smolAssorti6'
@@ -30,9 +30,11 @@ export interface MoySkladSource {
   storeIds: string[]
 }
 
-export type MoySkladSources = Record<'drips' | 'sets', MoySkladSource>
+export type MoySkladSourceKind = 'drips' | 'sets' | 'smols'
 
-export type CatalogCategory = keyof MoySkladSources
+export type MoySkladSources = Record<MoySkladSourceKind, MoySkladSource>
+
+export type CatalogCategory = MoySkladSourceKind
 
 export interface MoySkladProduct {
   id: string

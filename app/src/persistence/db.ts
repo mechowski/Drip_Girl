@@ -6,6 +6,7 @@ import { isSingleLotSet, moySkladSetName, singleLotSetName } from '@/domain/comp
 import { backupEnvelope, rowSchemas } from './backupSchema'
 import { DEFAULT_SETTINGS, SCHEMA_VERSION, type AdminAdjustment, type AppSettings, type AssemblyPlan, type AssemblyReport, type AssemblyTask, type AuditEvent, type BackupData, type CoffeeAlias, type CoffeeLot, type DailyReport, type Employee, type ExpectedReservation, type ImportedComposition, type InventoryLot, type InventoryTransaction, type LotAllocation, type ManualComposition, type ProductionDay, type ProductionEntry, type ProductionTask, type SheetConnection, type StockReservation, type Warning } from '@/domain/types'
 import { migrateLegacyPurposes } from '@/domain/purposes'
+import { completeMoySkladSources } from '@/domain/moySkladSources'
 
 export class DripGirlDB extends Dexie {
   lots!: Table<CoffeeLot, string>
@@ -114,6 +115,10 @@ export class DripGirlDB extends Dexie {
       await transaction.table('inventoryTransactions').bulkPut(migrated.inventoryTransactions ?? [])
       await transaction.table('dailyReports').bulkPut(migrated.dailyReports ?? [])
     })
+    this.version(10).stores({}).upgrade(async (transaction) => {
+      const table = transaction.table('settings')
+      await table.put(normalizeSettings(await table.get('settings')))
+    })
     this.on('populate', () => this.settings.add(DEFAULT_SETTINGS))
   }
 }
@@ -128,7 +133,10 @@ function withSingleLotName(composition: ManualComposition): ManualComposition {
 }
 
 function normalizeSettings(settings?: Partial<AppSettings>): AppSettings {
-  return { ...DEFAULT_SETTINGS, ...settings, id: 'settings', schemaVersion: SCHEMA_VERSION }
+  const normalized = { ...DEFAULT_SETTINGS, ...settings, id: 'settings' as const, schemaVersion: SCHEMA_VERSION }
+  return normalized.moySkladSources
+    ? { ...normalized, moySkladSources: completeMoySkladSources(normalized.moySkladSources) }
+    : normalized
 }
 
 function migrateProduction(settings: AppSettings, lots: CoffeeLot[], tasks: ProductionTask[], inventory: InventoryLot[]) {

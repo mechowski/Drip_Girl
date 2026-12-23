@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { formatNumber } from '@/domain/calculations'
+import { MOYSKLAD_SOURCE_LABELS } from '@/domain/moySkladSources'
 import { formatStockFactDate, normalizeStockFact, stockFactAmounts, stockFactType } from '@/domain/stockFacts'
 import type { CatalogCategory, StockFact } from '@/domain/types'
 import type { AppData } from '@/hooks/useAppData'
@@ -12,7 +13,7 @@ import { serverCommand, serverMode } from '@/persistence/remote'
 import { Button, Card, Field, Input, Modal } from './components'
 
 type StockRow = MoySkladSkuReport['rows'][number]
-const categoryLabels: Record<CatalogCategory, string> = { sets: 'Готовые наборы', drips: 'Дрипы' }
+const categoryLabels: Record<CatalogCategory, string> = MOYSKLAD_SOURCE_LABELS
 const moment = (value: string) => new Date(value).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })
 const amountLabel = (value: number | null) => value === null ? 'Нет данных' : `${formatNumber(value)} шт.`
 

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { catalogProduct, chooseCatalogProduct } from './catalog-fixture'
+import { SCHEMA_VERSION } from '../src/domain/types'
 
 const base = process.env.DRIP_SERVER_TEST_URL
 test.skip(!base, 'Требуется отдельная пустая БД Docker для приёмки')
@@ -43,7 +44,7 @@ test('два профиля видят выпуск, а последний ос�
     const employeeName = randomUUID().slice(0, 10)
     const set = catalogProduct('Проверка ' + employeeName, 'sets')
     const empty = await (await command(admin.request, 'exportServerBackup')).json()
-    expect(empty.schemaVersion).toBe(9)
+    expect(empty.schemaVersion).toBe(SCHEMA_VERSION)
     empty.data.settings[0].moySkladCatalog = { updatedAt: new Date().toISOString(), products: [catalogProduct(employeeName, 'drips'), set] }
     expect((await command(operator.request, 'importServerBackup', [empty])).status()).toBe(403)
     expect((await command(admin.request, 'importServerBackup', [{ ...empty, data: {} }])).status()).toBe(422)
