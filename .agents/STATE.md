@@ -2,10 +2,19 @@
 
 ## Снимок
 
-- Дата: 22.12.2026. Ветка `codex/drip-plan-2026-12-22` от `a3dc41d` (`main` не менялся). Изменения по плану `plans/2026-12-22-drip-plan.md` — в локальных коммитах этой ветки (HEAD см. `git log`). Публикации и push не было; боевой сервер не обновлялся.
+- Дата: 23.12.2026. Ветка `codex/drip-plan-2026-12-22` от `a3dc41d`, запушена в origin (`b2c2f0b`) и выложена на сервер 23.12.2026; `main` не менялся. Изменения по плану `plans/2026-12-22-drip-plan.md` — в коммитах этой ветки.
 - Локальный Vite на `http://127.0.0.1:3000` — IndexedDB. Для серверной приёмки поднимался отдельный Docker-том `drip-girl-e2e-pgdata` (контейнеры `drip-girl-db-1`, `drip-girl-app-1`, `http://localhost:3001`, `DRIP_PASSWORDLESS_ROLES=1`); основной том `drip-girl-pgdata` не трогали.
 - Посторонние `design-concepts-2026-12-22/` и `.DS_Store` в коммиты не включены.
 - Исходный снимок до правок: HEAD `a3dc41d`; базовые проверки были зелёными (lint, 114 модульных, 32 серверных, build, build:server).
+
+## Публикация 23.12.2026
+
+- Ветка `codex/drip-plan-2026-12-22` (`b2c2f0b`) отправлена в origin (`git push -u origin …`); `main` не менялся (как и при прошлой публикации).
+- Сервер `/opt/drip-girl`: файлы обновлены из `git archive b2c2f0b` (включая `plans/`, `audit/2026-12-22-bylo-stalo/`, PDF, `.agents/STATE.md`); `app/.env` и `compose.override.yaml` не тронуты; старый `Design.md` на сервере остался (не удалял).
+- Перед выкладкой: дамп БД `/root/drip-girl-before-drip-plan-2026-12-23.dump` (pg_dump -Fc), тег образа `drip-girl-app:before-drip-plan-2026-12-23` (`60138a0c820f`).
+- Сборка: `docker compose build app` → образ `drip-girl-app:local` `49833956d336`; `docker compose up -d app --wait` → healthy. Все 24 файла `dist` совпали с локальной сборкой по SHA-256.
+- Проверки после: `/api/health` локально и `https://drip.sbmrk.ru/api/health` — ok, БД up, SQL-схема 2; данные `schemaVersion` 8→9 (purposes — `{key,name}`, назначения в записях — ключи: allocations x6 — 1, production_tasks x6 — 1, inventory moysklad-stock — 6), лотов 1; строка «Переименовать назначение» есть в отдаваемом чанке; логи без ошибок (сервер пишет в лог только ошибки).
+- Откат: `docker tag drip-girl-app:before-drip-plan-2026-12-23 drip-girl-app:local && docker compose up -d app` (файлы — из архива, БД — из дампа).
 
 ## Что сделано (этапы 0–7 плана)
 
@@ -33,4 +42,4 @@
 
 ## Следующий шаг
 
-- Пересмотреть PDF «Было — стало»; при необходимости переснять кадры скриптами `audit/2026-12-22-bylo-stalo/scripts/` на том же профиле и origin `http://127.0.0.1:4174`. Публикация — только после отдельного согласия.
+- Пересмотреть PDF «Было — стало»; при необходимости переснять кадры скриптами `audit/2026-12-22-bylo-stalo/scripts/` на том же профиле и origin `http://127.0.0.1:4174`. Изменения опубликованы 23.12.2026 (ветка в origin, сервер обновлён).
