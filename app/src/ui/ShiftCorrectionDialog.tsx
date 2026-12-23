@@ -46,7 +46,7 @@ export function ShiftCorrectionDialog({ edit, employees, onClose }: { edit: Shif
       {error && <div role="alert" className="notice">
         <p>{error.message}</p>
         {edit.type === 'production' && error instanceof ProductionCorrectionConflict && <ul className="mt-2 grid gap-2">
-          <li><Link className="underline" to={`/?lot=${encodeURIComponent(edit.entry.lotId)}`}>Сверить историю лота</Link></li>
+          <li><Link className="underline" to={`/today?production=1&lot=${encodeURIComponent(edit.entry.lotId)}`}>Сверить историю лота</Link></li>
           {error.taskIds.map((id, index) => <li key={id}><Link className="underline" to={`/assembly#task-${encodeURIComponent(id)}`}>Связанное задание {index + 1}</Link></li>)}
           {error.reportIds.map((id, index) => <li key={id}><Link className="underline" to={`/reports?assemblyReport=${encodeURIComponent(id)}`} onClick={onClose}>Связанный отчёт {index + 1}</Link></li>)}
         </ul>}

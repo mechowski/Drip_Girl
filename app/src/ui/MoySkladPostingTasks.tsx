@@ -109,7 +109,7 @@ export function MoySkladPostingTasks({ data, history, onHistory }: { data: AppDa
         <p className="text-sm text-muted">{row.kind === 'release' ? 'Выпуск' : 'Сборка'} · <time dateTime={timestamp}>{date.format(new Date(timestamp))}</time>{row.people && ` · ${row.people}`}
           {row.linked && row.posted !== row.applied && ' · Ожидает обновления остатков'}</p>
         {row.kind === 'release' ? <>
-          {!row.linked && <Link className="text-sm underline" to={`/?lot=${encodeURIComponent(row.record.lotId)}`}>Привязать товар к лоту</Link>}
+          {!row.linked && <Link className="text-sm underline" to={`/today?production=1&lot=${encodeURIComponent(row.record.lotId)}`}>Привязать товар к лоту</Link>}
           <MoySkladEntry entry={row.record} compact />
         </> : <>
           {!row.linked && <p className="text-sm text-muted">Для проведения нужны привязки набора и его дрипов в задании.</p>}

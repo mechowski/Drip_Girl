@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { chooseCatalogProduct, seedCatalog } from './catalog-fixture'
+import { closeDialogs, openProduction } from './navigation'
 import { seedDemoData } from './seed'
 
 for (const width of [1440, 390]) {
@@ -40,7 +41,9 @@ for (const width of [1440, 390]) {
       await seedDemoData(page)
 
       await page.getByRole('link', { name: 'Сегодня', exact: true }).click()
+      await expect(page).toHaveURL(/\/today$/)
       await page.getByRole('link', { name: 'Новый лот' }).click()
+      await expect(page).toHaveURL(/\/today$/)
       const dialog = page.getByRole('dialog', { name: 'Новый лот' })
       await chooseCatalogProduct(dialog, 'Товар МоегоСклада', name)
       await dialog.getByLabel('Дата обжарки').fill('2025-10-06')
@@ -50,7 +53,7 @@ for (const width of [1440, 390]) {
       await dialog.getByLabel('Назначение 3', { exact: true }).selectOption({ label: '×30' })
       await dialog.getByRole('button', { name: 'Создать лот и задачи' }).click()
       await expect(dialog).toHaveCount(0)
-      await page.getByRole('link', { name: 'Сегодня', exact: true }).click()
+      await expect(page).toHaveURL(/\/today$/)
       const row = page.locator('.lot-panel').filter({ has: page.getByRole('heading', { name: `МойСклад / ${name}` }) }).locator('.shift-row').filter({ hasText: '×16' })
       await expect(row).toContainText('Готово к фасовке')
       await capture('today')
@@ -94,12 +97,16 @@ for (const width of [1440, 390]) {
       await capture('inventory')
 
       await page.setViewportSize({ width: 375, height: 812 })
-      await page.getByRole('link', { name: 'Лоты', exact: true }).click()
-      await expect(page.getByRole('group', { name: 'Показать задачи' })).toBeVisible()
+      await openProduction(page)
+      const production = page.getByRole('dialog', { name: 'Производство дрипов' })
+      await expect(production.getByRole('group', { name: 'Показать задачи' })).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
+      await closeDialogs(page)
+      await expect(page).toHaveURL(/\/today$/)
       await page.getByRole('button', { name: 'Ещё', exact: true }).click()
-      await expect(page.getByRole('dialog').getByRole('button', { name: 'Составы', exact: true })).toBeVisible()
-      await expect(page.getByRole('dialog').getByRole('button', { name: 'Лоты', exact: true })).toHaveCount(0)
+      const allSections = page.getByRole('dialog', { name: 'Все разделы' })
+      await expect(allSections.getByRole('button', { name: 'Составы', exact: true })).toBeVisible()
+      await expect(allSections.getByRole('button', { name: 'Лоты', exact: true })).toHaveCount(0)
       expect(errors).toEqual([])
     })
   }

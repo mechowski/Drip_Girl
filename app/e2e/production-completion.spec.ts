@@ -1,19 +1,20 @@
 import { test, expect } from '@playwright/test'
 import { chooseCatalogProduct, seedCatalog } from './catalog-fixture'
 import { seedDemoData } from './seed'
+import { openProduction } from './navigation'
 
 test('после изготовления предлагается списание и задача завершается', async ({ page }) => {
   const errors: string[] = []
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
   await page.clock.setFixedTime(new Date('2025-10-09T10:00:00'))
-  await page.goto('/')
+  await page.goto('/today')
   await seedCatalog(page, ['Финальная партия'])
   await page.getByRole('button', { name: 'Войти как администратор' }).click()
 
   await page.getByRole('link', { name: 'Админпанель' }).click()
   await seedDemoData(page)
 
-  await page.getByRole('link', { name: 'Лоты', exact: true }).click()
+  await openProduction(page)
   await page.getByRole('button', { name: 'Новый лот' }).click()
   await chooseCatalogProduct(page, 'Товар МоегоСклада', 'Финальная партия')
   await page.getByLabel('Дата обжарки').fill('2025-10-06')
@@ -21,8 +22,9 @@ test('после изготовления предлагается списан�
   await page.getByLabel('Вес 1').fill('1.21')
   await page.getByRole('button', { name: 'Создать лот и задачи' }).click()
 
-  await page.getByRole('link', { name: 'Лоты', exact: true }).click()
-  const card = page.locator('.lot-panel').filter({ hasText: 'Финальная партия' })
+  const production = page.getByRole('dialog', { name: 'Производство дрипов' })
+  await expect(production).toBeVisible()
+  const card = production.locator('.lot-panel').filter({ hasText: 'Финальная партия' })
   await expect(card).toBeVisible()
   const approve = card.getByRole('button', { name: 'Подтвердить дату' })
   if (await approve.isVisible()) await approve.click()
@@ -42,10 +44,8 @@ test('после изготовления предлагается списан�
   await dialog.getByLabel('Причина').fill('Технологический остаток')
   await dialog.getByRole('button', { name: 'Подтвердить списание' }).click()
   await expect(page.getByRole('group', { name: 'Показать задачи' })).toBeVisible()
-  await expect(card.getByText('Завершено', { exact: true })).toBeVisible()
-
   await page.getByRole('button', { name: 'Завершённые', exact: true }).click()
-  const completed = page.locator('.lot-panel').filter({ hasText: 'Финальная партия' })
+  const completed = production.locator('.lot-panel').filter({ hasText: 'Финальная партия' })
   await expect(completed).toBeVisible()
   await expect(completed.getByText('Завершено', { exact: true })).toBeVisible()
   await expect(completed.getByRole('button', { name: 'Внести выпуск' })).toHaveCount(0)

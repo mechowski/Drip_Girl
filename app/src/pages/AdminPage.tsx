@@ -243,13 +243,13 @@ function warningLink(warning: Warning, data: ReturnType<typeof useAppData>) {
   if (warning.type === 'import') return { to: '/compositions?tab=google', label: 'Составы' }
   const taskId = warning.taskId ?? data.assemblyReports.find((report) => report.id === warning.reportId)?.taskId
   if (taskId && data.productionTasks.some((task) => task.id === taskId)) {
-    return { to: `/?task=${encodeURIComponent(taskId)}`, label: 'Задача изготовления' }
+    return { to: `/today?production=1&task=${encodeURIComponent(taskId)}`, label: 'Задача изготовления' }
   }
   if (taskId && data.assemblyTasks.some((task) => task.id === taskId)) {
     return { to: `/assembly#task-${encodeURIComponent(taskId)}`, label: 'Задание сборки' }
   }
   if (warning.lotId && data.lots.some((lot) => lot.id === warning.lotId)) {
-    return { to: `/?lot=${encodeURIComponent(warning.lotId)}`, label: 'Лот' }
+    return { to: `/today?production=1&lot=${encodeURIComponent(warning.lotId)}`, label: 'Лот' }
   }
   return null
 }

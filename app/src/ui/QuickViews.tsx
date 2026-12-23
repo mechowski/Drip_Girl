@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { format, parseISO } from 'date-fns'
 import { formatNumber } from '@/domain/calculations'
@@ -10,8 +10,7 @@ import { QuickViewContext, type QuickView } from './QuickViewContext'
 import { QuickViewLink } from './QuickViewLink'
 import { AssemblyReportDialog } from './AssemblyReportDialog'
 import { canReportAssembly } from './assemblyReportAvailability'
-
-const LotsPage = lazy(() => import('@/pages/LotsPage'))
+import { LotDetailsDialog, LotFormDialog } from './LotDialogs'
 
 export function QuickViews({ children }: { children: ReactNode }) {
   const [views, setViews] = useState<{ view: QuickView; trigger: HTMLElement }[]>([])
@@ -35,11 +34,8 @@ function QuickViewDialog({ view, onClose, onReceipt }: { view: QuickView; onClos
   const date = (value: string) => format(parseISO(value), 'dd.MM.yyyy')
 
   if (view.kind === 'production') return <ProductionTaskDialog taskId={view.id} initialMode={view.mode} onClose={onClose} onReceipt={onReceipt} />
-  if (view.kind === 'lot' && data.lots.some(({ id }) => id === view.id) || view.kind === 'new-lot' && unlocked) {
-    return <Suspense fallback={<Modal title="Лот" onClose={onClose}><p>Загрузка…</p></Modal>}>
-      <LotsPage quickLot={view.kind === 'new-lot' ? 'new' : { id: view.id }} onQuickClose={onClose} />
-    </Suspense>
-  }
+  if (view.kind === 'lot' && data.lots.some(({ id }) => id === view.id)) return <LotDetailsDialog lotId={view.id} onClose={onClose} />
+  if (view.kind === 'new-lot' && unlocked) return <LotFormDialog onClose={onClose} />
   if (view.kind === 'assembly') {
     const task = data.assemblyTasks.find(({ id }) => id === view.id)
     if (task && (unlocked || !['draft', 'pending', 'cancelled'].includes(task.status))) {

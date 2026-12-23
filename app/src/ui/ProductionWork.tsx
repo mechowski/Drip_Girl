@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, PackageCheck } from 'lucide-react'
+import { Check, PackageCheck, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { format, parseISO } from 'date-fns'
 import { useAppData } from '@/hooks/useAppData'
@@ -66,7 +66,7 @@ export function ProductionTaskCard({ task, lotAllocations, today, unlocked, onRe
         {open && task.scheduleDecision === 'bu' && task.approved && !task.inBU && <Button size="sm" variant="secondary" onClick={() => void markBU(task.id).then(() => toast.success('Отмечено: находится в Б/у')).catch((error) => toast.error(error.message))}>Запаковать в Б/у</Button>}
         {open && !task.approved && <Button size="sm" variant="secondary" onClick={() => void approveSchedule(task.id).then(() => toast.success(task.scheduleDecision === 'bu' ? 'Упаковка в Б/у согласована' : 'Дата подтверждена')).catch((error) => toast.error(error.message))}><Check size={16} aria-hidden="true" />{task.scheduleDecision === 'bu' ? 'Подтвердить упаковку в Б/у' : 'Подтвердить дату'}</Button>}
         {open && task.approved && (task.scheduleDecision !== 'bu' || task.inBU) && (showRelease ? <Button size="sm" onClick={() => setSelection('release')}><PackageCheck size={16} aria-hidden="true" />Внести выпуск</Button>
-          : <QuickViewLink className="button button-secondary button-sm" to={`/?task=${encodeURIComponent(task.id)}`}>Открыть задачу</QuickViewLink>)}
+          : <QuickViewLink className="button button-secondary button-sm" to={`/today?production=1&task=${encodeURIComponent(task.id)}`}>Открыть задачу</QuickViewLink>)}
       </div>}
       <details className="production-details">
         <summary>Подробности задачи</summary>
@@ -100,7 +100,7 @@ export function ProductionTaskCard({ task, lotAllocations, today, unlocked, onRe
 
 // Производственное содержимое: фильтры и список задач по лотам. Общий
 // компонент для окна «Производство дрипов» на «Сегодня».
-export function ProductionContent() {
+export function ProductionContent({ onNewLot }: { onNewLot: () => void }) {
   const data = useAppData()
   const { unlocked } = useAdmin()
   const [filter, setFilter] = useState('active')
@@ -123,9 +123,12 @@ export function ProductionContent() {
     else tasksByLot.set(task.lotId, [task])
   }
   const listTitle = filter === 'active' ? 'Лоты в работе' : filter === 'completed' ? 'Лоты с завершёнными задачами' : 'Все лоты'
+  const hasTasks = data.productionTasks.length > 0
+  const newLotButton = unlocked && <Button onClick={onNewLot}><Plus size={18} aria-hidden="true" />Новый лот</Button>
+  const resetFilters = () => { setFilter('all'); setReadiness(''); setFormatId('') }
   return <>
     {result && <ProductionReceiptNotice receipt={result} />}
-    <div className="production-toolbar">
+    {hasTasks && <div className="production-toolbar">
       <div className="tabs production-tabs" role="group" aria-label="Показать задачи">
         {[['active', 'Открытые'], ['completed', 'Завершённые'], ['all', 'Все задачи']].map(([value, label]) =>
           <button key={value} className={filter === value ? 'active' : ''} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}
@@ -137,23 +140,30 @@ export function ProductionContent() {
         <label>Формат<select className="field-control compact" value={formatId} onChange={(event) => setFormatId(event.target.value)}>
           <option value="">Все форматы</option>{data.settings.formats.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>
+        {newLotButton}
       </div>
-    </div>
-    {!tasks.length && <Empty title="Задач нет" text="Выберите другую группу или добавьте лот с назначениями." />}
+    </div>}
+    {!hasTasks && <Empty headingLevel={2} title="Лотов с задачами пока нет" text={unlocked ? 'Добавьте лот с назначениями — задачи производства появятся здесь.' : 'Первый лот с назначениями добавит администратор.'} action={newLotButton} />}
+    {hasTasks && !tasks.length && <Empty headingLevel={2} title="Ничего не найдено" text="Измените состояние задач, готовность или формат." action={<Button variant="secondary" onClick={resetFilters}>Показать все</Button>} />}
     {tasks.length > 0 && <section aria-labelledby="production-lots">
       <div className="lot-list-heading"><h2 id="production-lots">{listTitle}</h2><span>{tasksByLot.size}</span></div>
       <div className="lot-panel-list">{Array.from(tasksByLot, ([lotId, items]) => {
         const lot = data.lots.find((item) => item.id === lotId)
         const lotAllocations = data.allocations.filter((item) => item.lotId === lotId)
+        const purposes = [...new Set(lotAllocations.map((item) => item.purpose))]
         const position = (task: ProductionTask) => lotAllocations.reduce((earliest, item) =>
           matchesTaskAllocation(task, item) ? Math.min(earliest, item.position ?? earliest) : earliest, Number.MAX_SAFE_INTEGER)
         items.sort((a, b) => a.plannedDate.localeCompare(b.plannedDate) || position(a) - position(b))
-        return <LotCard key={lotId} lotId={lot?.id} title={lot ? `${lot.country} / ${lot.name}` : 'Производственная задача'}
-          subtitle={lot ? `Вес лота ${kilograms(lot.weightKg)}` : undefined}>
+        return <LotCard key={lotId} lotId={lot?.id} openAriaLabel={lot ? `Открыть лот ${lot.country} ${lot.name}` : 'Открыть лот'}
+          title={lot ? `${lot.country} / ${lot.name}` : 'Производственная задача'}
+          subtitle={lot ? `Обжарка ${format(parseISO(lot.roastDate), 'dd.MM.yyyy')} · ${formatNumber(lot.weightKg)} кг · дегазация ${lot.degassingDays} дн.` : undefined}>
+          {lot && <div className="lot-card-meta">
+            <div className="lot-purpose-list">{purposes.length ? purposes.map((item) => <Badge key={item}>{purposeName(data.settings.purposes, item)}</Badge>) : <span className="text-sm text-muted">Без назначений</span>}</div>
+            {lot.comment && <p className="text-sm text-muted">{lot.comment}</p>}
+          </div>}
           {items.map((task) => <ProductionTaskCard key={task.id} task={task} lotAllocations={lotAllocations} today={today} unlocked={unlocked} onReceipt={setResult} />)}
         </LotCard>
       })}</div>
     </section>}
   </>
 }
-

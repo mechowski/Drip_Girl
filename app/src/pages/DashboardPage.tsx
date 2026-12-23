@@ -16,6 +16,8 @@ import { buildShiftCalendarEntries } from '@/ui/shiftCalendarEntries'
 import { CalendarContent } from '@/pages/CalendarPage'
 import { ProductionContent } from '@/ui/ProductionWork'
 import { isCalendarDate } from '@/domain/calendar'
+import { LotDetailsDialog, LotFormDialog } from '@/ui/LotDialogs'
+import { ProductionReceiptNotice, ProductionTaskDialog, type ProductionDialogMode, type ProductionReceipt } from '@/ui/ProductionTaskDialog'
 
 type AssemblyPreview = { id: string; title: string; detail: string; to: string }
 
@@ -27,19 +29,50 @@ export default function DashboardPage() {
   const data = useAppData()
   const { unlocked } = useAdmin()
   const [params, setParams] = useSearchParams()
-  const [productionOpen, setProductionOpen] = useState(false)
+  const [taskReceipt, setTaskReceipt] = useState<ProductionReceipt>()
   const now = new Date()
+  const productionOpen = params.get('production') === '1'
   const calendarParam = params.get('calendar')
-  const calendarOpen = calendarParam !== null
+  const calendarOpen = calendarParam !== null && !productionOpen
   const calendarDate = calendarParam && isCalendarDate(calendarParam) ? parseISO(calendarParam) : undefined
+  const taskParam = productionOpen ? params.get('task') : null
+  const taskMode: ProductionDialogMode = params.get('action') === 'produce' ? 'release' : 'details'
+  const lotParam = productionOpen ? params.get('lot') : null
+  const newParam = productionOpen && params.has('new')
   const openCalendar = (date?: string) => setParams((current) => {
     const next = new URLSearchParams(current)
     next.set('calendar', date ?? '')
+    for (const key of ['production', 'task', 'action', 'lot', 'new']) next.delete(key)
     return next
   })
   const closeCalendar = () => setParams((current) => {
     const next = new URLSearchParams(current)
     next.delete('calendar')
+    return next
+  }, { replace: true })
+  const openProduction = () => setParams((current) => {
+    const next = new URLSearchParams(current)
+    next.set('production', '1')
+    next.delete('calendar')
+    return next
+  })
+  const closeProduction = () => {
+    setTaskReceipt(undefined)
+    setParams((current) => {
+      const next = new URLSearchParams(current)
+      for (const key of ['production', 'calendar', 'task', 'action', 'lot', 'new']) next.delete(key)
+      return next
+    }, { replace: true })
+  }
+  const openNewLot = () => setParams((current) => {
+    const next = new URLSearchParams(current)
+    next.set('production', '1')
+    next.set('new', '1')
+    return next
+  })
+  const closeNested = (keys: string[]) => setParams((current) => {
+    const next = new URLSearchParams(current)
+    for (const key of keys) next.delete(key)
     return next
   }, { replace: true })
   const today = format(now, 'yyyy-MM-dd')
@@ -65,7 +98,7 @@ export default function DashboardPage() {
       status: !task.approved ? 'Ждёт подтверждения' : needsPacking ? 'Ждёт упаковки' : canStart ? 'Готово к фасовке' : format(parseISO(task.plannedDate), 'd MMMM', { locale: ru }),
       quantity: `${formatNumber(Math.max(0, task.plannedQuantity - task.producedQuantity))} шт.`,
       action,
-      to: `/?task=${encodeURIComponent(task.id)}`,
+      to: `/today?production=1&task=${encodeURIComponent(task.id)}`,
       tone: needsDecision ? 'warning' : canStart ? 'accent' : 'neutral',
     }
     const lotRows = production.get(task.lotId)
@@ -128,7 +161,7 @@ export default function DashboardPage() {
   return <>
     <PageHeader title="Сегодня" description={format(now, 'EEEE, d MMMM', { locale: ru })} action={<div className="header-actions">
       <Badge tone={closed ? 'neutral' : 'success'}>{closed ? 'Смена закрыта' : 'Смена открыта'}</Badge>
-      {unlocked && <QuickViewLink className="button button-primary" to="/?new=1"><Plus size={17} aria-hidden="true" />Новый лот</QuickViewLink>}
+      {unlocked && <QuickViewLink className="button button-primary" to="/today?production=1&new=1"><Plus size={17} aria-hidden="true" />Новый лот</QuickViewLink>}
     </div>} />
     <section className="shift-summary" aria-labelledby="shift-summary-title">
       <h2 id="shift-summary-title">Итоги смены</h2>
@@ -141,7 +174,7 @@ export default function DashboardPage() {
     </section>
     <div className="shift-overview">
       <Card className="shift-overview-panel shift-overview-queue">
-        <OverviewHeading title="Производство дрипов" onOpen={() => setProductionOpen(true)} />
+        <OverviewHeading title="Производство дрипов" onOpen={openProduction} />
         <OverviewCount count={productionCount} />
         {Array.from(productionToday, ([lotId, items]) => {
           const sharedFormat = items.every((item) => item.format === items[0].format) ? items[0].format : ''
@@ -179,9 +212,13 @@ export default function DashboardPage() {
       })}</div>
     </section>}
     {!data.lots.length && <Empty title="Пока нет лотов" text="После регистрации лота здесь появится его производственная задача." />}
-    {productionOpen && <Modal title="Производство дрипов" onClose={() => setProductionOpen(false)} wide>
-      <ProductionContent />
+    {productionOpen && <Modal title="Производство дрипов" onClose={closeProduction} wide>
+      {taskReceipt && <ProductionReceiptNotice receipt={taskReceipt} />}
+      <ProductionContent onNewLot={openNewLot} />
     </Modal>}
+    {productionOpen && lotParam && <LotDetailsDialog key={lotParam} lotId={lotParam} onClose={() => closeNested(['lot'])} />}
+    {productionOpen && newParam && unlocked && <LotFormDialog onClose={() => closeNested(['new'])} />}
+    {productionOpen && taskParam && <ProductionTaskDialog key={`${taskParam}-${taskMode}`} taskId={taskParam} initialMode={taskMode} onClose={() => closeNested(['task', 'action'])} onReceipt={setTaskReceipt} />}
     {calendarOpen && <Modal title="Календарь" onClose={closeCalendar} wide>
       <CalendarContent now={now} initialDay={calendarDate} />
     </Modal>}

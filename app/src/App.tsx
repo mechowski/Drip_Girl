@@ -17,7 +17,6 @@ import { QuickViews } from '@/ui/QuickViews'
 import './App.css'
 
 const DashboardPage = lazy(() => import('@/pages/DashboardPage'))
-const LotsPage = lazy(() => import('@/pages/LotsPage'))
 const InventoryPage = lazy(() => import('@/pages/InventoryPage'))
 const CompositionsPage = lazy(() => import('@/pages/CompositionsPage'))
 const AssemblyPage = lazy(() => import('@/pages/AssemblyPage'))
@@ -27,7 +26,6 @@ const AdminPage = lazy(() => import('@/pages/AdminPage'))
 
 const productionNavigation = [
   { to: '/today', label: 'Сегодня', icon: LayoutDashboard },
-  { to: '/', label: 'Лоты', icon: Coffee },
   { to: '/inventory', label: 'Сток', icon: Boxes },
   { to: '/assembly', label: 'Сборка', icon: ClipboardList },
 ]
@@ -39,18 +37,30 @@ const managementNavigation = [
 ]
 const mobileNavigation = [...productionNavigation]
 
-// Старые закладки производства и календаря открывают задание в «Лотах» и
-// окно календаря на «Сегодня».
-function LegacyProductionRedirect() {
-  const [params] = useSearchParams()
+// Старые закладки производства и корня ведут на «Сегодня» с окном
+// «Производство дрипов» и нужным вложенным диалогом.
+function legacyProductionTarget(params: URLSearchParams, forceProduction = false) {
   const next = new URLSearchParams()
   const task = params.get('task')
   if (task) {
     next.set('task', task)
     if (params.get('action') === 'produce') next.set('action', 'produce')
   }
-  const query = next.toString()
-  return <Navigate to={query ? `/?${query}` : '/'} replace />
+  const lot = params.get('lot')
+  if (lot) next.set('lot', lot)
+  if (params.has('new')) next.set('new', '1')
+  if (!next.size && !forceProduction) return '/today'
+  return `/today?production=1${next.size ? `&${next}` : ''}`
+}
+
+function RootRedirect() {
+  const [params] = useSearchParams()
+  return <Navigate to={legacyProductionTarget(params)} replace />
+}
+
+function LegacyProductionRedirect() {
+  const [params] = useSearchParams()
+  return <Navigate to={legacyProductionTarget(params, true)} replace />
 }
 
 function LegacyCalendarRedirect() {
@@ -134,7 +144,7 @@ function Shell() {
         <Suspense key={`${location.pathname}:${unlocked}`} fallback={<Loading />}>
           {data.loading ? <Loading /> : <QuickViews><Routes>
             <Route path="/today" element={<DashboardPage />} />
-            <Route path="/" element={<LotsPage />} />
+            <Route path="/" element={<RootRedirect />} />
             <Route path="/calendar" element={<LegacyCalendarRedirect />} />
             <Route path="/production" element={<LegacyProductionRedirect />} />
             <Route path="/inventory" element={<InventoryPage />} />
@@ -143,7 +153,7 @@ function Shell() {
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/employees" element={unlocked ? <EmployeesPage /> : <Navigate to="/today" replace />} />
             <Route path="/admin" element={unlocked ? <AdminPage /> : <Navigate to="/today" replace />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<Navigate to="/today" replace />} />
           </Routes></QuickViews>}
         </Suspense>
       </main>

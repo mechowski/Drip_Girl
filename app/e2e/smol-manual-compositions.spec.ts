@@ -1,12 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
 import { chooseCatalogProduct, seedCatalog } from './catalog-fixture'
+import { goTo, openProduction } from './navigation'
 
 test.use({ reducedMotion: 'reduce' })
 
 const roastDate = '2025-10-06'
 const shiftDate = '2025-10-09'
-
-const goTo = (page: Page, name: string) => page.getByRole('link', { name, exact: true }).click()
 
 async function unlock(page: Page) {
   await page.getByRole('button', { name: 'Войти как администратор', exact: true }).click()
@@ -34,8 +33,9 @@ async function renamePurpose(page: Page, from: string, to: string) {
 }
 
 async function produce(page: Page, lotName: string, quantity: number, purposeLabel: string) {
-  await goTo(page, 'Лоты')
-  const panel = page.locator('.lot-panel').filter({ has: page.getByRole('heading', { name: `МойСклад / ${lotName}`, exact: true }) })
+  await openProduction(page)
+  const production = page.getByRole('dialog', { name: 'Производство дрипов' })
+  const panel = production.locator('.lot-panel').filter({ has: page.getByRole('heading', { name: `МойСклад / ${lotName}`, exact: true }) })
   const task = panel.locator('.production-task').filter({ has: page.getByRole('heading', { name: purposeLabel, exact: true, level: 4 }) })
   await task.getByRole('button', { name: 'Внести выпуск' }).click()
   const dialog = page.getByRole('dialog', { name: 'Внести выпуск' })
@@ -67,8 +67,8 @@ test('переименованные в админке теги одинаков
   await renamePurpose(page, 'Лимита', 'Лимитка')
   await renamePurpose(page, '×16', 'Коллекция')
 
-  await goTo(page, 'Лоты')
-  await page.getByRole('button', { name: 'Новый лот' }).click()
+  await openProduction(page)
+  await page.getByRole('dialog', { name: 'Производство дрипов' }).getByRole('button', { name: 'Новый лот', exact: true }).click()
   const lotForm = page.getByRole('dialog', { name: 'Новый лот' })
   const purposeTexts = await lotForm.getByLabel('Назначение 1', { exact: true }).locator('option').allTextContents()
   expect(purposeTexts).toContain('Лимитка')
@@ -137,8 +137,8 @@ test('Смол ×6 и Смол ассорти ×6 создаются, привя
   await addEmployee(page, 'Иванова', 'Анна')
 
   for (const [name, formatId, weight] of [['Смол А', 'smol30', '1.05'], ['Смол Б', 'smol60', '1.4']] as const) {
-    await goTo(page, 'Лоты')
-    await page.getByRole('button', { name: 'Новый лот' }).click()
+    await openProduction(page)
+    await page.getByRole('dialog', { name: 'Производство дрипов' }).getByRole('button', { name: 'Новый лот', exact: true }).click()
     const form = page.getByRole('dialog', { name: 'Новый лот' })
     await chooseCatalogProduct(form, 'Товар МоегоСклада', name)
     await form.getByLabel('Дата обжарки').fill(roastDate)
@@ -175,7 +175,7 @@ test('Смол ×6 и Смол ассорти ×6 создаются, привя
   await chooseLot(page, 1, 'Смол Б')
   await chooseCatalogProduct(page, 'Готовый набор в МоёмСкладе', 'Набор Смол 6')
   await page.getByRole('button', { name: 'Сохранить состав' }).click()
-  await expect(page.getByText('Состав сохранён')).toBeVisible()
+  await expect(page.getByText('Состав сохранён').last()).toBeVisible()
   await expect(page.getByRole('row').filter({ hasText: 'Набор Смол 6' }).locator('.stock-date')).toHaveText('Смол ×6')
 
   // Смол ассорти ×6: несколько позиций СМОЛ, сумма строго 6, счётчик и пустая строка блокируют сохранение.
@@ -218,7 +218,7 @@ test('Смол ×6 и Смол ассорти ×6 создаются, привя
   await page.setViewportSize({ width: 1440, height: 1000 })
 
   await saveButton.click()
-  await expect(page.getByText('Состав сохранён')).toBeVisible()
+  await expect(page.getByText('Состав сохранён').last()).toBeVisible()
   await expect(page.getByRole('row').filter({ hasText: 'Набор Смол ассорти' }).locator('.stock-date')).toHaveText('Смол ассорти ×6')
 
   // Тёмная тема и ширина 375 px для окна состава.

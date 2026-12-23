@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { catalogProduct, chooseCatalogProduct } from './catalog-fixture'
 import { SCHEMA_VERSION } from '../src/domain/types'
+import { closeDialogs, goTo, openProduction } from './navigation'
 
 const base = process.env.DRIP_SERVER_TEST_URL
 test.skip(!base, 'Требуется отдельная пустая БД Docker для приёмки')
@@ -9,6 +10,7 @@ test.use({ baseURL: base })
 
 async function openAs(page: Page, role: 'operator' | 'admin') {
   await page.goto('/')
+  await expect(page).toHaveURL(/\/today$/)
   const roleStatus = page.locator('.role-status')
   const enterAdmin = page.getByRole('button', { name: 'Войти как администратор', exact: true })
   await expect(roleStatus).toContainText('Текущая роль: Оператор')
@@ -40,7 +42,7 @@ test('два профиля видят выпуск, а последний ос�
     await expect(second.getByRole('heading', { name: 'Группы и склады для остатков' })).toBeVisible()
     await second.reload()
     await expect(second.getByRole('heading', { name: 'Группы и склады для остатков' })).toBeVisible()
-    await second.getByRole('link', { name: 'Лоты', exact: true }).click()
+    await openProduction(second)
     const employeeName = randomUUID().slice(0, 10)
     const set = catalogProduct('Проверка ' + employeeName, 'sets')
     const empty = await (await command(admin.request, 'exportServerBackup')).json()
@@ -60,7 +62,7 @@ test('два профиля видят выпуск, а последний ос�
     const employee = await command(admin.request, 'addEmployee', ['Тест', employeeName])
     expect(employee.status()).toBe(200)
 
-    await first.getByRole('button', { name: 'Новый лот' }).click()
+    await first.getByRole('link', { name: 'Новый лот', exact: true }).click()
     const dialog = first.getByRole('dialog', { name: 'Новый лот' })
     await chooseCatalogProduct(dialog, 'Товар МоегоСклада', employeeName)
     await dialog.getByLabel('Дата обжарки').fill('2025-10-06')
@@ -68,20 +70,22 @@ test('два профиля видят выпуск, а последний ос�
     await dialog.getByLabel('Назначение 1', { exact: true }).selectOption({ label: '×16' })
     await dialog.getByRole('button', { name: 'Создать лот и задачи' }).click()
     await expect(dialog).toHaveCount(0)
-    await expect(second.getByRole('heading', { name: 'МойСклад / ' + employeeName })).toBeVisible({ timeout: 12000 })
+    const production = second.getByRole('dialog', { name: 'Производство дрипов' })
+    await expect(production.getByRole('heading', { name: 'МойСклад / ' + employeeName })).toBeVisible({ timeout: 12000 })
 
     const snapshot = await (await admin.request.get('/api/repository/snapshot')).json()
     const lot = snapshot.lots.find((row: { name: string }) => row.name === employeeName)
     const task = snapshot.productionTasks.find((row: { lotId: string }) => row.lotId === lot.id)
-    const button = first.locator('.lot-panel').filter({ hasText: employeeName }).getByRole('button', { name: 'Внести выпуск' })
-    await first.getByRole('link', { name: 'Лоты', exact: true }).click()
+    await openProduction(first)
+    const firstProduction = first.getByRole('dialog', { name: 'Производство дрипов' })
+    const button = firstProduction.locator('.lot-panel').filter({ hasText: employeeName }).getByRole('button', { name: 'Внести выпуск' })
     await button.click()
     const release = first.getByRole('dialog', { name: 'Внести выпуск' })
     await release.getByLabel('Фактическое количество, шт.').fill('10')
     await release.getByLabel('Ответственный').selectOption({ label: employeeName + ' Тест' })
     await release.getByRole('button', { name: 'Отправить на сток' }).click()
     await expect(release).toHaveCount(0)
-    await second.getByRole('link', { name: 'Сток', exact: true }).click()
+    await goTo(second, 'Сток')
     await expect(second.getByText(employeeName, { exact: false }).first()).toBeVisible({ timeout: 12000 })
 
     const input = { id: randomUUID(), country: lot.country, coffeeName: lot.name, inventoryLotId: lot.id, formatId: 'drip', quantityPerSet: 1 }
@@ -112,6 +116,7 @@ test('два профиля видят выпуск, а последний ос�
     expect(shared.settings).not.toHaveProperty('adminPassword')
     expect(await first.evaluate(async () => (await indexedDB.databases()).map(database => database.name))).not.toContain('drip-girl-production')
 
+    await closeDialogs(first)
     await first.getByRole('link', { name: 'Админпанель' }).click()
     await first.evaluate(() => { (window as unknown as { roleSwitchMarker?: string }).roleSwitchMarker = 'kept' })
     await first.getByRole('button', { name: 'Вернуться к оператору', exact: true }).click()

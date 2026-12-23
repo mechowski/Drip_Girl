@@ -408,7 +408,7 @@ function ExpectedCoverage({ preview, purposes }: { preview: ReturnType<typeof pr
       {preview.expected.map(({ demand, lot, quantity }) => <li className="detail-line" key={JSON.stringify([demand.taskId, demand.item.id, lot.id])}>
         <div>
           <p>{demand.name} · не хватает {formatNumber(quantity)} шт.</p>
-          <QuickViewLink className="underline" to={`/?task=${encodeURIComponent(lot.productionTaskId)}`}>{lot.country} / {lot.coffeeName} · {purposeName(purposes, lot.purpose)}</QuickViewLink>
+          <QuickViewLink className="underline" to={`/today?production=1&task=${encodeURIComponent(lot.productionTaskId)}`}>{lot.country} / {lot.coffeeName} · {purposeName(purposes, lot.purpose)}</QuickViewLink>
         </div>
       </li>)}
     </ul>

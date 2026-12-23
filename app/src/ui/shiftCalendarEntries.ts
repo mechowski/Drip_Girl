@@ -30,7 +30,7 @@ export function buildShiftCalendarEntries(data: AppData, unlocked: boolean, incl
   for (const task of data.productionTasks) {
     if (task.status === 'cancelled') continue
     const title = lotNames.get(task.lotId) ?? 'Производственная задача'
-    const to = `/?task=${encodeURIComponent(task.id)}`
+    const to = `/today?production=1&task=${encodeURIComponent(task.id)}`
     const group = `lot-${task.lotId}`
     const formatName = formats.get(task.formatId)
     const designation = [task.purpose ? purposeName(data.settings.purposes, task.purpose) : undefined, formatName].filter(Boolean).join(' · ') || 'Обычный выпуск'

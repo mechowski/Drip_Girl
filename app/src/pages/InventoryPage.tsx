@@ -187,7 +187,7 @@ export default function InventoryPage() {
         <summary className="cursor-pointer font-semibold">Ожидаемый выпуск на сегодня</summary>
         <p className="my-2 text-sm text-muted">Свободно по плану {formatNumber(stockTotal(forecast))} шт. · Уже обещано {formatNumber(expectedReserved)} шт.</p>
         {forecast.length > 0 && <ul className="grid gap-2 text-sm">{forecast.map((row) => <li key={row.id} className="detail-line">
-          <QuickViewLink className="underline" to={`/?task=${encodeURIComponent(row.productionTaskId)}`}>
+          <QuickViewLink className="underline" to={`/today?production=1&task=${encodeURIComponent(row.productionTaskId)}`}>
             {coffeeLabel(row)} · {purposeName(data.settings.purposes, row.purpose)}
           </QuickViewLink>
           <strong>{formatNumber(row.quantity)} шт.</strong>

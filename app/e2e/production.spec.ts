@@ -4,7 +4,7 @@ import { seedDemoData } from './seed'
 test('сквозной производственный сценарий с сохранением и архивом', async ({ page }) => {
   const errors: string[] = []
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
-  await page.goto('/')
+  await page.goto('/today')
   await page.getByRole('button', { name: 'Войти как администратор' }).click()
 
   await page.getByRole('link', { name: 'Админпанель' }).click()

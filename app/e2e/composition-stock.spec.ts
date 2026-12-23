@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { chooseCatalogProduct, seedCatalog } from './catalog-fixture'
+import { goTo, openProduction } from './navigation'
 import { seedDemoData } from './seed'
 
 test('новый состав выбирает выпущенный лот, сохранённый состав сохраняет привязку', async ({ page }) => {
@@ -13,8 +14,8 @@ test('новый состав выбирает выпущенный лот, со
   await seedDemoData(page)
 
   async function addLot(date: string) {
-    await link('Лоты').click()
-    await button('Новый лот').click()
+    await openProduction(page)
+    await page.getByRole('dialog', { name: 'Производство дрипов' }).getByRole('button', { name: 'Новый лот', exact: true }).click()
     const form = page.getByRole('dialog', { name: 'Новый лот' })
     await chooseCatalogProduct(form, 'Товар МоегоСклада', 'Перископ Мармелада')
     await form.getByLabel('Дата обжарки').fill(date)
@@ -24,16 +25,19 @@ test('новый состав выбирает выпущенный лот, со
   }
 
   await addLot('2025-10-06')
-  await link('Лоты').click()
   const lotLabel = 'МойСклад / Перископ Мармелада'
-  await page.locator('.lot-panel').filter({ has: page.getByRole('heading', { name: lotLabel }) })
+  const production = page.getByRole('dialog', { name: 'Производство дрипов' })
+  await production.locator('.lot-panel').filter({ has: page.getByRole('heading', { name: lotLabel }) })
     .getByRole('button', { name: 'Внести выпуск' }).click()
-  await page.getByLabel('Фактическое количество, шт.').fill('6')
-  await button('Отправить на сток').click()
-  await button('Не списывать').click()
+  const release = page.getByRole('dialog', { name: 'Внести выпуск' })
+  await release.getByLabel('Фактическое количество, шт.').fill('6')
+  await release.getByRole('button', { name: 'Отправить на сток' }).click()
+  const writeOff = page.getByRole('dialog', { name: 'Списать остаток кофе?' })
+  await writeOff.getByRole('button', { name: 'Не списывать' }).click()
+  await expect(writeOff).toHaveCount(0)
 
   await addLot('2025-10-09')
-  await link('Составы').click()
+  await goTo(page, 'Составы')
   await button('Ручной состав').click()
   await page.getByRole('combobox', { name: 'Тип', exact: true }).selectOption('limit')
   const lotCombo = page.getByRole('combobox', { name: 'Лот состава 1', exact: true })
@@ -55,14 +59,14 @@ test('новый состав выбирает выпущенный лот, со
   await button('Сохранить состав').click()
   await expect(page.getByText('Состав сохранён')).toBeVisible()
 
-  await link('Сток').click()
+  await goTo(page, 'Сток')
   await page.getByRole('button', { name: `История партии ${lotLabel}` }).click()
   await button('Списать').click()
   await page.getByLabel('Причина').fill('Тестовый расход стока')
   await button('Подтвердить списание').click()
   await expect(page.getByText('Продукция списана')).toBeVisible()
 
-  await link('Составы').click()
+  await goTo(page, 'Составы')
   await page.getByRole('button', { name: /Открыть состав .*Перископ Мармелада/ }).click()
   await button('Редактировать состав').click()
   const dialog = page.getByRole('dialog', { name: 'Редактирование состава' })

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { closeDialogs, openProduction } from './navigation'
 
 test('клавиатура пропускает навигацию и возвращается на кнопку после диалога', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
@@ -48,10 +49,11 @@ test('тема переключается без ошибок и сохраня�
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.getByRole('button', { name: 'Войти как администратор', exact: true }).click()
-  const newLot = page.getByRole('button', { name: /^(Новый|Создать) лот$/ })
+  const newLot = page.getByRole('link', { name: /^(Новый|Создать) лот$/ })
   await expect(newLot).toHaveCount(1)
   await newLot.click()
   await expect(page.getByRole('dialog', { name: 'Новый лот' })).toBeVisible()
+  await expect(page).toHaveURL(/\/today$/)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.goto('/compositions?tab=manual')
@@ -84,10 +86,16 @@ test('новый дашборд открывается и адаптируетс
   await expect(today).toHaveCount(0)
   await page.getByRole('button', { name: 'Предыдущий месяц' }).click()
   await expect(today).toBeVisible()
-  await page.getByRole('link', { name: 'Лоты', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Лоты кофе' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Пока нет лотов', level: 2 })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Все', exact: true })).toHaveCount(0)
+  await openProduction(page)
+  const production = page.getByRole('dialog', { name: 'Производство дрипов' })
+  await expect(production.getByRole('heading', { name: 'Лотов с задачами пока нет', level: 2 })).toBeVisible()
+  await expect(production.getByText('Первый лот с назначениями добавит администратор.')).toBeVisible()
+  await expect(production.getByRole('group', { name: 'Показать задачи' })).toHaveCount(0)
+  await expect(production.getByRole('button', { name: 'Все', exact: true })).toHaveCount(0)
+  await expect(production.getByRole('button', { name: 'Все задачи', exact: true })).toHaveCount(0)
+  await expect(production.getByRole('button', { name: 'Показать все', exact: true })).toHaveCount(0)
+  await expect(production.getByRole('button', { name: 'Новый лот', exact: true })).toHaveCount(0)
+  await closeDialogs(page)
 
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/today')
@@ -152,25 +160,39 @@ test('показывает админские действия только по
 
 test('пустой список лотов не показывает фильтры и отделяет роль от действия', async ({ page }) => {
   await page.goto('/')
+  await expect(page).toHaveURL(/\/today$/)
   const roleStatus = page.locator('.role-status')
   const enterAdmin = page.getByRole('button', { name: 'Войти как администратор', exact: true })
   const backToOperator = page.getByRole('button', { name: 'Вернуться к оператору', exact: true })
+  const production = page.getByRole('dialog', { name: 'Производство дрипов' })
+  const emptyTitle = production.getByRole('heading', { name: 'Лотов с задачами пока нет', level: 2 })
 
-  await expect(page.getByRole('heading', { name: 'Лоты кофе', level: 1 })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Пока нет лотов', level: 2 })).toBeVisible()
-  await expect(page.getByRole('group', { name: 'Фильтры лотов' })).toHaveCount(0)
-  await expect(page.getByRole('combobox', { name: 'Сортировка лотов' })).toHaveCount(0)
-  await expect(page.getByText('Первый лот добавит администратор.')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Новый лот' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Сегодня', level: 1 })).toBeVisible()
   await expect(roleStatus).toContainText('Текущая роль: Оператор')
+  await expect(page.getByRole('link', { name: 'Новый лот', exact: true })).toHaveCount(0)
+
+  await openProduction(page)
+  await expect(emptyTitle).toBeVisible()
+  await expect(production.getByText('Первый лот с назначениями добавит администратор.')).toBeVisible()
+  await expect(production.getByRole('group', { name: 'Показать задачи' })).toHaveCount(0)
+  await expect(production.getByRole('combobox')).toHaveCount(0)
+  await expect(production.getByRole('button', { name: 'Новый лот', exact: true })).toHaveCount(0)
+  await expect(production.getByRole('button', { name: 'Показать все', exact: true })).toHaveCount(0)
+  await closeDialogs(page)
+  await expect(production).toHaveCount(0)
 
   await enterAdmin.click()
   await expect(roleStatus).toContainText('Текущая роль: Администратор')
   await expect(enterAdmin).toHaveCount(0)
   await expect(backToOperator).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Новый лот' })).toBeVisible()
-  await expect(page.getByText('Зарегистрируйте первый обжаренный лот — система рассчитает выход и производственные даты.')).toBeVisible()
-  await expect(page.getByRole('group', { name: 'Фильтры лотов' })).toHaveCount(0)
+
+  await openProduction(page)
+  await expect(emptyTitle).toBeVisible()
+  await expect(production.getByText('Добавьте лот с назначениями — задачи производства появятся здесь.')).toBeVisible()
+  await expect(production.getByRole('group', { name: 'Показать задачи' })).toHaveCount(0)
+  await expect(production.getByRole('combobox')).toHaveCount(0)
+  await expect(production.getByRole('button', { name: 'Новый лот', exact: true })).toBeVisible()
+  await closeDialogs(page)
 
   await page.setViewportSize({ width: 375, height: 812 })
   const layout = await page.evaluate(() => {
@@ -183,8 +205,18 @@ test('пустой список лотов не показывает фильт�
   expect(layout.buttonRight).toBeLessThanOrEqual(layout.width)
   expect(layout.scrollWidth).toBeLessThanOrEqual(layout.width)
 
+  await openProduction(page)
+  await expect(emptyTitle).toBeVisible()
+  await expect(production.getByRole('button', { name: 'Новый лот', exact: true })).toBeVisible()
+  await expect(production.getByRole('group', { name: 'Показать задачи' })).toHaveCount(0)
+  await closeDialogs(page)
+
   await backToOperator.click()
   await expect(roleStatus).toContainText('Текущая роль: Оператор')
   await expect(enterAdmin).toBeVisible()
+  await openProduction(page)
+  await expect(emptyTitle).toBeVisible()
+  await expect(production.getByText('Первый лот с назначениями добавит администратор.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Новый лот' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Новый лот', exact: true })).toHaveCount(0)
 })

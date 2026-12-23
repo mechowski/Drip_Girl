@@ -1,4 +1,5 @@
 import { chooseCatalogProduct, seedCatalog } from './catalog-fixture'
+import { goTo, openProduction } from './navigation'
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import type { AssemblyReport, AssemblyTask, BackupData, Employee, InventoryLot, InventoryTransaction, StockReservation } from '../src/domain/types'
@@ -22,7 +23,7 @@ const employees = [
 ]
 const lotLabel = ({ name }: (typeof lots)[number]) => `МойСклад / ${name}`
 const employeeLabel = ({ last, first }: (typeof employees)[number]) => `${last} ${first}`
-const goTo = (page: Page, name: string) => page.getByRole('link', { name, exact: true }).click()
+const productionDialog = (page: Page) => page.getByRole('dialog', { name: 'Производство дрипов' })
 
 async function unlock(page: Page) {
   await page.getByRole('button', { name: 'Войти как администратор', exact: true }).click()
@@ -41,7 +42,8 @@ async function addEmployee(page: Page, employee: (typeof employees)[number]) {
 }
 
 async function produce(page: Page, lot: (typeof lots)[number], quantity: number, purpose = '×16') {
-  const task = page.locator('.lot-panel').filter({ has: page.getByRole('heading', { name: lotLabel(lot), exact: true }) }).locator('.production-task')
+  const production = productionDialog(page)
+  const task = production.locator('.lot-panel').filter({ has: page.getByRole('heading', { name: lotLabel(lot), exact: true }) }).locator('.production-task')
     .filter({ has: page.getByRole('heading', { name: purpose, exact: true, level: 4 }) })
   await task.getByRole('button', { name: 'Внести выпуск' }).click()
   const dialog = page.getByRole('dialog', { name: 'Внести выпуск' })
@@ -51,7 +53,7 @@ async function produce(page: Page, lot: (typeof lots)[number], quantity: number,
   await expect(dialog).toHaveCount(0)
   const writeOff = page.getByRole('dialog', { name: 'Списать остаток кофе?' })
   if (await writeOff.isVisible()) await writeOff.getByRole('button', { name: 'Не списывать' }).click()
-  const release = page.getByRole('status').filter({ hasText: 'На сток поступило' })
+  const release = production.getByRole('status').filter({ hasText: 'На сток поступило' })
   await expect(release.getByText(`${quantity} шт.`, { exact: true })).toBeVisible()
 }
 
@@ -86,7 +88,7 @@ test('производственный цикл с нуля: выпуск, FIFO,
   })
 
   await test.step('Зарегистрировать лоты, разделить первый и проверить выход и дегазацию', async () => {
-    await goTo(page, 'Лоты')
+    await openProduction(page)
     for (const [index, lot] of lots.entries()) {
       await page.getByRole('button', { name: 'Новый лот' }).click()
       const dialog = page.getByRole('dialog', { name: 'Новый лот' })
@@ -104,7 +106,7 @@ test('производственный цикл с нуля: выпуск, FIFO,
       }
       await dialog.getByRole('button', { name: 'Создать лот и задачи' }).click()
       await expect(dialog).toHaveCount(0)
-      await expect(page.getByRole('heading', { name: lotLabel(lot), exact: true })).toBeVisible()
+      await expect(productionDialog(page).getByRole('heading', { name: lotLabel(lot), exact: true })).toBeVisible()
     }
     await page.goto('/calendar')
     await page.getByRole('button', { name: '9 октября 2025, событий: 5' }).click()
@@ -114,8 +116,8 @@ test('производственный цикл с нуля: выпуск, FIFO,
     await expect(datePlan).toHaveCount(0)
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog', { name: 'Календарь' })).toHaveCount(0)
-    await goTo(page, 'Лоты')
-    const lotTasks = page.locator('.lot-panel').filter({ has: page.getByRole('heading', { name: lotLabel(lots[0]), exact: true }) }).locator('.production-task')
+    await openProduction(page)
+    const lotTasks = productionDialog(page).locator('.lot-panel').filter({ has: page.getByRole('heading', { name: lotLabel(lots[0]), exact: true }) }).locator('.production-task')
     await expect(lotTasks).toHaveCount(2)
     await expect(lotTasks.filter({ hasText: '×16' })).toContainText('40 шт.')
     await expect(lotTasks.filter({ hasText: '×6' })).toContainText('4 шт.')
@@ -133,7 +135,7 @@ test('производственный цикл с нуля: выпуск, FIFO,
     await batch.getByRole('button', { name: 'Закрыть' }).click()
 
     await page.clock.setFixedTime(new Date(`${shiftDate}T10:01:00`))
-    await goTo(page, 'Лоты')
+    await openProduction(page)
     await produce(page, lots[0], 37)
     await page.clock.setFixedTime(new Date(`${shiftDate}T10:02:00`))
     for (const lot of lots.slice(1)) await produce(page, lot, 48)
@@ -432,7 +434,7 @@ test('согласует выпуск для резерва и закрывае�
   for (const employee of employees) await addEmployee(page, employee)
 
   const lot = lots[0]
-  await goTo(page, 'Лоты')
+  await openProduction(page)
   await page.getByRole('button', { name: 'Новый лот' }).click()
   const newLot = page.getByRole('dialog', { name: 'Новый лот' })
   await chooseCatalogProduct(newLot, 'Товар МоегоСклада', lot.name)
@@ -441,7 +443,7 @@ test('согласует выпуск для резерва и закрывае�
   await newLot.getByLabel('Назначение 1').selectOption({ label: 'Лимита' })
   await newLot.getByRole('button', { name: 'Создать лот и задачи' }).click()
   await expect(newLot).toHaveCount(0)
-  await goTo(page, 'Лоты')
+  await openProduction(page)
   await produce(page, lot, 4, 'Лимита')
   await goTo(page, 'Составы')
   await page.getByRole('button', { name: 'Ручной состав' }).click()
@@ -500,7 +502,7 @@ test('согласует выпуск для резерва и закрывае�
   await expectStock(page, 0, 0)
 
   await unlock(page)
-  await goTo(page, 'Лоты')
+  await openProduction(page)
   await produce(page, lot, 20, 'Лимита')
   await goTo(page, 'Сток')
   await expectStock(page, 12, 0)
@@ -527,7 +529,7 @@ test('сохраняет 120 дрипов после ручной отметки
   await unlock(page)
   await goTo(page, 'Сотрудники')
   await addEmployee(page, employees[0])
-  await goTo(page, 'Лоты')
+  await openProduction(page)
   await page.getByRole('button', { name: 'Новый лот' }).click()
   const lot = lots[0]
   const dialog = page.getByRole('dialog', { name: 'Новый лот' })
@@ -536,8 +538,8 @@ test('сохраняет 120 дрипов после ручной отметки
   await dialog.getByLabel('Вес после обжарки, кг').fill('0.484')
   await dialog.getByRole('button', { name: 'Создать лот и задачи' }).click()
   await expect(dialog).toHaveCount(0)
-  await goTo(page, 'Лоты')
-  const href = await page.getByRole('link', { name: 'Открыть лот' }).getAttribute('href')
+  await openProduction(page)
+  const href = await productionDialog(page).getByRole('link', { name: 'Открыть лот' }).getAttribute('href')
   const lotId = new URL(href!, 'http://localhost').searchParams.get('lot')
   expect(lotId).toBeTruthy()
 
@@ -556,7 +558,7 @@ test('сохраняет 120 дрипов после ручной отметки
   await goTo(page, 'Сток')
   await page.getByRole('button', { name: 'Обновить сток', exact: true }).click()
   await expectStock(page, 100, 0)
-  await goTo(page, 'Лоты')
+  await openProduction(page)
   await produce(page, lot, 20)
   await goTo(page, 'Сток')
   await expectStock(page, 120, 0)

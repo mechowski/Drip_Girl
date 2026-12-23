@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { seedCatalog } from './catalog-fixture'
 import { seedDemoData } from './seed'
+import { closeDialogs, openProduction } from './navigation'
 
 test('сопоставление лотов показано в два столбца и перестраивается на телефоне', async ({ page }) => {
   await page.goto('/admin')
@@ -75,17 +76,27 @@ test('мобильные разделы смены, справочник и пр
   await expect(employee.getByText('Отключён', { exact: true })).toBeVisible()
 
   await page.goto('/')
-  await page.getByRole('link', { name: /Открыть лот Эфиопия/ }).click()
-  const lot = page.getByRole('dialog')
+  await openProduction(page)
+  const production = page.getByRole('dialog', { name: 'Производство дрипов' })
+  await expect(production.getByRole('heading', { name: 'Ничего не найдено', level: 2 })).toBeVisible()
+  await expect(production.getByRole('button', { name: 'Показать все', exact: true })).toBeVisible()
+  await production.getByRole('button', { name: 'Все задачи', exact: true }).click()
+  await production.getByRole('link', { name: /Открыть лот Эфиопия/ }).click()
+  await expect(page).toHaveURL(/\/today\?production=1&lot=/)
+  const lot = page.getByRole('dialog', { name: 'Эфиопия / Гуджи' })
   await expect(lot.getByRole('heading', { name: 'Связанные задачи' })).toBeVisible()
-  await expect(lot.getByRole('link')).toHaveAttribute('href', /\?task=/)
+  await expect(lot.getByRole('link')).toHaveAttribute('href', /\/today\?production=1&task=/)
+  await page.keyboard.press('Escape')
+  await expect(lot).toHaveCount(0)
+  await expect(production).toBeVisible()
+  await closeDialogs(page)
 
   await page.goto('/compositions')
   await page.getByRole('button', { name: /Открыть состав Восточная коллекция/ }).click()
   await expect(page.getByRole('dialog').getByRole('heading', { name: 'Ингредиенты и сток' })).toBeVisible()
   await expect(page.getByRole('dialog').getByText('Партий на стоке: 1')).toHaveCount(4)
 
-  for (const [path, heading] of [['/', 'Лоты кофе'], ['/assembly', 'Сборка'], ['/calendar', 'Календарь'], ['/compositions', 'Составы наборов'], ['/reports', 'Отчёты'], ['/employees', 'Сотрудники'], ['/admin', 'Админпанель']]) {
+  for (const [path, heading] of [['/', 'Сегодня'], ['/assembly', 'Сборка'], ['/calendar', 'Календарь'], ['/compositions', 'Составы наборов'], ['/reports', 'Отчёты'], ['/employees', 'Сотрудники'], ['/admin', 'Админпанель']]) {
     await page.goto(path)
     await expect(page.getByRole('heading', { name: heading, exact: true }).first()).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBe(390)
