@@ -205,6 +205,11 @@ export function matchComposition(items: CompositionItem[], inventory: InventoryL
   })
 }
 
+export function describeStockMatch({ item, matched, available: quantity }: Pick<StockMatch, 'item' | 'matched' | 'available'>): string {
+  if (!item.moySkladProductId) return 'товар Моего склада не выбран'
+  return matched ? `${formatNumber(quantity)} шт. доступно` : 'нет остатка по товару Моего склада'
+}
+
 // Вид набора ссылается на постоянный ключ назначения, а не на его подпись:
 // переименование «×16» не ломает подбор стока для наборов вида ×16.
 const assemblyPurposes: Record<string, string> = { x6: 'x6', mega6: 'mega', x16: 'x16', x30: 'x30', subscription: 'subscription', limit: 'limit' }

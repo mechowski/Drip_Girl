@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminSessionKey } from '@/domain/adminSession'
 import { assemblyByComposition } from '@/domain/shiftReport'
 import { assemblyDripShares } from '@/domain/assemblyReports'
-import { allocateStock, compositionCapacity, matchDemands, taskDemands } from '@/domain/calculations'
+import { allocateStock, compositionCapacity, describeStockMatch, matchDemands, taskDemands } from '@/domain/calculations'
 import { DEFAULT_SETTINGS, type CompositionItem, type InventoryLot, type ImportedComposition, type ManualComposition } from '@/domain/types'
 import { db, exportBackup, importBackup } from '@/persistence/db'
 import { addEmployee, adjustInventory, cancelAssemblyTask, closeProductionDay, confirmAssemblyPlan, correctAssemblyReport, reassignInventory, reportAssembly } from '@/persistence/repository'
@@ -49,6 +49,16 @@ describe('распределение стока по составам', () => {
     const otherDemands = matchDemands([item()], 2)
     expect(compositionCapacity([item('shared')], inventory, otherDemands).maximum).toBe(0)
     expect(compositionCapacity([item('independent', independent)], inventory, otherDemands).maximum).toBe(4)
+  })
+
+  it('подписывает позиции плана по товару МС, различая остаток, его отсутствие и отсутствие товара', () => {
+    const bound = item('bound')
+    const inventory = [stock('guji-stock', 12)]
+    expect(describeStockMatch(compositionCapacity([bound], inventory).matches[0])).toBe('12 шт. доступно')
+    expect(describeStockMatch(compositionCapacity([bound], []).matches[0])).toBe('нет остатка по товару Моего склада')
+    const unbound = { ...item('unbound') }
+    delete unbound.moySkladProductId
+    expect(describeStockMatch(compositionCapacity([unbound], inventory).matches[0])).toBe('товар Моего склада не выбран')
   })
 
   it('различает форматы партий одного товара и не смешивает СМОЛ с дрипами', () => {

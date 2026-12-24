@@ -8,8 +8,8 @@ import { format } from 'date-fns'
 import { useAppData } from '@/hooks/useAppData'
 import { formatDateRu, formatDateTimeRu, isIsoDate } from '@/domain/dateFormat'
 import { cancelAssemblyTask, confirmAssemblyPlan, createAssemblyPlan, updateAssemblyTask, warnAdmin } from '@/persistence/actions'
-import { allocateStock, compositionCapacity, describeShortage, formatNumber, matchDemands, taskDemands } from '@/domain/calculations'
-import { assemblyStock } from '@/domain/moySkladAssemblyStock'
+import { allocateStock, compositionCapacity, describeShortage, describeStockMatch, formatNumber, matchDemands, taskDemands } from '@/domain/calculations'
+import { assemblyStock, moySkladStockSnapshotState } from '@/domain/moySkladAssemblyStock'
 import { compositionKindLabel, moySkladSetName } from '@/domain/compositions'
 import { purposeName } from '@/domain/purposes'
 import { previewAssemblyReservation } from '@/domain/expectedOutput'
@@ -55,6 +55,13 @@ export default function AssemblyPage() {
   const [editError, setEditError] = useState('')
 
   const inventory = assemblyStock(data)
+  const stockSnapshotState = moySkladStockSnapshotState(data.settings)
+  const stockSources = data.settings.moySkladSources ? Object.values(data.settings.moySkladSources) : []
+  const stockNotice = stockSnapshotState === 'stale'
+    ? 'Остатки Моего склада не обновлены после изменения источников — обновите их в «Админпанель → МойСклад». Пока доступность считается только по локальному стоку.'
+    : stockSnapshotState === 'missing' && stockSources.some((source) => source.groups.length > 0 && source.storeIds.length > 0)
+      ? 'Остатки Моего склада ещё не загружены — обновите их в «Админпанель → МойСклад». Пока доступность считается только по локальному стоку.'
+      : undefined
   const today = format(new Date(), 'yyyy-MM-dd')
   const dayClosed = data.productionDays.some(({ date, status }) => date === today && status === 'closed')
   const loading = data.loading
@@ -205,6 +212,7 @@ export default function AssemblyPage() {
     {activeTab === 'plan' && unlocked && <>
       <section>
         <div className="section-title"><h2>Доступные составы</h2><span>{compositions.length}</span></div>
+        {stockNotice && <p className="notice my-3" role="status">{stockNotice}{' '}<Link to="/admin?section=moysklad" className="underline">Открыть МойСклад</Link></p>}
         {!compositions.length ? <Empty title="Нет активных составов" text="Создайте или включите состав в одноимённом разделе." /> :
           <div className="card-grid">{compositions.map((composition) => {
             const selected = plan.some((entry) => entry.composition.id === composition.id)
@@ -226,8 +234,8 @@ export default function AssemblyPage() {
                   <p className="text-sm text-muted">По физическому остатку {formatNumber(physical.maximum)}</p></div>
                 {capacity.limiting && <Badge>Ограничивает {capacity.limiting.item.country} / {capacity.limiting.item.coffeeName}</Badge>}
               </div>
-              <ul className="mb-3 grid gap-1 text-sm">{capacity.matches.map(({ item, matched, ambiguous, available }) =>
-                <li key={item.id} className={matched && !ambiguous ? 'text-muted' : 'text-danger'}>{item.country} / {item.coffeeName} · {ambiguous ? 'требуется сопоставление' : matched ? `${formatNumber(available)} шт. доступно` : 'лот не сопоставлен'}</li>)}</ul>
+              <ul className="mb-3 grid gap-1 text-sm">{capacity.matches.map((match) =>
+                <li key={match.item.id} className={match.matched && match.available > 0 ? 'text-muted' : 'text-danger'}>{match.item.country} / {match.item.coffeeName} · {describeStockMatch(match)}</li>)}</ul>
               {requested?.moves.length && !requested.shortages.length ? <p className="mb-2 text-sm text-muted">Понадобится подтверждение использования другого назначения.</p> : null}
               <div className="mt-auto grid gap-2">
                 {needsProduct && <Link className="inline-block text-sm underline" to={`/compositions?composition=${encodeURIComponent(composition.id)}`}>Привязать готовый набор в МоёмСкладе</Link>}

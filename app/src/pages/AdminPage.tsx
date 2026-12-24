@@ -10,7 +10,7 @@ import { addPurpose, renamePurpose, setMoySkladDripExcluded, updateSettings } fr
 import type { BackupData, MoySkladCatalog, MoySkladSources, Warning } from '@/domain/types'
 import { formatNumber } from '@/domain/calculations'
 import { purposeUsage, validatePurposeName } from '@/domain/purposes'
-import { MOYSKLAD_SOURCE_KINDS, MOYSKLAD_SOURCE_LABELS, MOYSKLAD_SOURCE_SHORT_LABELS, completeMoySkladSources, type MoySkladDirectoryEntry } from '@/domain/moySkladSources'
+import { MOYSKLAD_SOURCE_KINDS, MOYSKLAD_SOURCE_LABELS, MOYSKLAD_SOURCE_SHORT_LABELS, completeMoySkladSources, moySkladSourceGroupConflicts, type MoySkladDirectoryEntry } from '@/domain/moySkladSources'
 import { Badge, Button, Card, Field, Input, Modal, PageHeader, Tabs } from '@/ui/components'
 import { QuickViewLink } from '@/ui/QuickViewLink'
 import { ProductSelector } from '@/ui/ProductSelector'
@@ -106,6 +106,17 @@ function MoySkladPanel({ saved, catalog, units, excludedDrips }: {
     }
   }
 
+  function openSourceConfirm() {
+    const [conflict] = moySkladSourceGroupConflicts(sources)
+    if (conflict) {
+      const groupName = result?.groups.find(row => row.id === conflict.groupId)?.name ?? conflict.groupId
+      setError(`Группа «${groupName}» выбрана в нескольких категориях: ${conflict.kinds.map(kind => MOYSKLAD_SOURCE_LABELS[kind]).join(', ')}. Оставьте её только в одной категории.`)
+      return
+    }
+    setError('')
+    setConfirm(true)
+  }
+
   return <Card className="grid gap-4">
     <h2>МойСклад</h2>
     <section className="grid gap-3" aria-labelledby="moysklad-sources-title">
@@ -141,7 +152,7 @@ function MoySkladPanel({ saved, catalog, units, excludedDrips }: {
           </fieldset>
         })}
       </div>
-      {result && <div><Button onClick={() => setConfirm(true)} disabled={checking || saving}>Сохранить выбор</Button></div>}
+      {result && <div><Button onClick={openSourceConfirm} disabled={checking || saving}>Сохранить выбор</Button></div>}
     </section>
     {saved && <div className="grid gap-2">
       <div><Button variant="secondary" disabled={refreshingCatalog || !Object.values(saved).some(source => source.groups.length)} onClick={() => {

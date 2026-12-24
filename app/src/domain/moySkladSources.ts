@@ -53,6 +53,25 @@ export function completeMoySkladSources(sources?: Partial<MoySkladSources>): Moy
   }
 }
 
+export interface MoySkladSourceGroupConflict {
+  groupId: string
+  kinds: MoySkladSourceKind[]
+}
+
+// Одна группа товаров не может одновременно относиться к двум категориям:
+// иначе снимок остатков нельзя разложить по товарам без двойного учёта.
+export function moySkladSourceGroupConflicts(sources?: Partial<MoySkladSources>): MoySkladSourceGroupConflict[] {
+  const byGroup = new Map<string, MoySkladSourceKind[]>()
+  for (const kind of MOYSKLAD_SOURCE_KINDS) {
+    for (const group of sources?.[kind]?.groups ?? []) {
+      const kinds = byGroup.get(group.id) ?? []
+      if (!kinds.includes(kind)) kinds.push(kind)
+      byGroup.set(group.id, kinds)
+    }
+  }
+  return [...byGroup].filter(([, kinds]) => kinds.length > 1).map(([groupId, kinds]) => ({ groupId, kinds }))
+}
+
 // Справочник МоегоСклада приходит плоскими строками с путём вида
 // «Готовая продукция/Наборы дрипов/х16». Собираем из путей дерево, сохраняя
 // исходный id у конечного узла. Промежуточные узлы без товара нужны только

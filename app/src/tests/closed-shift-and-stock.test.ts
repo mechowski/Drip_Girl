@@ -246,7 +246,8 @@ it('резервирует и списывает складские дрипы �
   const task = (await db.assemblyTasks.toArray()).find(row => row.status === 'confirmed')!
   const readDrip = async () => moySkladSkuReport(await readAppSnapshot()).rows.find(row => row.id === drip)
   expect(await readDrip()).toMatchObject({ localPhysical: null, physical: 20, available: 5, reserved: 15 })
-  await expect(acceptMoySkladSkuSnapshot(skuSnapshot(11, 10, 0), settings)).rejects.toThrow('активный резерв')
+  await expect(acceptMoySkladSkuSnapshot(skuSnapshot(11, 10, 0), settings))
+    .rejects.toThrow('активный резерв сборки: drips: остаток 10 шт. меньше резерва 15 шт.')
   await reportAssembly(task.id, employee.id, 2)
   const [report] = await db.assemblyReports.toArray()
   expect(report.deductions).toMatchObject([{ inventoryLotId: 'moysklad-sku:' + drip, quantity: 6 }])

@@ -1,8 +1,8 @@
 import Dexie from 'dexie'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, SCHEMA_VERSION, type AppSettings, type MoySkladSources } from '@/domain/types'
-import { MOYSKLAD_SOURCE_KINDS, MOYSKLAD_SOURCE_LABELS, MOYSKLAD_SOURCE_SHORT_LABELS, buildMoySkladDirectoryTree, completeMoySkladSources, hasLotCatalog } from '@/domain/moySkladSources'
-import { moySkladStockScope } from '@/domain/moySkladAssemblyStock'
+import { MOYSKLAD_SOURCE_KINDS, MOYSKLAD_SOURCE_LABELS, MOYSKLAD_SOURCE_SHORT_LABELS, buildMoySkladDirectoryTree, completeMoySkladSources, hasLotCatalog, moySkladSourceGroupConflicts } from '@/domain/moySkladSources'
+import { moySkladStockScope, moySkladStockSnapshotState } from '@/domain/moySkladAssemblyStock'
 import { db } from '@/persistence/db'
 import { migrateStoredData } from '@/persistence/migrations'
 import { moySkladSkuReport } from '@/persistence/moySkladSku'
@@ -103,6 +103,32 @@ describe('источники МоегоСклада', () => {
     expect(moySkladStockScope(withSmolStore)).not.toBe(moySkladStockScope(empty))
     expect(moySkladStockScope(withSmolGroup)).not.toBe(moySkladStockScope(empty))
     expect(moySkladStockScope(withSmolProducts)).not.toBe(moySkladStockScope(empty))
+  })
+
+  it('различает отсутствующий, актуальный и устаревший снимок остатков', () => {
+    const timestamp = '2026-12-01T10:00:00.000Z'
+    const sources: MoySkladSources = {
+      drips: { groups: [{ id: group, includeSubgroups: false }], storeIds: [storeId] },
+      sets: { groups: [], storeIds: [] },
+      smols: { groups: [], storeIds: [] },
+      smolProducts: { groups: [], storeIds: [] },
+    }
+    const base: AppSettings = { ...DEFAULT_SETTINGS, moySkladSources: sources }
+    expect(moySkladStockSnapshotState(base)).toBe('missing')
+    const snapshot = { startedAt: timestamp, fetchedAt: timestamp, scope: moySkladStockScope(base), rows: [] }
+    expect(moySkladStockSnapshotState({ ...base, moySkladSkuSnapshot: snapshot })).toBe('ok')
+    expect(moySkladStockSnapshotState({ ...base, moySkladUnitsPerItem: { [group]: 2 }, moySkladSkuSnapshot: snapshot })).toBe('stale')
+  })
+
+  it('находит группу, выбранную сразу в нескольких категориях источников', () => {
+    const duplicated: MoySkladSources = {
+      drips: { groups: [], storeIds: [] },
+      sets: { groups: [{ id: group, includeSubgroups: false }], storeIds: [storeId] },
+      smols: { groups: [], storeIds: [] },
+      smolProducts: { groups: [{ id: group, includeSubgroups: false }], storeIds: [storeId] },
+    }
+    expect(moySkladSourceGroupConflicts(duplicated)).toEqual([{ groupId: group, kinds: ['sets', 'smolProducts'] }])
+    expect(moySkladSourceGroupConflicts({ ...duplicated, sets: { groups: [], storeIds: [storeId] } })).toEqual([])
   })
 
   it('считает прежний снимок устаревшим после появления склада у смолов', async () => {

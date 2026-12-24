@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { hasAdminSession } from '@/domain/adminSession'
-import { nowIso, uid } from '@/domain/calculations'
+import { formatNumber, nowIso, uid } from '@/domain/calculations'
 import { assemblyStock, moySkladStockScope } from '@/domain/moySkladAssemblyStock'
 import { moySkladAppliedQuantity, moySkladPostedQuantity } from '@/domain/moySkladPosting'
 import type { AppSettings, AssemblyTask, MoySkladSkuSnapshot } from '@/domain/types'
@@ -80,9 +80,15 @@ export async function acceptMoySkladSkuSnapshot(input: MoySkladSkuSnapshot, prev
     const previousPools = data.inventory.filter(lot => lot.moySkladSkuPool)
     if (previousPools.length) {
       const next = new Map(assemblyStock({ ...data, settings }).filter(lot => lot.moySkladSkuPool).map(lot => [lot.id, lot]))
+      const deficits = previousPools.flatMap(lot => {
+        const quantity = next.get(lot.id)?.quantity ?? 0
+        return quantity < lot.reserved
+          ? [`${lot.coffeeName}: остаток ${formatNumber(quantity)} шт. меньше резерва ${formatNumber(lot.reserved)} шт.`]
+          : []
+      })
+      if (deficits.length) throw new MoySkladSnapshotRejected(`Снимок МоегоСклада не покрывает активный резерв сборки: ${deficits.join('; ')}`)
       for (const lot of previousPools) {
         const quantity = next.get(lot.id)?.quantity ?? 0
-        if (quantity < lot.reserved) throw new MoySkladSnapshotRejected('Снимок МоегоСклада не покрывает активный резерв сборки')
         if (quantity !== lot.quantity) await db.inventory.update(lot.id, { quantity })
       }
     }

@@ -25,6 +25,12 @@ export function moySkladStockScope(settings: AppSettings) {
   return JSON.stringify([sources, Object.entries(settings.moySkladUnitsPerItem ?? {}).sort()])
 }
 
+export function moySkladStockSnapshotState(settings: AppSettings): 'ok' | 'stale' | 'missing' {
+  const snapshot = settings.moySkladSkuSnapshot
+  if (!snapshot) return 'missing'
+  return snapshot.scope === moySkladStockScope(settings) ? 'ok' : 'stale'
+}
+
 export function assemblyStock(data: StockData) {
   const batches = data.inventory.filter(lot => !lot.moySkladSkuPool)
   const { moySkladSkuSnapshot: snapshot, moySkladCatalog: catalog, moySkladSources: sources } = data.settings
