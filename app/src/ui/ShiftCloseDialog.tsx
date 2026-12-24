@@ -77,6 +77,7 @@ export function ShiftCloseDialog({ date, data, onClose }: { date: string; data: 
 
   return <Modal title="Завершить производственный день?" onClose={() => { if (!busy) onClose() }} wide>
     <form className="grid gap-4" onSubmit={submit}>
+      <p>Смена за <strong>{format(parseISO(date), 'dd.MM.yyyy')}</strong> попадёт в архив. Проверьте незавершённые задания и их резервы.</p>
       {!nextDate && <p role="alert" className="notice">В ближайшие 45 дней нет рабочего дня. Проверьте настройки календаря.</p>}
       {tasks.length > 0 ? <section>
         <h3 className="mb-2 font-semibold">{nextDate ? `Перенос на ${format(parseISO(nextDate), 'dd.MM.yyyy')}` : 'Остатки заданий'}</h3>

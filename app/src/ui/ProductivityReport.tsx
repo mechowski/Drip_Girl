@@ -72,35 +72,30 @@ export function ProductivityReport({ data }: { data: AppData }) {
     {summary && <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">{productivityPeriodLabel(summary)}</p>
-        <Button disabled={loading || !summary.employees.length} onClick={() => downloadWorkbook(summary)}>
+        {!loading && !summary.employees.length && <p id="export-reason" className="text-sm text-muted">За этот период нет выработки — выгрузка в Excel недоступна.</p>}
+        <Button aria-describedby={!loading && !summary.employees.length ? 'export-reason' : undefined} disabled={loading || !summary.employees.length} onClick={() => downloadWorkbook(summary)}>
           <Download size={17} aria-hidden="true" />Скачать Excel (.xlsx)
         </Button>
       </div>
-      <div className="grid gap-3 rounded-md bg-secondary p-4 sm:grid-cols-3">
-        <div>
-          <p className="text-sm text-muted">Дрипов в наборах</p>
-          <p className="mt-1 text-3xl font-bold text-accent-foreground">{formatNumber(summary.totals.assembledDrips)}</p>
-        </div>
-        <div>
-          <p className="text-sm text-muted">Изготовлено дрипов</p>
-          <p className="mt-1 text-2xl font-semibold">{formatNumber(summary.totals.producedDrips)}</p>
-        </div>
-        <div>
-          <p className="text-sm text-muted">Собрано наборов</p>
-          <p className="mt-1 text-2xl font-semibold">{formatNumber(summary.totals.assembledSets)}</p>
-        </div>
+      <div className="report-ledger">
+        <table className="stock-table" aria-label="Выработка за период">
+          <thead><tr><th scope="col">Сотрудник</th><th scope="col">Изготовлено дрипов</th><th scope="col">Собрано наборов</th><th scope="col">Дрипов в наборах</th></tr></thead>
+          <tbody>{summary.employees.map(row => <tr key={row.employeeId}>
+            <th scope="row">{row.name ?? 'Неизвестный сотрудник'}{row.name && !row.active ? ' · отключён' : ''}
+              {Object.entries(summary.byFormat[row.employeeId] ?? {}).map(([kind, count]) => <span key={kind} className="block text-sm font-normal text-muted">{compositionKindLabel(kind, data.settings)}: {formatNumber(count)} наб.</span>)}
+            </th>
+            <td><span>Изготовлено дрипов</span>{formatNumber(row.producedDrips)}</td>
+            <td><span>Собрано наборов</span>{formatNumber(row.assembledSets)}</td>
+            <td><span>Дрипов в наборах</span>{formatNumber(row.assembledDrips)}</td>
+          </tr>)}</tbody>
+          <tfoot><tr>
+            <th scope="row">Итого</th>
+            <td><span>Изготовлено дрипов</span>{formatNumber(summary.totals.producedDrips)}</td>
+            <td><span>Собрано наборов</span>{formatNumber(summary.totals.assembledSets)}</td>
+            <td><span>Дрипов в наборах</span>{formatNumber(summary.totals.assembledDrips)}</td>
+          </tr></tfoot>
+        </table>
       </div>
-      {summary.employees.length ? <ul className="grid gap-2">{summary.employees.map((row) => <li key={row.employeeId} className="grid gap-1 break-words rounded-md border p-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <strong>{row.name ?? 'Неизвестный сотрудник'}{row.name && !row.active ? ' · отключён' : ''}</strong>
-          <span className="font-semibold text-accent-foreground">Дрипов в наборах: {formatNumber(row.assembledDrips)}</span>
-        </div>
-        <span className="text-sm text-muted">
-          {row.producedDrips > 0 && <>Изготовлено: {formatNumber(row.producedDrips)} шт.{row.assembledSets > 0 ? ' · ' : ''}</>}
-          {row.assembledSets > 0 && <>Собрано: {formatNumber(row.assembledSets)} наб.</>}
-        </span>
-        {Object.entries(summary.byFormat[row.employeeId] ?? {}).map(([kind, count]) => <span key={kind} className="text-sm text-muted">{compositionKindLabel(kind, data.settings)}: {formatNumber(count)} наб.</span>)}
-      </li>)}</ul> : <p className="text-sm text-muted">За этот период нет выработки — выгрузка в Excel недоступна.</p>}
     </div>}
   </div>
 }

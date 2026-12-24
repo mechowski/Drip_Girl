@@ -272,6 +272,10 @@ export default function AdminPage() {
   const [params, setParams] = useSearchParams()
   const section = params.get('section') ?? 'settings'
   const [formats, setFormats] = useState(() => data.settings.formats.map((format) => ({ ...format, coefficient: String(format.coefficient) })))
+  const [journalQuery, setJournalQuery] = useState('')
+  const journalFilter = journalQuery.trim().toLowerCase()
+  const events = data.auditEvents.filter(event => event.description.toLowerCase().includes(journalFilter))
+  const warnings = data.warnings.filter(item => item.message.toLowerCase().includes(journalFilter))
   const [newPurpose, setNewPurpose] = useState('')
   const [purposeEdit, setPurposeEdit] = useState<{ key: string; name: string } | null>(null)
   const [purposeError, setPurposeError] = useState('')
@@ -422,14 +426,15 @@ export default function AdminPage() {
     {section === 'moysklad' && serverMode() && <MoySkladPanel saved={data.settings.moySkladSources} catalog={data.settings.moySkladCatalog} units={data.settings.moySkladUnitsPerItem}
       excludedDrips={data.settings.moySkladExcludedProducts ?? []} />}
     {section === 'journal' && <div className="grid gap-5">
+      <Field label="Поиск по журналу"><Input id="journal-filter" type="search" value={journalQuery} onChange={event => setJournalQuery(event.target.value)} /></Field>
       <Card>
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="card-title">Предупреждения</h2>
           <Badge tone="warning">{data.warnings.filter((item) => !item.read).length} новых</Badge>
         </div>
         <div className="warning-list">
-          {!data.warnings.length && <p className="text-muted">Предупреждений нет</p>}
-          {newest(data.warnings).map((warning) => {
+          {!warnings.length && <p className="text-muted">{journalFilter ? 'Нет совпадений' : 'Предупреждений нет'}</p>}
+          {newest(warnings).map((warning) => {
             const link = warningLink(warning, data)
             return <div key={warning.id} className={`warning-item ${warning.read ? 'read' : ''}`}>
               <span>
@@ -447,12 +452,13 @@ export default function AdminPage() {
       <Card>
         <h2 className="card-title">История действий</h2>
         <div className="warning-list mt-3 gap-3">
-          {!data.auditEvents.length && <p className="text-muted">Действий пока нет</p>}
-          {newest(data.auditEvents).map((event) => <div className="text-sm" key={event.id}>
+          {!events.length && <p className="text-muted">{journalFilter ? 'Нет совпадений' : 'Действий пока нет'}</p>}
+          {newest(events).map((event) => <div className="text-sm" key={event.id}>
             <p>{event.description}</p><time className="text-xs text-muted" dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleString('ru-RU')}</time>
           </div>)}
         </div>
       </Card>
+      <Button variant="ghost" onClick={() => document.getElementById('journal-filter')?.focus()}>К поиску по журналу</Button>
     </div>}
     {backup && <Modal title="Предварительный просмотр импорта" onClose={() => { if (!importing) setBackup(null) }} wide>
       <div className="grid gap-4">

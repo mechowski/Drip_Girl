@@ -34,9 +34,7 @@ export default function ReportsPage() {
     warnings,
   }
   return <>
-    <PageHeader title="Отчёты" description={displayDate(today)} action={unlocked &&
-      <Button disabled={dayClosed} onClick={() => setCloseOpen(true)}><CheckCheck size={18} aria-hidden="true" />{dayClosed ? 'День завершён' : 'Завершить производственный день'}</Button>
-    } />
+    <PageHeader title="Отчёты" description={displayDate(today)} />
     {unlocked && <section className="mb-8" aria-label="Выработка сотрудников">
       <div className="section-title"><h2>Выработка сотрудников</h2></div>
       <Card><ProductivityReport data={data} /></Card>
@@ -44,6 +42,7 @@ export default function ReportsPage() {
     <div className="report-layout">
       <section>
         <div className="section-title"><h2>Текущая смена</h2></div>
+        {unlocked && <div className="mb-4"><Button variant="secondary" disabled={dayClosed} onClick={() => setCloseOpen(true)}><CheckCheck size={18} aria-hidden="true" />{dayClosed ? 'День завершён' : 'Завершить производственный день'}</Button></div>}
         <ShiftDetails data={data} showWarnings={unlocked} shift={shift} />
       </section>
       <aside aria-labelledby="archive-title">

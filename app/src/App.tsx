@@ -134,7 +134,7 @@ function Shell() {
         <div className="topbar-role">
           <span className="role-status" aria-live="polite" aria-atomic="true">
             <span className="sr-only">Текущая роль: </span>
-            <Badge tone={unlocked ? 'accent' : 'neutral'}>{unlocked ? 'Администратор' : 'Оператор'}</Badge>
+            <Badge tone={unlocked ? 'accent' : 'neutral'}>{unlocked ? <>Админ<span className="role-suffix">истратор</span></> : 'Оператор'}</Badge>
           </span>
           <Button className="role-toggle" variant={unlocked ? 'primary' : 'secondary'} size="sm" disabled={data.loading || switchingRole}
             onClick={unlocked ? lock : requestUnlock}><ArrowLeftRight size={16} aria-hidden="true" />{unlocked ? 'Вернуться к оператору' : 'Войти как администратор'}</Button>

@@ -134,8 +134,8 @@ test('администратор создаёт, фильтрует, редак�
   await openProduction(page)
   const production = productionDialog(page)
   // В демо-данных задачи уже завершены, поэтому во вкладке «Открытые» пока пусто.
-  await expect(production.getByRole('heading', { name: 'Ничего не найдено', level: 2 })).toBeVisible()
-  await expect(production.getByRole('button', { name: 'Показать все', exact: true })).toBeVisible()
+  await expect(production.getByRole('heading', { name: 'Открытых задач нет', level: 2 })).toBeVisible()
+  await expect(production.getByRole('button', { name: 'Показать завершённые', exact: true })).toBeVisible()
   await expect(production.getByRole('button', { name: 'Новый лот', exact: true })).toBeVisible()
 
   await createLot(page, { product: 'Дрип Альфа', roastDate: '2025-10-06', comment: 'Первичный комментарий' })
@@ -173,7 +173,7 @@ test('администратор создаёт, фильтрует, редак�
   await expect(production.getByRole('heading', { name: 'Ничего не найдено', level: 2 })).toBeVisible()
   await expect(alpha).toHaveCount(0)
   await expect(beta).toHaveCount(0)
-  await production.getByRole('button', { name: 'Показать все', exact: true }).click()
+  await production.getByRole('button', { name: 'Сбросить фильтры', exact: true }).click()
   await expect(alpha).toBeVisible()
   await expect(beta).toBeVisible()
   await expect(production.getByRole('button', { name: 'Все задачи', exact: true })).toHaveAttribute('aria-pressed', 'true')

@@ -1,3 +1,4 @@
+import { StockFilters } from '@/ui/StockFilters'
 import { MoySkladSkuStock } from '@/ui/MoySkladSkuStock'
 import { StockFactTable } from '@/ui/StockFactTable'
 import { MoySkladPostingTasks } from '@/ui/MoySkladPostingTasks'
@@ -64,6 +65,17 @@ export default function InventoryPage() {
   const [buOnly, setBuOnly] = useState(false)
   const [hideEmpty, setHideEmpty] = useState(false)
   const [sort, setSort] = useState('name')
+  const filterCount = [country, formatId, purpose, reservedOnly, buOnly, hideEmpty, sort !== 'name'].filter(Boolean).length
+  function resetFilters() {
+    setCountry('')
+    setFormatId('')
+    setPurpose('')
+    setReservedOnly(false)
+    setBuOnly(false)
+    setHideEmpty(false)
+    setSort('name')
+    setQuery('')
+  }
   const [selectedId, setSelectedId] = useState<string>()
   const [operation, setOperation] = useState<keyof typeof editLabels>()
   const [baseQuantity, setBaseQuantity] = useState(0)
@@ -147,7 +159,7 @@ export default function InventoryPage() {
   }
 
   const heading = <>
-    <PageHeader title="Сток" description="Остатки, факт в цеху, активные резервы и история партий"
+    <PageHeader title="Сток" description="Партии и остатки"
       action={unlocked && !skuMode && !sets && !smols && !smolProducts && !fact && <Button variant="secondary" disabled={refreshing} onClick={() => void refreshStock()}>{refreshing ? 'Обновляем…' : 'Обновить сток'}</Button>} />
     <Tabs as="nav" className="mb-4" label="Разделы стока">
       <button type="button" className={!posting && !sets && !smols && !smolProducts && !fact ? 'active' : ''} aria-pressed={!posting && !sets && !smols && !smolProducts && !fact} onClick={() => setParams({})}>Россыпь дрипов</button>
@@ -181,12 +193,12 @@ export default function InventoryPage() {
   return <>
     {heading}
     {!skuMode && (unlocked || data.settings.moySkladSyncedAt) && <p className="mb-3 text-sm text-muted">
-      {data.settings.moySkladSyncedAt ? `Последнее обновление МоегоСклада ${dateLabel(data.settings.moySkladSyncedAt)}` : 'Остатки из МоегоСклада ещё не загружены.'}
+      {data.settings.moySkladSyncedAt ? `Последнее обновление МоегоСклада ${dateLabel(data.settings.moySkladSyncedAt)}` : 'Показаны местные партии. Остатки из МоегоСклада ещё не загружены.'}
     </p>}
     {skuStock}
     {refreshError && <p className="notice mb-3" role="alert">{refreshError}</p>}
     {taskId && <div className="notice release-result mb-5"><p>Партии выбранной производственной задачи</p><Link className="button button-secondary button-sm" to="/inventory">Весь сток</Link></div>}
-    <div className="stats-strip"><div><span>Доступно</span><strong>{formatNumber(total - totalReserved)} шт.</strong></div><div><span>{skuMode ? 'Физический остаток партий' : 'Физический остаток'}</span><strong>{formatNumber(total)} шт.</strong></div><div><span>В резерве</span><strong>{formatNumber(totalReserved)} шт.</strong></div><div><span>Показано партий</span><strong>{filtered.length}</strong></div></div>
+    <div className="stats-strip inventory-summary"><div><span>Доступно</span><strong>{formatNumber(total - totalReserved)} шт.</strong></div><div><span>{skuMode ? 'Физический остаток партий' : 'Физический остаток'}</span><strong>{formatNumber(total)} шт.</strong></div><div><span>В резерве</span><strong>{formatNumber(totalReserved)} шт.</strong></div><div><span>Показано партий</span><strong>{filtered.length}</strong></div></div>
     {(forecast.length > 0 || expectedReserved > 0) && <Card className="mb-5">
       <details>
         <summary className="cursor-pointer font-semibold">Ожидаемый выпуск на сегодня</summary>
@@ -199,8 +211,8 @@ export default function InventoryPage() {
         </li>)}</ul>}
       </details>
     </Card>}
-    <Card className="mb-5"><div className="filters stock-filters" role="group" aria-label="Фильтры партий">
-      <Field label="Поиск по стоку"><Input type="search" placeholder="Страна или кофе" value={query} onChange={(event) => setQuery(event.target.value)} /></Field>
+    <StockFilters label="Фильтры партий" count={filterCount} onReset={filterCount || query ? resetFilters : undefined}
+      search={<Field label="Поиск по стоку"><Input type="search" placeholder="Страна или кофе" value={query} onChange={(event) => setQuery(event.target.value)} /></Field>}>
       <Field label="Страна"><select className="field-control" aria-label="Страна" value={country} onChange={(event) => setCountry(event.target.value)}><option value="">Все страны</option>{countries.map((item) => <option key={item}>{item}</option>)}</select></Field>
       <Field label="Формат"><select className="field-control" aria-label="Формат" value={formatId} onChange={(event) => setFormatId(event.target.value)}><option value="">Все форматы</option>{data.settings.formats.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
       <Field label="Назначение"><select className="field-control" aria-label="Назначение" value={purpose} onChange={(event) => setPurpose(event.target.value)}><option value="">Все назначения</option>{purposes.map((item) => <option key={item} value={item}>{purposeName(data.settings.purposes, item)}</option>)}</select></Field>
@@ -210,9 +222,9 @@ export default function InventoryPage() {
         <label className="check-filter"><input type="checkbox" checked={hideEmpty} onChange={(event) => setHideEmpty(event.target.checked)} />Скрыть пустые партии</label>
         <label className="check-filter"><input type="checkbox" checked={buOnly} onChange={(event) => setBuOnly(event.target.checked)} />Б/у</label>
       </div>
-    </div></Card>
+    </StockFilters>
     {!filtered.length ? <Empty title={localInventory.length ? 'Партии не найдены' : 'На стоке пусто'} text={localInventory.length ? 'Измените фильтры, чтобы увидеть другие партии.' : 'Здесь появится продукция после первого выпуска.'} /> :
-      <section className="lot-panel-list" aria-label="Партии на стоке">
+      <section className="lot-panel-list stock-ledger" aria-label="Партии на стоке">
         {groupsBySource.map(([sourceId, sourceGroups]) => <LotCard key={sourceId} lotId={data.lots.some((lot) => lot.id === sourceId) ? sourceId : undefined}
           title={coffeeLabel(sourceGroups[0].lots[0])}>
           {sourceGroups.map(({ id, lots }) => {

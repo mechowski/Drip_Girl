@@ -231,13 +231,14 @@ export default function AssemblyPage() {
               <h3 className="card-title">{composition.name}</h3>
               <div className="my-4 flex flex-wrap items-end justify-between gap-2">
                 <div><strong className="text-3xl">{formatNumber(capacity.maximum)}</strong>{' '}<span className="text-sm text-muted">наборов доступно</span>
-                  <p className="text-sm text-muted">По физическому остатку {formatNumber(physical.maximum)}</p></div>
-                {capacity.limiting && <Badge>Ограничивает {capacity.limiting.item.country} / {capacity.limiting.item.coffeeName}</Badge>}
+                  <p className="text-sm text-muted">{capacity.maximum === physical.maximum ? 'По физическому остатку' : `По физическому остатку ${formatNumber(physical.maximum)}`}</p></div>
+
               </div>
               <ul className="mb-3 grid gap-1 text-sm">{capacity.matches.map((match) =>
                 <li key={match.item.id} className={match.matched && match.available > 0 ? 'text-muted' : 'text-danger'}>{match.item.country} / {match.item.coffeeName} · {describeStockMatch(match)}</li>)}</ul>
               {requested?.moves.length && !requested.shortages.length ? <p className="mb-2 text-sm text-muted">Понадобится подтверждение использования другого назначения.</p> : null}
               <div className="mt-auto grid gap-2">
+                {capacity.limiting && <Badge>Ограничивает {capacity.limiting.item.country} / {capacity.limiting.item.coffeeName}</Badge>}
                 {needsProduct && <Link className="inline-block text-sm underline" to={`/compositions?composition=${encodeURIComponent(composition.id)}`}>Привязать готовый набор в МоёмСкладе</Link>}
                 <div className="flex flex-wrap items-end gap-2">
                   <div className="min-w-0 flex-1">

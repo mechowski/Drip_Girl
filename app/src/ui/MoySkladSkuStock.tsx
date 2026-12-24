@@ -1,3 +1,4 @@
+import { StockFilters } from './StockFilters'
 import { ChevronRight } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
@@ -236,6 +237,14 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
   const counts = { all: matchingRows.length, depleted: 0, soon: 0, stocked: 0, unknown: 0 }
   for (const { status } of matchingRows) counts[status]++
   const activeFilter = forecast ? stockFilter : 'all'
+  const filterCount = [selectedWarehouse, sort !== (forecastEnabled ? 'forecast' : 'name'), hideZero, activeFilter !== 'all'].filter(Boolean).length
+  function resetProductFilters() {
+    setSearch('')
+    setSort('')
+    setWarehouse('')
+    setStockFilter('all')
+    setHideZero(false)
+  }
   const rows = matchingRows.filter(row => activeFilter === 'all' || row.status === activeFilter)
   const selectedProduct = rows.find(({ row }) => row.id === selectedProductId)
   rows.sort((a, b) => {
@@ -390,10 +399,10 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
         {forecast?.historyWarning && <p>Обороты загружены частично. {forecast.historyWarning}</p>}
       </div>
     </section>}
-    <div className="flex flex-wrap items-end gap-3">
-      <label className="grid min-w-0 flex-1 basis-48 gap-1 text-sm">Товар
-        <Input className="field-control compact" aria-label="Поиск товара" placeholder="Название или артикул" value={search} onChange={event => setSearch(event.target.value)} />
-      </label>
+    <StockFilters label="Фильтры товаров" count={filterCount} onReset={filterCount || search ? resetProductFilters : undefined}
+      search={<label className="grid min-w-0 gap-1 text-sm">Товар
+        <Input type="search" aria-label="Поиск товара" placeholder="Название или артикул" value={search} onChange={event => setSearch(event.target.value)} />
+      </label>}>
       {warehouses.size > 0 && <label className="grid min-w-0 flex-1 basis-48 gap-1 text-sm">Склад МоегоСклада
         <select className="field-control compact" value={selectedWarehouse} onChange={event => setWarehouse(event.target.value)}>
           <option value="">Все выбранные склады</option>
@@ -412,7 +421,7 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
         </select>
       </label>
       <label className="check-filter min-h-9"><input type="checkbox" checked={hideZero} onChange={event => setHideZero(event.target.checked)} />Скрыть нулевые остатки</label>
-    </div>
+    </StockFilters>
     {forecast && result && <div className="flex flex-wrap gap-2" role="group" aria-label="Фильтр по сроку запаса">
       {(Object.keys(stockFilters) as StockFilter[]).map(filter =>
         <Button key={filter} type="button" size="sm" variant={activeFilter === filter ? 'primary' : 'secondary'}

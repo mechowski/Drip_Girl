@@ -215,7 +215,8 @@ export function StockFactTable({ data }: { data: AppData }) {
         </Tabs>
       </div>
       <label className="grid min-w-0 flex-1 basis-56 gap-1 text-sm font-medium">Поиск по товарам и адресам
-        <Input type="search" placeholder="Название, артикул, тип или адрес" value={search} onChange={event => setSearch(event.target.value)} />
+        <Input type="search" placeholder="Например, Гуджи" aria-describedby="stock-search-help" value={search} onChange={event => setSearch(event.target.value)} />
+        <span id="stock-search-help" aria-hidden="true" className="text-sm text-muted">Название, артикул, тип или адрес</span>
       </label>
     </div>
     {rows.length ? <div className="stock-fact-scroll">

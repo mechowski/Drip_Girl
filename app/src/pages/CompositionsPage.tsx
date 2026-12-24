@@ -40,6 +40,15 @@ function extraItem(kind: ManualComposition['kind'], previous?: CompositionItem):
   }
 }
 
+const manualHelp: Record<ManualComposition['kind'], string> = {
+  x6: 'Шесть обычных дрипов одного лота.',
+  mega6: 'Шесть пакетов Мега одного лота.',
+  subscription: 'Шесть разных лотов по пять обычных дрипов.',
+  limit: 'Выберите позиции и количество.',
+  smol6: 'Шесть пакетов СМОЛ одного лота по 30 или 60 г.',
+  smolAssorti6: 'Выберите несколько позиций СМОЛ на шесть пакетов в сумме.',
+}
+
 function CompositionForm({ composition, data, onClose }: { composition?: Composition; data: AppData; onClose: (saved?: boolean) => void }) {
   const { unlocked } = useAdmin()
   const catalog = data.settings.moySkladCatalog
@@ -98,6 +107,7 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
           setItems(newItems(next))
         }}>{MANUAL_COMPOSITION_KINDS.map((value) => <option key={value} value={value}>{compositionKindLabel(value, data.settings)}</option>)}</select></Field>}
       </div>
+      {!imported && <p className="text-sm text-muted">{manualHelp[kind]}</p>}
       {!composition && catalog && <ProductSelector label="Готовый набор в МоёмСкладе" products={catalog.products}
         category="sets" value={productId} onChange={(product) => setProductId(product?.id)} allowClear disabled={saving} />}
       {!composition && !catalog &&
@@ -554,11 +564,11 @@ export default function CompositionsPage() {
         </div>}
       </div>
     </Modal>}
-    {tab === 'manual' && <Card><h2 className="card-title">Ручные форматы</h2><p className="mt-2 max-w-2xl text-muted">
-      {compositionKindLabel('x6', data.settings)} — шесть обычных дрипов одного лота. {compositionKindLabel('mega6', data.settings)} — шесть пакетов Мега одного лота.{' '}
-      {compositionKindLabel('subscription', data.settings)} (6 × 5) — шесть разных лотов по пять обычных дрипов. {compositionKindLabel('limit', data.settings)} — произвольные позиции и количество.{' '}
-      {compositionKindLabel('smol6', data.settings)} — шесть пакетов СМОЛ (30 г или 60 г) одного лота. {compositionKindLabel('smolAssorti6', data.settings)} — несколько позиций СМОЛ (30 г и 60 г), сумма пакетов в наборе — 6.
-    </p><p className="mt-2 max-w-2xl text-sm text-muted">Подписи назначений и названия форматов подставляются из справочников «Админпанели» и меняются вместе с ними.</p></Card>}
+    {tab === 'manual' && <Card><h2 className="card-title">Ручные форматы</h2>
+      <p className="my-2 text-muted">Выберите «Ручной состав», затем укажите тип и лоты.</p>
+      <details><summary className="flex min-h-11 cursor-pointer items-center underline">Справочник форматов</summary>
+        {MANUAL_COMPOSITION_KINDS.map(kind => <p key={kind} className="my-2"><strong>{compositionKindLabel(kind, data.settings)}</strong> · {manualHelp[kind]}</p>)}
+      </details></Card>}
     {tab === 'google' && <SheetImporter connection={connection} csvConnection={csvConnection} />}
     {unlocked && compositionEdit && <CompositionForm composition={compositionEdit === 'new' ? undefined : compositionEdit} data={data} onClose={(saved) => {
       setCompositionEdit(undefined)

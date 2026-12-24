@@ -1,6 +1,6 @@
-import { useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { PackageOpen, X } from 'lucide-react'
+import { ChevronDown, PackageOpen, X } from 'lucide-react'
 
 export function Button({ children, variant = 'primary', size = 'md', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' | 'danger'; size?: 'sm' | 'md' }) {
   return <button className={`button button-${variant} button-${size} ${className}`} {...props}>{children}</button>
@@ -30,6 +30,27 @@ export function Card({ children, className = '' }: { children: ReactNode; classN
 // вкладка после переключения или перехода по адресу подкручивается в видимую зону.
 export function Tabs({ label, children, className = '', as: Tag = 'div' }: { label: string; children: ReactNode; className?: string; as?: 'div' | 'nav' }) {
   const ref = useRef<HTMLElement | null>(null)
+  const [options, setOptions] = useState<string[]>([])
+  useLayoutEffect(() => {
+    const node = ref.current
+    if (!node) return
+    const measure = () => {
+      const labels = node.scrollWidth > (node.parentElement?.clientWidth ?? node.clientWidth) + 1
+        ? Array.from(node.querySelectorAll('button'), button => button.innerText) : []
+      setOptions(prev => prev.join('|') === labels.join('|') ? prev : labels)
+    }
+    const observer = new ResizeObserver(measure)
+    if (node.parentElement) observer.observe(node.parentElement)
+    observer.observe(node)
+    for (const child of node.children) observer.observe(child)
+    measure()
+    return () => observer.disconnect()
+  }, [children])
+  function choose(index: number) {
+    const tab = ref.current?.querySelectorAll('button')[index]
+    tab?.focus()
+    tab?.click()
+  }
   useEffect(() => {
     const container = ref.current
     if (!container) return
@@ -40,7 +61,16 @@ export function Tabs({ label, children, className = '', as: Tag = 'div' }: { lab
     if (Math.abs(container.scrollLeft - target) < 1) return
     container.scrollTo({ left: target, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   })
-  return <Tag ref={(node) => { ref.current = node }} className={`tabs ${className}`.trim()} role="group" aria-label={label}>{children}</Tag>
+  return <div className={`tab-strip ${className}`}>
+    <Tag ref={(node) => { ref.current = node }} className="tabs" role="group" aria-label={label}>{children}</Tag>
+    {options.length > 0 && <label className="tab-picker">
+      <ChevronDown size={18} aria-hidden="true" />
+      <select aria-label={`Все вкладки · ${label}`} value="" onChange={event => choose(Number(event.target.value))}>
+        <option value="" disabled>{label}</option>
+        {options.map((name, index) => <option key={index} value={index}>{name}</option>)}
+      </select>
+    </label>}
+  </div>
 }
 
 export function Empty({ title, text, action, headingLevel = 3 }: { title: string; text: string; action?: ReactNode; headingLevel?: 2 | 3 }) {

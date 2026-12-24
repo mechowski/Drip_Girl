@@ -150,11 +150,13 @@ export function ProductionContent({ onNewLot }: { onNewLot: () => void }) {
         <label>Формат<select className="field-control compact" value={formatId} onChange={(event) => setFormatId(event.target.value)}>
           <option value="">Все форматы</option>{data.settings.formats.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>
-        {newLotButton}
       </div>
+      {newLotButton}
     </div>}
     {!hasTasks && <Empty headingLevel={2} title="Лотов с задачами пока нет" text={emptyText} action={newLotButton} />}
-    {hasTasks && !tasks.length && <Empty headingLevel={2} title="Ничего не найдено" text="Измените состояние задач, готовность или формат." action={<Button variant="secondary" onClick={resetFilters}>Показать все</Button>} />}
+    {hasTasks && !tasks.length && (filter === 'active' && !readiness && !formatId
+      ? <Empty headingLevel={2} title="Открытых задач нет" text="Выполненные задачи доступны в истории." action={<Button variant="secondary" onClick={() => setFilter('completed')}>Показать завершённые</Button>} />
+      : <Empty headingLevel={2} title="Ничего не найдено" text="Измените состояние задач, готовность или формат." action={<Button variant="secondary" onClick={resetFilters}>Сбросить фильтры</Button>} />)}
     {tasks.length > 0 && <section aria-labelledby="production-lots">
       <div className="lot-list-heading"><h2 id="production-lots">{listTitle}</h2><span>{tasksByLot.size}</span></div>
       <div className="lot-panel-list">{Array.from(tasksByLot, ([lotId, items]) => {

@@ -1,3 +1,4 @@
+import { seedDemoData } from './seed'
 import { test, expect } from '@playwright/test'
 import { seedCatalog } from './catalog-fixture'
 import { closeDialogs, openProduction } from './navigation'
@@ -96,7 +97,7 @@ test('новый дашборд открывается и адаптируетс
   await expect(production.getByRole('group', { name: 'Показать задачи' })).toHaveCount(0)
   await expect(production.getByRole('button', { name: 'Все', exact: true })).toHaveCount(0)
   await expect(production.getByRole('button', { name: 'Все задачи', exact: true })).toHaveCount(0)
-  await expect(production.getByRole('button', { name: 'Показать все', exact: true })).toHaveCount(0)
+  await expect(production.getByRole('button', { name: /^(Показать завершённые|Сбросить фильтры)$/ })).toHaveCount(0)
   await expect(production.getByRole('button', { name: 'Новый лот', exact: true })).toHaveCount(0)
   await closeDialogs(page)
 
@@ -136,6 +137,15 @@ test('показывает админские действия только по
   await expect(page.getByRole('dialog', { name: 'Доступ администратора' })).toHaveCount(0)
   await expect(adminLink).toBeVisible()
   await expect(warnings).toBeVisible()
+  await expect(decisions).toHaveCount(0)
+  await seedDemoData(page)
+  await page.getByRole('link', { name: 'Сборка', exact: true }).click()
+  await page.getByRole('button', { name: 'План', exact: true }).click()
+  await page.getByLabel('Количество Восточная коллекция ×16').fill('1')
+  await page.getByRole('button', { name: 'В план' }).click()
+  await page.getByRole('button', { name: 'Сформировать план' }).click()
+  await expect(page.getByRole('button', { name: 'Подтвердить резерв' })).toBeVisible()
+  await page.getByRole('link', { name: 'Сегодня', exact: true }).click()
   await expect(decisions).toBeVisible()
 
   await adminLink.click()
@@ -152,6 +162,7 @@ test('показывает админские действия только по
   await expect(adminLink).toHaveCount(0)
   await expect(warnings).toHaveCount(0)
 
+  await expect(decisions).toHaveCount(0)
   await page.goto('/assembly#plan-draft')
   await expect(page.getByRole('heading', { name: 'Задания участка' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'План', exact: true })).toHaveCount(0)
@@ -180,7 +191,7 @@ test('пустой список лотов не показывает фильт�
   await expect(production.getByRole('group', { name: 'Показать задачи' })).toHaveCount(0)
   await expect(production.getByRole('combobox')).toHaveCount(0)
   await expect(production.getByRole('button', { name: 'Новый лот', exact: true })).toHaveCount(0)
-  await expect(production.getByRole('button', { name: 'Показать все', exact: true })).toHaveCount(0)
+  await expect(production.getByRole('button', { name: /^(Показать завершённые|Сбросить фильтры)$/ })).toHaveCount(0)
   await closeDialogs(page)
   await expect(production).toHaveCount(0)
 
