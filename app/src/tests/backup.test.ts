@@ -69,13 +69,15 @@ describe('резервная копия IndexedDB', () => {
     await importBackup(old)
     const imported = (await db.settings.get('settings'))!
     expect(imported.schemaVersion).toBe(SCHEMA_VERSION)
-    expect(imported.moySkladSources).toEqual({ ...oldSources, smols: { groups: [], storeIds: [] } })
+    expect(imported.moySkladSources).toEqual({
+      ...oldSources, smols: { groups: [], storeIds: [] }, smolProducts: { groups: [], storeIds: [] },
+    })
 
     const current = await exportBackup()
     const settings = current.data.settings[0] as AppSettings
-    settings.moySkladSources = { ...imported.moySkladSources!, smols: { groups: [], storeIds: [storeId] } }
+    settings.moySkladSources = { ...imported.moySkladSources!, smolProducts: { groups: [], storeIds: [storeId] } }
     settings.moySkladCatalog = { updatedAt: stamp, products: [{
-      id: productId, name: 'СМОЛ 30 г', article: '', group: 'Смолы', unit: 'шт.', type: 'product', categories: ['smols'], active: true,
+      id: productId, name: 'Смол х6', article: '', group: 'Смолы', unit: 'шт.', type: 'product', categories: ['smolProducts'], active: true,
     }] }
     expect(validateBackup(current)).toEqual(current)
   })

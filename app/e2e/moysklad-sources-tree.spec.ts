@@ -12,6 +12,8 @@ const storeSmols = '77777777-7777-7777-7777-777777777777'
 const productSmol30 = '88888888-8888-8888-8888-888888888888'
 const productSmol60 = '99999999-9999-9999-9999-999999999999'
 const productDrip = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+const groupSmolProducts = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+const productSmolSet = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
 
 function emptySnapshot(settings: AppSettings) {
   return {
@@ -29,6 +31,7 @@ function emptySources(): MoySkladSources {
     drips: { groups: [], storeIds: [] },
     sets: { groups: [], storeIds: [] },
     smols: { groups: [], storeIds: [] },
+    smolProducts: { groups: [], storeIds: [] },
   }
 }
 
@@ -83,18 +86,49 @@ test('в админке выбирает склады и группы смоло
 
   await page.goto('/admin?section=moysklad')
   await expect(page.getByRole('heading', { name: 'Группы и склады для остатков' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Раздел админпанели' })).toBeVisible()
   const saved = page.getByRole('group', { name: 'Сохранённые склады' })
-  await expect(saved).toContainText('Смолы')
+  await expect(saved).toContainText('Смолы — полуфабрикат для сборки')
+  await expect(saved).toContainText('Смолы — готовая продукция')
   await expect(saved).toContainText('Группы · не выбраны')
   await expect(saved).toContainText('Склады · не выбраны')
 
-  const emptySmolsTrigger = page.getByRole('button', { name: /^Смолы: склады 0, группы 0\./ })
+  // На 1440 четыре карточки сводки стоят в один ряд, а счётчики — на одной высоте.
+  const summaryCards = saved.locator('.moysklad-summary-card')
+  await expect(summaryCards).toHaveCount(4)
+  const summaryBoxes = await summaryCards.evaluateAll(cards => cards.map(card => ({
+    top: card.getBoundingClientRect().top,
+    counterTop: card.querySelector('p')!.getBoundingClientRect().top,
+  })))
+  expect(new Set(summaryBoxes.map(box => Math.round(box.top))).size).toBe(1)
+  expect(Math.max(...summaryBoxes.map(box => box.counterTop)) - Math.min(...summaryBoxes.map(box => box.counterTop))).toBeLessThanOrEqual(1)
+
+  // В легендах и на кнопках предпросмотра — короткие подписи, полные имена
+  // остаются в title и aria-label (по ним же работают доступные имена).
+  const smolsLegend = page.locator('fieldset', { has: page.locator('legend', { hasText: 'Смолы · полуфабрикат' }) }).locator('legend')
+  await expect(smolsLegend).toHaveText('Смолы · полуфабрикат')
+  await expect(smolsLegend).toHaveAttribute('title', 'Смолы — полуфабрикат для сборки')
+  const smolProductsLegend = page.locator('fieldset', { has: page.locator('legend', { hasText: 'Смолы · готовая продукция' }) }).locator('legend')
+  await expect(smolProductsLegend).toHaveText('Смолы · готовая продукция')
+  await expect(smolProductsLegend).toHaveAttribute('title', 'Смолы — готовая продукция')
+  const smolsPreview = page.getByRole('button', { name: 'Предпросмотр: смолы — полуфабрикат для сборки', exact: true })
+  await expect(smolsPreview).toHaveText('Предпросмотр: смолы · полуфабрикат')
+  await expect(smolsPreview).toHaveAttribute('title', 'Смолы — полуфабрикат для сборки')
+  await expect(smolsPreview).toBeDisabled()
+  const smolProductsPreview = page.getByRole('button', { name: 'Предпросмотр: смолы — готовая продукция', exact: true })
+  await expect(smolProductsPreview).toHaveText('Предпросмотр: смолы · готовая продукция')
+  await expect(smolProductsPreview).toHaveAttribute('title', 'Смолы — готовая продукция')
+
+  const emptySmolsTrigger = page.getByRole('button', { name: /^Смолы — полуфабрикат для сборки: склады 0, группы 0\./ })
+  const emptySmolProductsTrigger = page.getByRole('button', { name: /^Смолы — готовая продукция: склады 0, группы 0\./ })
   await expect(emptySmolsTrigger).toBeDisabled()
+  await expect(emptySmolProductsTrigger).toBeDisabled()
   await page.getByRole('button', { name: 'Загрузить группы и склады' }).click()
   await expect(emptySmolsTrigger).toBeEnabled()
+  await expect(emptySmolProductsTrigger).toBeEnabled()
   await emptySmolsTrigger.click()
 
-  const panel = page.getByRole('group', { name: 'Склады и группы товаров · Смолы' })
+  const panel = page.getByRole('group', { name: 'Склады и группы товаров · Смолы — полуфабрикат для сборки' })
   await expect(panel).toBeVisible()
   await expect(panel.getByRole('button', { name: /^Склады/ })).toHaveAttribute('aria-expanded', 'true')
   await expect(panel.getByRole('button', { name: /^Группы товаров/ })).toHaveAttribute('aria-expanded', 'true')
@@ -117,7 +151,7 @@ test('в админке выбирает склады и группы смоло
   await groupsBranch.click()
   await expect(panel.getByRole('checkbox', { name: 'Продукция/Смолы', exact: true })).toBeVisible()
 
-  const selectedSmolsTrigger = page.getByRole('button', { name: /^Смолы: склады 1, группы 1\./ })
+  const selectedSmolsTrigger = page.getByRole('button', { name: /^Смолы — полуфабрикат для сборки: склады 1, группы 1\./ })
   await expect(selectedSmolsTrigger).toHaveText('Склады: 1 · Группы: 1')
   await panel.getByRole('checkbox', { name: 'Склад смолов', exact: true }).focus()
   await page.keyboard.press('Escape')
@@ -130,7 +164,7 @@ test('в админке выбирает склады и группы смоло
     if (!(await panel.isVisible())) break
   }
   await expect(panel).toBeHidden()
-  await expect(page.getByRole('button', { name: 'Предпросмотр: смолы' })).toBeFocused()
+  await expect(smolsPreview).toBeFocused()
 
   await page.getByRole('button', { name: 'Сохранить выбор' }).click()
   const dialog = page.getByRole('dialog', { name: 'Сохранить источники МоегоСклада?' })
@@ -138,19 +172,70 @@ test('в админке выбирает склады и группы смоло
   await expect(dialog).toContainText('Склад смолов')
   await dialog.getByRole('button', { name: 'Подтвердить' }).click()
   await expect.poll(() => Boolean(savedPatch)).toBe(true)
-  await expect(page.getByText('Склады сохранены · дрипы 0, готовые наборы 0, смолы 1')).toBeVisible()
+  await expect(page.getByText('Склады сохранены · Дрипы: 0 · Готовые наборы: 0 · Смолы — полуфабрикат для сборки: 1 · Смолы — готовая продукция: 0')).toBeVisible()
   await expect.poll(() => catalogRefreshed).toBe(true)
   await expect.poll(() => stockRefreshed).toBe(true)
   expect(savedPatch?.moySkladSources).toEqual({
     drips: { groups: [], storeIds: [] },
     sets: { groups: [], storeIds: [] },
     smols: { groups: [{ id: groupSmols, includeSubgroups: true }], storeIds: [storeSmols] },
+    smolProducts: { groups: [], storeIds: [] },
   })
   await expect(saved.getByText('Группы · 1')).toBeVisible()
   await expect(saved.getByText('Склады · 1')).toBeVisible()
 })
 
-test('вкладка «Смолы» показывает остатки по выбранным складам без прогноза', async ({ page }) => {
+test('готовая продукция смолов выбирается отдельно от полуфабриката', async ({ page }) => {
+  const directory = {
+    groups: [{ id: groupSmolProducts, name: 'Смол х6', path: 'Готовая продукция/СМОЛ/Смол х6' }],
+    stores: [
+      { id: storeSmols, name: 'Склад смолов', path: 'Склад смолов' },
+      { id: storeMain, name: 'Основной склад', path: 'Основной склад' },
+    ],
+  }
+  let snapshot = emptySnapshot({ ...DEFAULT_SETTINGS, moySkladSources: {
+    ...emptySources(),
+    sets: { groups: [{ id: groupSets, includeSubgroups: true }], storeIds: [storeMain] },
+    smols: { groups: [{ id: groupSmols, includeSubgroups: false }], storeIds: [storeSmols] },
+  } })
+  let savedPatch: Partial<AppSettings> | undefined
+  await serveServerShell(page, '/admin')
+  await page.route('**/api/repository/snapshot', route => route.fulfill({ json: snapshot }))
+  await page.route('**/api/repository/command/checkMoySklad', route => route.fulfill({ json: directory }))
+  await page.route('**/api/repository/command/updateSettings', async route => {
+    const [patch] = route.request().postDataJSON() as [Partial<AppSettings>]
+    savedPatch = patch
+    snapshot = { ...snapshot, settings: { ...snapshot.settings, ...patch } }
+    await route.fulfill({ json: null })
+  })
+  await page.route('**/api/repository/command/refreshMoySkladCatalog', route => route.fulfill({ json: 1 }))
+  await page.route('**/api/repository/command/refreshMoySkladSkuStock', route => route.fulfill({ json: {} }))
+
+  await page.goto('/admin?section=moysklad')
+  await expect(page.getByRole('heading', { name: 'Группы и склады для остатков' })).toBeVisible()
+  await page.getByRole('button', { name: 'Загрузить группы и склады' }).click()
+  const trigger = page.getByRole('button', { name: /^Смолы — готовая продукция: склады 0, группы 0\./ })
+  await expect(trigger).toBeEnabled()
+  await trigger.click()
+  const panel = page.getByRole('group', { name: 'Склады и группы товаров · Смолы — готовая продукция' })
+  await expect(panel).toBeVisible()
+  await panel.getByRole('checkbox', { name: 'Склад смолов', exact: true }).check()
+  await panel.getByRole('checkbox', { name: 'Готовая продукция/СМОЛ/Смол х6', exact: true }).check()
+
+  await page.getByRole('button', { name: 'Сохранить выбор' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Сохранить источники МоегоСклада?' })
+  await dialog.getByRole('button', { name: 'Подтвердить' }).click()
+  await expect.poll(() => Boolean(savedPatch)).toBe(true)
+  expect(savedPatch?.moySkladSources).toEqual({
+    drips: { groups: [], storeIds: [] },
+    sets: { groups: [{ id: groupSets, includeSubgroups: true }], storeIds: [storeMain] },
+    smols: { groups: [{ id: groupSmols, includeSubgroups: false }], storeIds: [storeSmols] },
+    smolProducts: { groups: [{ id: groupSmolProducts, includeSubgroups: false }], storeIds: [storeSmols] },
+  })
+  await expect(page.getByRole('button', { name: /^Смолы — готовая продукция: склады 1, группы 1\./ })).toBeVisible()
+})
+
+test('вкладка «Смолы — полуфабрикат для сборки» показывает остатки по выбранным складам без прогноза', async ({ page }) => {
   const smol30 = catalogProduct(productSmol30, 'СМОЛ 30 г', 'S30', 'smols', 'Готовая продукция/Смолы/30 г')
   const smol60 = catalogProduct(productSmol60, 'СМОЛ 60 г', 'S60', 'smols', 'Готовая продукция/Смолы/60 г')
   const drip = catalogProduct(productDrip, 'Дрип для россыпи', 'D16', 'drips', 'Готовая продукция/Дрипы')
@@ -181,8 +266,11 @@ test('вкладка «Смолы» показывает остатки по в�
 
   await page.goto('/inventory')
   await expect(page.getByRole('heading', { name: 'Сток', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Смолы', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Смолы', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  const smolsTab = page.getByRole('button', { name: 'Смолы — полуфабрикат для сборки', exact: true })
+  await expect(smolsTab).toHaveText('Смолы · полуфабрикат')
+  await expect(smolsTab).toHaveAttribute('title', 'Смолы — полуфабрикат для сборки')
+  await smolsTab.click()
+  await expect(smolsTab).toHaveAttribute('aria-pressed', 'true')
 
   const items = page.locator('ul[aria-label^="Остатки по товарам"] > li')
   await expect(items).toHaveCount(2)
@@ -196,6 +284,51 @@ test('вкладка «Смолы» показывает остатки по в�
   await warehouse.selectOption({ label: 'Основной склад' })
   await expect(items.filter({ hasText: 'СМОЛ 60 г' })).toContainText('2 шт.')
   await expect(items.filter({ hasText: 'СМОЛ 30 г' })).toContainText('0 шт.')
+})
+
+test('вкладка «Смолы — готовая продукция» показывает Смол х6 по своим складам', async ({ page }) => {
+  const smolSet = catalogProduct(productSmolSet, 'Смол х6 Бразилия', 'X6-1', 'smolProducts', 'Готовая продукция/СМОЛ/Смол х6')
+  const drip = catalogProduct(productDrip, 'Дрип для россыпи', 'D16', 'drips', 'Готовая продукция/Дрипы')
+  const settings: AppSettings = {
+    ...DEFAULT_SETTINGS,
+    moySkladSources: {
+      ...emptySources(),
+      smolProducts: { groups: [{ id: groupSmolProducts, includeSubgroups: true }], storeIds: [storeSmols, storeMain] },
+    },
+    moySkladCatalog: { updatedAt: stamp, products: [smolSet, drip] },
+  }
+  const row = (product: MoySkladProduct, physical: number, stores: Array<{ storeId: string; name: string; quantity: number }>) => ({
+    ...product, physical, stores, storesUnit: 'шт.', localPhysical: null, assembled: null, local: 0, reserved: 0,
+    total: physical, available: physical,
+  })
+  const report = {
+    snapshotAt: stamp,
+    rows: [
+      row(smolSet, 11, [{ storeId: storeSmols, name: 'Склад смолов', quantity: 8 }, { storeId: storeMain, name: 'Основной склад', quantity: 3 }]),
+      row(drip, 100, [{ storeId: storeSmols, name: 'Склад смолов', quantity: 100 }]),
+    ],
+  }
+
+  await serveServerShell(page, '/inventory')
+  await page.route('**/api/repository/snapshot', route => route.fulfill({ json: emptySnapshot(settings) }))
+  await page.route('**/api/repository/command/readMoySkladSkuStock', route => route.fulfill({ json: report }))
+
+  await page.goto('/inventory')
+  await expect(page.getByRole('heading', { name: 'Сток', exact: true })).toBeVisible()
+  const smolProductsTab = page.getByRole('button', { name: 'Смолы — готовая продукция', exact: true })
+  await expect(smolProductsTab).toHaveText('Смолы · готовая продукция')
+  await expect(smolProductsTab).toHaveAttribute('title', 'Смолы — готовая продукция')
+  await smolProductsTab.click()
+  await expect(smolProductsTab).toHaveAttribute('aria-pressed', 'true')
+
+  const items = page.locator('ul[aria-label^="Остатки по товарам"] > li')
+  await expect(items).toHaveCount(1)
+  await expect(items.first()).toContainText('Смол х6 Бразилия')
+  await expect(items.first()).toContainText('11 шт.')
+  await expect(page.getByText('Дрип для россыпи')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Прогноз по оборотам' })).toHaveCount(0)
+  await page.getByLabel('Склад МоегоСклада').selectOption({ label: 'Основной склад' })
+  await expect(items.first()).toContainText('3 шт.')
 })
 
 test('на ширине 375 px нижние пункты выпадающего дерева нажимаются поверх нижней навигации', async ({ page }) => {
@@ -222,12 +355,26 @@ test('на ширине 375 px нижние пункты выпадающего 
 
   await page.goto('/admin?section=moysklad')
   await expect(page.getByRole('heading', { name: 'Группы и склады для остатков' })).toBeVisible()
+  // На 375 легенды и кнопки предпросмотра остаются в одну строку.
+  for (const short of ['Смолы · полуфабрикат', 'Смолы · готовая продукция']) {
+    const legend = page.locator('legend', { hasText: short })
+    await expect(legend).toHaveCount(1)
+    expect((await legend.boundingBox())!.height).toBeLessThanOrEqual(30)
+  }
+  const previewButtons = page.getByRole('button', { name: /^Предпросмотр: смолы —/ })
+  await expect(previewButtons).toHaveCount(2)
+  for (const button of await previewButtons.all()) {
+    expect((await button.boundingBox())!.height).toBeLessThanOrEqual(48)
+  }
   await page.getByRole('button', { name: 'Загрузить группы и склады' }).click()
-  const trigger = page.getByRole('button', { name: /^Смолы: склады 0, группы 0\./ })
+  const trigger = page.getByRole('button', { name: /^Смолы — полуфабрикат для сборки: склады 0, группы 0\./ })
   await expect(trigger).toBeEnabled()
-  await page.locator('fieldset', { has: page.locator('legend', { hasText: 'Смолы' }) }).scrollIntoViewIfNeeded()
+  const smolsFieldset = page.locator('fieldset', { has: page.locator('legend', { hasText: 'Смолы · полуфабрикат' }) })
+  await expect(smolsFieldset.locator('legend')).toHaveText('Смолы · полуфабрикат')
+  await expect(smolsFieldset.locator('legend')).toHaveAttribute('title', 'Смолы — полуфабрикат для сборки')
+  await smolsFieldset.scrollIntoViewIfNeeded()
   await trigger.click()
-  const panel = page.getByRole('group', { name: 'Склады и группы товаров · Смолы' })
+  const panel = page.getByRole('group', { name: 'Склады и группы товаров · Смолы — полуфабрикат для сборки' })
   await expect(panel).toBeVisible()
 
   const child = panel.getByRole('checkbox', { name: 'Продукция/Смолы/СМОЛ 60 г', exact: true })
@@ -235,7 +382,7 @@ test('на ширине 375 px нижние пункты выпадающего 
   await child.check()
   await expect(child).toBeChecked()
   await panel.getByRole('checkbox', { name: 'Склад смолов', exact: true }).check()
-  await expect(page.getByRole('button', { name: /^Смолы: склады 1, группы 1\./ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Смолы — полуфабрикат для сборки: склады 1, группы 1\./ })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
   expect(errors).toEqual([])
 })

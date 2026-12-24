@@ -11,8 +11,10 @@ test('разделяет сток по складам россыпи и набо
   const products = [product(1, 'Бразилия'), product(2, 'Кения'), product(3, 'Перу'), product(4, 'Набор', 'sets', setsPath + '/х16/Новые'),
     product(8, 'Руанда'), product(9, 'Колумбия'), product(0, 'Закончившийся набор', 'sets', setsPath + '/х6'),
     product(10, 'Срочный набор', 'sets', setsPath + '/x6'),
+    // Подгруппу «×30» намеренно оставляем пустой: она не должна занимать колонку,
+    // а должна попадать в строку «Нет позиций» под доской.
     ...Array.from({ length: 49 }, (_, index) => product(11 + index, `Набор без оценки ${index + 1}`, 'sets',
-      [setsPath, setsPath + '/Другое', setsPath + '/×30', setsPath + '/х6 МЕГА'][index % 4])),
+      [setsPath, setsPath + '/Другое', setsPath + '/Другое', setsPath + '/х6 МЕГА'][index % 4])),
     product(60, 'Набор без оценки 50', 'sets', 'Готовая продукция/Дрип пакеты/Дрип пакеты Сорт 1')]
   const storeId = '00000000-0000-0000-0000-000000000005'
   const setsStoreId = '00000000-0000-0000-0000-000000000006'
@@ -122,6 +124,11 @@ test('разделяет сток по складам россыпи и набо
   await setsTab.click()
   await expect(page.getByRole('status').filter({ hasText: 'Загружаем обороты по складам' })).toBeVisible()
   await expect(setsTab).toHaveAttribute('aria-pressed', 'true')
+  const stockTabs = page.getByRole('group', { name: 'Разделы стока' })
+  await expect(stockTabs).toBeVisible()
+  await expect.poll(() => stockTabs.evaluate(element => getComputedStyle(element).flexWrap)).toBe('nowrap')
+  await expect.poll(() => stockTabs.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
   await expect(warehouse.locator('option')).toHaveText(['Все выбранные склады', 'Склад наборов', 'Общий склад'])
   await expect(warehouse).toHaveValue('')
   const filters = page.getByRole('group', { name: 'Фильтр по сроку запаса' })
@@ -129,13 +136,18 @@ test('разделяет сток по складам россыпи и набо
   const x6 = board.getByRole('region', { name: 'x6', exact: true })
   const x6Items = x6.getByRole('listitem')
   await expect(filters.getByRole('button', { name: 'Все наборы · 53' })).toBeVisible()
-  await expect(board.getByRole('heading', { level: 3 })).toHaveText(['Другое', 'x16', 'x30', 'x6', 'x6 МЕГА'])
+  await expect(board.getByRole('heading', { level: 3 })).toHaveText(['Другое', 'x16', 'x6', 'x6 МЕГА'])
+  await expect(board.getByRole('region')).toHaveCount(4)
+  await expect(board.getByRole('region', { name: 'x30', exact: true })).toHaveCount(0)
+  await expect(page.locator('.sku-stock-empty-groups')).toHaveText('Нет позиций: x30')
   await expect(board.getByRole('region', { name: 'x16', exact: true })).toContainText('A-4')
   await expect(page.getByRole('region', { name: 'Вне группы «Наборы дрипов»' })).toContainText('A-60')
   const columnCount = () => board.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length)
   await expect.poll(columnCount).toBe(1)
   await page.setViewportSize({ width: 1440, height: 900 })
-  await expect.poll(columnCount).toBe(5)
+  await expect.poll(columnCount).toBe(4)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await expect.poll(columnCount).toBe(4)
   await page.setViewportSize({ width: 375, height: 812 })
   await expect(page.getByLabel('Сортировка товаров')).toHaveValue('forecast')
   await expect(x6Items.first()).toContainText('Склад наборов · Закончился')
@@ -148,6 +160,8 @@ test('разделяет сток по складам россыпи и набо
   await expect(items.first()).toContainText('Закончившийся набор')
   await filters.getByRole('button', { name: 'Без оценки · 50' }).click()
   await expect(items).toHaveCount(50)
+  await expect(board.getByRole('heading', { level: 3 })).toHaveText(['Другое', 'x6 МЕГА'])
+  await expect(page.locator('.sku-stock-empty-groups')).toHaveText('Нет позиций: x16, x30, x6')
   await page.getByLabel('Поиск товара').fill('A-60')
   await expect(filters.getByRole('button', { name: 'Без оценки · 1' })).toBeVisible()
   await expect(items).toHaveCount(1)
@@ -228,6 +242,7 @@ test('разделяет сток по складам россыпи и набо
   await page.route('**/api/repository/command/updateMoySkladEntry', route => route.fulfill({ json: false }))
   await page.route('**/api/repository/command/markMoySkladAssembly', route => route.fulfill({ json: null }))
   await page.getByRole('button', { name: 'Задачи', exact: true }).click()
+  await expect(page.getByRole('group', { name: 'Состояние задач' })).toBeVisible()
   const release = page.getByRole('listitem').filter({ hasText: 'Тестовый выпуск' })
   const assembly = page.getByRole('listitem').filter({ hasText: 'Тестовый набор' })
   await release.getByRole('button', { name: 'Указать проведённое количество' }).click()

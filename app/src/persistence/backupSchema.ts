@@ -21,13 +21,13 @@ const moySkladSource = z.strictObject({
   storeIds: z.array(moySkladId),
 }).refine(source => new Set(source.groups.map(group => group.id)).size === source.groups.length &&
   new Set(source.storeIds).size === source.storeIds.length, 'Группы и склады не должны повторяться')
-export const moySkladSourcesSchema = z.strictObject({ drips: moySkladSource, sets: moySkladSource, smols: moySkladSource })
+export const moySkladSourcesSchema = z.strictObject({ drips: moySkladSource, sets: moySkladSource, smols: moySkladSource, smolProducts: moySkladSource })
 
 export const moySkladCatalogSchema = z.strictObject({
   updatedAt: timestamp,
   products: z.array(z.strictObject({
     id: moySkladId, name: label, article: text, group: text, unit: text, type: text,
-    categories: z.array(z.enum(['drips', 'sets', 'smols'])).min(1), active: z.boolean(),
+    categories: z.array(z.enum(['drips', 'sets', 'smols', 'smolProducts'])).min(1), active: z.boolean(),
   })),
 })
 

@@ -110,13 +110,13 @@ if (serverStorage) {
     const startedAt = new Date().toISOString()
     const { settings } = await repository.readAppSnapshot()
     const sources = Object.values(settings.moySkladSources ?? {}).filter(source => source.groups.length && source.storeIds.length)
-    if (!sources.length) throw new Error('Выберите склады для дрипов, готовых наборов или смолов в настройках МоегоСклада')
+    if (!sources.length) throw new Error('Выберите склады хотя бы для одной категории в настройках МоегоСклада')
     const storeNames = await readMoySkladStoreNames([...new Set(sources.flatMap(source => source.storeIds))], token).catch(() => new Map())
     const rowsById = new Map()
     for (const source of sources) {
       for (const row of await previewMoySkladSource(source, token, fetch, storeNames)) {
         const quantity = acceptedSkuQuantity(row, settings.moySkladUnitsPerItem?.[row.id])
-        if (rowsById.has(row.id)) throw new Error('Один товар вошёл в две категории. Разведите группы дрипов, готовых наборов и смолов.')
+        if (rowsById.has(row.id)) throw new Error('Один товар вошёл в две категории. Разведите группы по категориям источников.')
         rowsById.set(row.id, { id: row.id, quantity, unit: row.unit, stores: row.stores })
       }
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { employeeProductivity, moscowDayKey, productivityPeriodBounds } from '@/domain/productivity'
-import { buildProductivityWorkbook, productivityFileName } from '@/domain/productivityWorkbook'
+import { buildProductivityWorkbook, productivityFileName, productivityPeriodLabel } from '@/domain/productivityWorkbook'
 import type { AssemblyReport, AssemblyTask, CompositionItem, Employee, ProductionEntry } from '@/domain/types'
 import { readZipEntries, sheetXmlOf } from './helpers/zip'
 
@@ -48,6 +48,14 @@ describe('периоды выработки в Europe/Moscow', () => {
     expect(moscowDayKey('2026-11-10T20:59:59.000Z')).toBe('2026-11-10')
     expect(moscowDayKey('2026-11-10T21:00:00.000Z')).toBe('2026-11-11')
   })
+  it('подписывает период в русском формате и указывает МСК', () => {
+    const periodLabel = (period: 'day' | 'week' | 'month', date: string) =>
+      productivityPeriodLabel(employeeProductivity(input({}), { period, date }))
+    expect(periodLabel('day', '2026-12-23')).toBe('23.12.2026 · МСК')
+    expect(periodLabel('week', '2026-11-25')).toBe('23–29.11.2026 · МСК')
+    expect(periodLabel('week', '2026-12-02')).toBe('30.11.2026 — 06.12.2026 · МСК')
+    expect(periodLabel('month', '2026-11-15')).toBe('01–30.11.2026 · МСК')
+  })
 })
 
 describe('выработка сотрудников', () => {
@@ -69,7 +77,7 @@ describe('выработка сотрудников', () => {
     const workbook = buildProductivityWorkbook(summary)
     expect(readZipEntries(workbook).every(({ crcOk }) => crcOk)).toBe(true)
     const sheet = sheetXmlOf(workbook)
-    expect(sheet).toContain('2026-11-23 — 2026-11-29 · Europe/Moscow')
+    expect(sheet).toContain('Выработка сотрудников · 23–29.11.2026 · МСК')
     expect(sheet).toContain('<c r="A3" t="inlineStr"><is><t xml:space="preserve">=Иванов &amp; сын Пётр</t>')
     expect(sheet).toContain(`<c r="D3"><v>${summary.totals.assembledDrips}</v></c>`)
     expect(sheet).not.toContain('Петрова')

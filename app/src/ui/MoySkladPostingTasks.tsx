@@ -9,7 +9,7 @@ import type { AppData } from '@/hooks/useAppData'
 import type { MoySkladSkuReport } from '@/persistence/moySkladSku'
 import { serverCommand } from '@/persistence/remote'
 import { MoySkladEntry } from './MoySkladEntry'
-import { Card, Input } from './components'
+import { Card, Input, Tabs } from './components'
 import { PostingCheckbox, PostingEditor, PostingLink, PostingQuantityButton } from './MoySkladPostingControls'
 
 const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Moscow' })
@@ -91,10 +91,10 @@ export function MoySkladPostingTasks({ data, history, onHistory }: { data: AppDa
 
   return <Card className="grid gap-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="tabs" aria-label="Состояние задач">
+      <Tabs label="Состояние задач">
         <button type="button" className={!history ? 'active' : ''} aria-pressed={!history} onClick={() => onHistory(false)}>К проведению <span>{pending.length}</span></button>
         <button type="button" className={history ? 'active' : ''} aria-pressed={history} onClick={() => onHistory(true)}>История <span>{completed.length}</span></button>
-      </div>
+      </Tabs>
       <div className="w-full sm:w-64"><Input className="field-control compact" aria-label="Поиск по задачам" placeholder="Товар или сотрудник" value={search} onChange={event => setSearch(event.target.value)} /></div>
     </div>
     {visible.length ? <ul className="divide-y divide-border">{visible.map(row => {
@@ -109,7 +109,7 @@ export function MoySkladPostingTasks({ data, history, onHistory }: { data: AppDa
         <p className="text-sm text-muted">{row.kind === 'release' ? 'Выпуск' : 'Сборка'} · <time dateTime={timestamp}>{date.format(new Date(timestamp))}</time>{row.people && ` · ${row.people}`}
           {row.linked && row.posted !== row.applied && ' · Ожидает обновления остатков'}</p>
         {row.kind === 'release' ? <>
-          {!row.linked && <Link className="text-sm underline" to={`/today?production=1&lot=${encodeURIComponent(row.record.lotId)}`}>Привязать товар к лоту</Link>}
+          {!row.linked && <Link className="inline-flex min-h-11 items-center text-sm underline" to={`/today?production=1&lot=${encodeURIComponent(row.record.lotId)}`}>Привязать товар к лоту</Link>}
           <MoySkladEntry entry={row.record} compact />
         </> : <>
           {!row.linked && <p className="text-sm text-muted">Для проведения нужны привязки набора и его дрипов в задании.</p>}

@@ -1,15 +1,20 @@
 import { LotHistory } from '@/ui/LotHistory'
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
-import { format, parseISO } from 'date-fns'
+import { format } from 'date-fns'
 import { useAppData } from '@/hooks/useAppData'
 import { createLot, deleteLot, updateLot } from '@/persistence/actions'
+import { serverMode } from '@/persistence/remote'
+import { formatDateRu, isIsoDate } from '@/domain/dateFormat'
+import { hasLotCatalog } from '@/domain/moySkladSources'
 import { distributeAllocationWeights, formatNumber, lotHasProductionActivity, matchesTaskAllocation, plannedOutput, purposesForFormat, validateAllocations } from '@/domain/calculations'
 import type { CoffeeLot, FormatId } from '@/domain/types'
 import { useAdmin } from '@/ui/AdminContext'
 import { purposeName } from '@/domain/purposes'
 import { ProductSelector } from '@/ui/ProductSelector'
+import { DateField } from '@/ui/DateField'
 import { Badge, Button, Field, Input, Modal, Textarea } from '@/ui/components'
 import { QuickViewLink } from '@/ui/QuickViewLink'
 
@@ -53,10 +58,19 @@ export function LotFormDialog({ lotId, onClose }: { lotId?: string; onClose: () 
     }))
     : [blankAllocation()])
   const [formError, setFormError] = useState('')
+  const ids = useId()
   const catalog = data.settings.moySkladCatalog
   const excludedProducts = data.settings.moySkladExcludedProducts ?? []
 
   if (editing && !selectedLot) return null
+
+  const catalogProducts = catalog?.products ?? []
+  const catalogReady = hasLotCatalog(catalog)
+  const isServer = serverMode()
+  const showCatalogNotice = !catalogReady && (!editing || !selectedLot?.moySkladProductId)
+  const creationBlocked = !editing && (!catalogReady || !form.moySkladProductId)
+  const createReasonId = `${ids}-create-reason`
+  const weightErrorId = `${ids}-weight-error`
 
   const selectedTasks = data.productionTasks.filter((task) => task.lotId === lotId)
   const hasActivity = lotHasProductionActivity(selectedTasks,
@@ -69,7 +83,9 @@ export function LotFormDialog({ lotId, onClose }: { lotId?: string; onClose: () 
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    if (!unlocked || busy || (!editing && !form.moySkladProductId)) return
+    if (!unlocked || busy) return
+    if (!isIsoDate(form.roastDate)) return
+    if (!editing && (!catalogReady || !form.moySkladProductId)) return
     setBusy(true)
     setFormError('')
     try {
@@ -125,13 +141,20 @@ export function LotFormDialog({ lotId, onClose }: { lotId?: string; onClose: () 
     <form onSubmit={submit} className="grid gap-5">
       {editing && hasActivity && <p className="notice">Лот уже участвует в производстве. Правка изменит распределение и будущий план, но не прошлые операции: выпуски, списания, сток и история сохранятся.</p>}
       {editing && producedSummary && <p className="text-sm text-muted">Факты по лоту: {producedSummary}.</p>}
+      {showCatalogNotice && <div className="notice catalog-missing">
+        {isServer
+          ? <>Словарь МоегоСклада не загружен. Загрузите его в разделе «Админпанель → МойСклад»: <Link to="/admin?section=moysklad" className="underline">Открыть МойСклад</Link>. {editing ? 'После загрузки словаря можно будет привязать товар к лоту.' : 'После загрузки словаря можно будет выбрать товар и создать лот.'}</>
+          : editing
+            ? <>Словарь МоегоСклада в локальном режиме не загружается, поэтому привязать товар к лоту нельзя. Остальные поля можно сохранить.</>
+            : <>Словарь МоегоСклада в локальном режиме не загружается, поэтому создать лот здесь нельзя. Создание лота доступно в серверном режиме.</>}
+      </div>}
       <div className="form-grid">
         {editing && selectedLot?.moySkladProductId && <Field label="Товар МоегоСклада">
           <Input readOnly value={catalog?.products.find(product => product.id === selectedLot.moySkladProductId)?.name ?? selectedLot.moySkladProductName ?? selectedLot.name} />
         </Field>}
-        {catalog && (!editing || !selectedLot?.moySkladProductId) && <ProductSelector
+        {catalogReady && (!editing || !selectedLot?.moySkladProductId) && <ProductSelector
           label="Товар МоегоСклада"
-          products={catalog.products}
+          products={catalogProducts}
           category="drips"
           value={form.moySkladProductId || undefined}
           excluded={editing ? undefined : excludedProducts}
@@ -142,17 +165,15 @@ export function LotFormDialog({ lotId, onClose }: { lotId?: string; onClose: () 
             ...(!editing && { country: product ? 'МойСклад' : '', name: product?.name ?? '' }),
           }))}
         />}
-        {!catalog && !selectedLot?.moySkladProductId &&
-          <p className="text-sm text-muted">Словарь дрипов не загружен. Обновите его в админпанели МоегоСклада.</p>}
 
-        <Field label="Дата обжарки"><Input type="date" required value={form.roastDate} onChange={(e) => setForm({ ...form, roastDate: e.target.value })} /></Field>
+        <DateField label="Дата обжарки" required value={form.roastDate} onChange={(roastDate) => setForm((current) => ({ ...current, roastDate }))} />
         <Field label="Вес после обжарки, кг"><Input type="text" inputMode="decimal" pattern="[0-9]+([.][0-9]+)?" required value={form.weightKg} onChange={(e) => { const value = e.target.value.replace(',', '.'); if (/^\d*\.?\d*$/.test(value)) updateLotWeight(value) }} /></Field>
         <Field label="Дегазация, дней"><Input type="number" min="1" max="5" step="1" required value={form.degassingDays} onChange={(e) => setForm({ ...form, degassingDays: Number(e.target.value) })} /></Field>
         <Field label="Ответственный"><select className="field-control" value={form.responsibleId} onChange={(e) => setForm({ ...form, responsibleId: e.target.value })}><option value="">Не выбран</option>{data.employees.filter((item) => item.active).map((employee) => <option key={employee.id} value={employee.id}>{employee.lastName} {employee.firstName}</option>)}</select></Field>
       </div>
       <Field label="Комментарий"><Textarea value={form.comment} onChange={(e) => setForm({ ...form, comment: e.target.value })} /></Field>
       <div>
-        <div className="mb-1 flex items-center justify-between gap-3"><h3 className="font-semibold">Дробление по назначениям</h3><Button type="button" variant="ghost" size="sm" onClick={() => setAllocations((current) => rebalance(form.weightKg, [...current, blankAllocation()]))}><Plus size={16} />Добавить назначение</Button></div>
+        <div className="allocation-head"><h3 className="font-semibold">Дробление по назначениям</h3><Button type="button" variant="ghost" size="sm" onClick={() => setAllocations((current) => rebalance(form.weightKg, [...current, blankAllocation()]))}><Plus size={16} />Добавить назначение</Button></div>
         <p className="mb-4 text-xs text-muted">Вес поровну делится между назначениями. При ручном вводе остаток перераспределяется между остальными.</p>
         <div className="grid gap-4">{allocations.map((allocation, index) => {
           const coefficient = data.settings.formats.find((item) => item.id === allocation.formatId)?.coefficient ?? 1
@@ -174,12 +195,22 @@ export function LotFormDialog({ lotId, onClose }: { lotId?: string; onClose: () 
         <p className="mt-3 text-xs text-muted">План выпуска = вес назначения ÷ вес одной единицы, с округлением вниз.</p>
         <div className="detail-line"><span>Распределено</span><strong>{formatNumber(allocatedWeight)} кг</strong></div>
         <div className="detail-line"><span>{weightDifference < -1e-9 ? 'Превышение веса' : 'Осталось распределить'}</span><strong>{formatNumber(Math.abs(weightDifference))} кг</strong></div>
-        {weightError && <p className="text-sm text-danger" role="status">{weightError}</p>}
+        {weightError && <p id={weightErrorId} className="text-sm text-danger" role="status">{weightError}</p>}
       </div>
       {formError && <p className="notice text-sm text-danger" role="alert">{formError}</p>}
+      {creationBlocked && <p id={createReasonId} className="text-sm text-muted">
+        {!catalogReady
+          ? (isServer
+            ? <>Создать лот нельзя: словарь МоегоСклада не загружен. Загрузите его в «Админпанель → МойСклад»: <Link to="/admin?section=moysklad" className="underline">Открыть МойСклад</Link>.</>
+            : 'Создать лот нельзя: словарь МоегоСклада не загружается в локальном режиме. Создание лота доступно в серверном режиме.')
+          : 'Выберите товар МоегоСклада, чтобы создать лот.'}
+      </p>}
       <div className="modal-actions">
         <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>Отмена</Button>
-        <Button disabled={busy || Boolean(weightError) || (!editing && !form.moySkladProductId)}>{busy ? 'Сохраняем…' : editing ? 'Сохранить изменения' : 'Создать лот и задачи'}</Button>
+        <Button disabled={busy || Boolean(weightError) || creationBlocked}
+          aria-describedby={[creationBlocked ? createReasonId : '', weightError ? weightErrorId : ''].filter(Boolean).join(' ') || undefined}>
+          {busy ? 'Сохраняем…' : editing ? 'Сохранить изменения' : 'Создать лот и задачи'}
+        </Button>
       </div>
     </form>
   </Modal>
@@ -225,7 +256,7 @@ export function LotDetailsDialog({ lotId, onClose }: { lotId: string; onClose: (
   return <>
     {!deleteOpen && <Modal title={`${selectedLot.country} / ${selectedLot.name}`} onClose={onClose}>
       <div className="grid gap-4">
-        <div className="detail-line"><span>Дата обжарки</span><time dateTime={selectedLot.roastDate}>{format(parseISO(selectedLot.roastDate), 'dd.MM.yyyy')}</time></div>
+        <div className="detail-line"><span>Дата обжарки</span><time dateTime={selectedLot.roastDate}>{formatDateRu(selectedLot.roastDate)}</time></div>
         <div className="detail-line"><span>Срок дегазации лота</span><strong>{selectedLot.degassingDays} дн.</strong></div>
         {selectedLot.comment && <p className="text-muted">{selectedLot.comment}</p>}
         {selectedAllocations.map((item) => {
@@ -247,7 +278,7 @@ export function LotDetailsDialog({ lotId, onClose }: { lotId: string; onClose: (
           {data.productionTasks.filter((task) => task.lotId === selectedLot.id).map((task) => <div className="detail-line" key={task.id}>
             <QuickViewLink className="button button-secondary button-sm" to={`/today?production=1&task=${encodeURIComponent(task.id)}`}>{[data.settings.formats.find((item) => item.id === task.formatId)?.name ?? 'Задача производства', task.purpose ? purposeName(data.settings.purposes, task.purpose) : undefined].filter(Boolean).join(' / ')}</QuickViewLink>
             {task.inBU && <Badge tone="warning">Находится в Б/у</Badge>}
-            <time dateTime={task.plannedDate}>{format(parseISO(task.plannedDate), 'dd.MM.yyyy')}</time>
+            <time dateTime={task.plannedDate}>{formatDateRu(task.plannedDate)}</time>
           </div>)}
         </section>
         <details><summary className="cursor-pointer font-semibold">История лота</summary>

@@ -10,6 +10,12 @@ import type { ShiftCalendarEntry } from './shiftCalendarEntries'
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
 const weekOptions = { weekStartsOn: 1 } as const
 const eventNames = { production: 'Изготовление', assembly: 'Сборка', degassing: 'Дегазация', packing: 'Упаковка в Б/у' }
+const eventDescription = (entry: ShiftCalendarEntry) => [
+  entry.title,
+  entry.kind === 'production' ? entry.label : eventNames[entry.kind],
+  entry.quantity,
+  entry.detail,
+].filter(Boolean).join(' · ')
 
 export function ShiftCalendar({ now, entries, full = false, initialDay, isWorking, onOpenCalendar, onOpenDay }: {
   now: Date
@@ -44,19 +50,21 @@ export function ShiftCalendar({ now, entries, full = false, initialDay, isWorkin
     const dayEntries = entries.get(key) ?? []
     const count = dayEntries.length
     const rest = count - 2
+    const descriptions = dayEntries.map(eventDescription)
+    const dayLabel = `${format(date, 'd MMMM yyyy', { locale: ru })}, ${full ? 'событий' : 'задач'}: ${count}`
     const classes = ['shift-calendar-day', count ? 'has-tasks' : '', isWorking?.(key) === false ? 'nonworking' : ''].filter(Boolean).join(' ')
     cells.push(<button key={key} type="button" className={classes} aria-current={key === today ? 'date' : undefined}
-      aria-label={`${format(date, 'd MMMM yyyy', { locale: ru })}, ${full ? 'событий' : 'задач'}: ${count}`} onClick={() => setSelected(date)}>
+      aria-label={count > 0 ? `${dayLabel}. ${descriptions.join('; ')}` : dayLabel} onClick={() => setSelected(date)}>
       <span className="shift-calendar-day-top">
         <time dateTime={key}>{date.getDate()}</time>
         {count > 0 && <span className="shift-calendar-count" aria-hidden="true">{count}</span>}
       </span>
       {full && count > 0 && <span className="calendar-cell-events" aria-hidden="true">
-        {dayEntries.slice(0, 2).map((entry, index) => <span className="calendar-cell-event" key={entry.id}>
+        {dayEntries.slice(0, 2).map((entry, index) => <span className="calendar-cell-event" key={entry.id} title={eventDescription(entry)}>
           {entry.group !== dayEntries[index - 1]?.group && <strong>{entry.title}</strong>}
           <span>{entry.kind === 'production' ? entry.label : eventNames[entry.kind]}{entry.quantity && ` · ${entry.quantity}`}</span>
         </span>)}
-        {rest > 0 && <span className="calendar-cell-more">Ещё {rest}</span>}
+        {rest > 0 && <span className="calendar-cell-more" title={dayEntries.slice(2).map(eventDescription).join('\n')}>Ещё {rest}</span>}
       </span>}
     </button>)
   }

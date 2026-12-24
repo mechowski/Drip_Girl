@@ -1,5 +1,6 @@
 import { addDays, differenceInCalendarDays, format, isValid, isWeekend, parseISO } from 'date-fns'
 import { z } from 'zod'
+import { formatDateRu } from './dateFormat'
 import { DEFAULT_CALENDAR_SOURCE, type AppSettings, type CalendarSource } from './types'
 
 export const dayKey = (date: Date | string) => typeof date === 'string' ? date : format(date, 'yyyy-MM-dd')
@@ -21,7 +22,7 @@ export function parseCalendarSource(input: unknown): CalendarSource {
   const nonWorkingDays = [...new Set(result.data.nonWorkingDays)].sort()
   const workingDays = [...new Set(result.data.workingDays)].sort()
   const conflict = workingDays.find((day) => nonWorkingDays.includes(day))
-  if (conflict) throw new Error(`Дата ${conflict} одновременно рабочая и нерабочая`)
+  if (conflict) throw new Error(`Дата ${formatDateRu(conflict)} одновременно рабочая и нерабочая`)
   return { nonWorkingDays, workingDays }
 }
 

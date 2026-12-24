@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { seedCatalog } from './catalog-fixture'
 import { closeDialogs, openProduction } from './navigation'
 
 test('клавиатура пропускает навигацию и возвращается на кнопку после диалога', async ({ page }) => {
@@ -49,6 +50,8 @@ test('тема переключается без ошибок и сохраня�
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.getByRole('button', { name: 'Войти как администратор', exact: true }).click()
+  await expect(page.locator('.role-status')).toContainText('Текущая роль: Администратор')
+  await seedCatalog(page, ['Тестовый дрип'])
   const newLot = page.getByRole('link', { name: /^(Новый|Создать) лот$/ })
   await expect(newLot).toHaveCount(1)
   await newLot.click()
@@ -185,13 +188,15 @@ test('пустой список лотов не показывает фильт�
   await expect(roleStatus).toContainText('Текущая роль: Администратор')
   await expect(enterAdmin).toHaveCount(0)
   await expect(backToOperator).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Новый лот', exact: true })).toHaveCount(0)
+  await expect(page.locator('.notice').filter({ hasText: 'В локальном режиме словарь МоегоСклада не загружается' })).toBeVisible()
 
   await openProduction(page)
   await expect(emptyTitle).toBeVisible()
-  await expect(production.getByText('Добавьте лот с назначениями — задачи производства появятся здесь.')).toBeVisible()
+  await expect(production.getByText('В локальном режиме словарь МоегоСклада не загружается, поэтому новый лот здесь не создать. Создание лотов доступно в серверном режиме.')).toBeVisible()
   await expect(production.getByRole('group', { name: 'Показать задачи' })).toHaveCount(0)
   await expect(production.getByRole('combobox')).toHaveCount(0)
-  await expect(production.getByRole('button', { name: 'Новый лот', exact: true })).toBeVisible()
+  await expect(production.getByRole('button', { name: 'Новый лот', exact: true })).toHaveCount(0)
   await closeDialogs(page)
 
   await page.setViewportSize({ width: 375, height: 812 })
@@ -207,6 +212,19 @@ test('пустой список лотов не показывает фильт�
 
   await openProduction(page)
   await expect(emptyTitle).toBeVisible()
+  await expect(production.getByText('В локальном режиме словарь МоегоСклада не загружается, поэтому новый лот здесь не создать. Создание лотов доступно в серверном режиме.')).toBeVisible()
+  await expect(production.getByRole('button', { name: 'Новый лот', exact: true })).toHaveCount(0)
+  await expect(production.getByRole('group', { name: 'Показать задачи' })).toHaveCount(0)
+  await closeDialogs(page)
+
+  await seedCatalog(page, ['Дрип Альфа'])
+  await expect(roleStatus).toContainText('Текущая роль: Администратор')
+  await expect(page.locator('.notice').filter({ hasText: 'В локальном режиме словарь МоегоСклада не загружается' })).toHaveCount(0)
+  const headerNewLot = page.getByRole('link', { name: 'Новый лот', exact: true })
+  await expect(headerNewLot).toBeVisible()
+  await openProduction(page)
+  await expect(emptyTitle).toBeVisible()
+  await expect(production.getByText('Добавьте лот с назначениями — задачи производства появятся здесь.')).toBeVisible()
   await expect(production.getByRole('button', { name: 'Новый лот', exact: true })).toBeVisible()
   await expect(production.getByRole('group', { name: 'Показать задачи' })).toHaveCount(0)
   await closeDialogs(page)

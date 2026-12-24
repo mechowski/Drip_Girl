@@ -14,9 +14,10 @@ interface StockData {
 
 export function moySkladStockScope(settings: AppSettings) {
   const sources = MOYSKLAD_SOURCE_KINDS
-    // Пока для смолов ничего не выбрано, область снимка совпадает с прежней:
+    // Пока новые категории смолов пусты, область снимка совпадает с прежней:
     // обновление приложения не делает уже сохранённый снимок устаревшим.
-    .filter(category => category !== 'smols' || Boolean(settings.moySkladSources?.smols?.groups.length || settings.moySkladSources?.smols?.storeIds.length))
+    .filter(category => !['smols', 'smolProducts'].includes(category)
+      || Boolean(settings.moySkladSources?.[category]?.groups.length || settings.moySkladSources?.[category]?.storeIds.length))
     .map(category => {
       const source = settings.moySkladSources?.[category]
       return [source?.groups.map(group => [group.id, group.includeSubgroups]).sort() ?? [], source?.storeIds.slice().sort() ?? []]

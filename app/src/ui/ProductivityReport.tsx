@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Download, RefreshCw } from 'lucide-react'
 import { formatNumber } from '@/domain/calculations'
-import { isCalendarDate } from '@/domain/calendar'
+import { isIsoDate } from '@/domain/dateFormat'
 import { employeeProductivity, moscowDayKey, type ProductivityPeriodType, type ProductivitySummary } from '@/domain/productivity'
 import { buildProductivityWorkbook, productivityFileName, productivityPeriodLabel, XLSX_MIME_TYPE } from '@/domain/productivityWorkbook'
 import { compositionKindLabel } from '@/domain/compositions'
 import type { AppData } from '@/hooks/useAppData'
 import { serverCommand, serverMode } from '@/persistence/remote'
-import { Button, Field, Input } from './components'
+import { Button, Field } from './components'
+import { DateField } from './DateField'
 
 function downloadWorkbook(summary: ProductivitySummary) {
   const url = URL.createObjectURL(new Blob([buildProductivityWorkbook(summary)], { type: XLSX_MIME_TYPE }))
@@ -29,7 +30,7 @@ export function ProductivityReport({ data }: { data: AppData }) {
   // В серверном режиме снимок обновляется по таймеру; пересчёт выработки
   // привязан только к фильтрам, локальный режим пересчитывает из снимка сразу.
   const localData = isServer ? undefined : data
-  const dateValid = isCalendarDate(date)
+  const dateValid = isIsoDate(date)
   const localSummary = useMemo(() => localData && dateValid
     ? employeeProductivity(localData, { period, date, employeeId: employeeId || undefined })
     : undefined, [localData, dateValid, period, date, employeeId])
@@ -57,7 +58,7 @@ export function ProductivityReport({ data }: { data: AppData }) {
       <Field label="Период"><select className="field-control" value={period} onChange={(event) => { setPeriod(event.target.value as ProductivityPeriodType); invalidate() }}>
         <option value="day">День</option><option value="week">Неделя</option><option value="month">Месяц</option>
       </select></Field>
-      <Field label="Дата"><Input type="date" required value={date} onChange={(event) => { setDate(event.target.value); invalidate() }} /></Field>
+      <DateField label="Дата" required value={date} onChange={(value) => { setDate(value); invalidate() }} />
       <Field label="Сотрудник"><select className="field-control" value={employeeId} onChange={(event) => { setEmployeeId(event.target.value); invalidate() }}>
         <option value="">Все</option>{data.employees.filter((row) => !row.isDemo).map((row) =>
           <option key={row.id} value={row.id}>{row.lastName} {row.firstName}{row.active ? '' : ' · отключён'}</option>)}
@@ -66,7 +67,6 @@ export function ProductivityReport({ data }: { data: AppData }) {
         <RefreshCw size={17} aria-hidden="true" />Обновить
       </Button>}
     </div>
-    {!dateValid && <p role="alert" className="text-sm text-danger">Укажите корректную дату в формате ГГГГ-ММ-ДД.</p>}
     {response?.error && <p role="alert" className="text-sm text-danger">{response.error}</p>}
     {loading && <p role="status" className="text-sm text-muted">Загружаем выработку…</p>}
     {summary && <div className="grid gap-4">

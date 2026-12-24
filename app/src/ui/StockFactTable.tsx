@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { formatNumber } from '@/domain/calculations'
-import { MOYSKLAD_SOURCE_LABELS } from '@/domain/moySkladSources'
+import { formatDateTimeRu, isIsoDate } from '@/domain/dateFormat'
+import { MOYSKLAD_SOURCE_LABELS, MOYSKLAD_SOURCE_SHORT_LABELS } from '@/domain/moySkladSources'
 import { formatStockFactDate, normalizeStockFact, stockFactAmounts, stockFactType } from '@/domain/stockFacts'
 import type { CatalogCategory, StockFact } from '@/domain/types'
 import type { AppData } from '@/hooks/useAppData'
@@ -10,12 +11,14 @@ import { refreshMoySklad, updateStockFact } from '@/persistence/actions'
 import type { MoySkladSkuReport } from '@/persistence/moySkladSku'
 import { moySkladSkuReport } from '@/persistence/moySkladSku'
 import { serverCommand, serverMode } from '@/persistence/remote'
-import { Button, Card, Field, Input, Modal } from './components'
+import { DateField } from './DateField'
+import { Button, Card, Field, Input, Modal, Tabs } from './components'
 
 type StockRow = MoySkladSkuReport['rows'][number]
 const categoryLabels: Record<CatalogCategory, string> = MOYSKLAD_SOURCE_LABELS
-const moment = (value: string) => new Date(value).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })
+const moment = (value: string) => { const text = formatDateTimeRu(value); return text ? `${text} МСК` : '' }
 const amountLabel = (value: number | null) => value === null ? 'Нет данных' : `${formatNumber(value)} шт.`
+const dateOrEmpty = (value?: string) => value && isIsoDate(value) ? value : ''
 
 function WorkshopQuantityCell({ row, fact }: { row: StockRow; fact: StockFact }) {
   const saved = fact.workshopQuantity
@@ -69,10 +72,12 @@ function WorkshopQuantityCell({ row, fact }: { row: StockRow; fact: StockFact })
 
 function StockFactCard({ row, fact, onClose }: { row: StockRow; fact: StockFact; onClose: () => void }) {
   const [quantity, setQuantity] = useState(fact.workshopQuantity === undefined ? '' : String(fact.workshopQuantity))
-  const [workshopDate, setWorkshopDate] = useState(fact.workshopDate ?? '')
+  const [workshopDate, setWorkshopDate] = useState(() => dateOrEmpty(fact.workshopDate))
   const [workshopAddress, setWorkshopAddress] = useState(fact.workshopAddress ?? '')
-  const [warehouseDate, setWarehouseDate] = useState(fact.warehouseDate ?? '')
+  const [warehouseDate, setWarehouseDate] = useState(() => dateOrEmpty(fact.warehouseDate))
   const [warehouseAddress, setWarehouseAddress] = useState(fact.warehouseAddress ?? '')
+  const [workshopDateValid, setWorkshopDateValid] = useState(true)
+  const [warehouseDateValid, setWarehouseDateValid] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
@@ -85,6 +90,8 @@ function StockFactCard({ row, fact, onClose }: { row: StockRow; fact: StockFact;
     event.preventDefault()
     if (busy) return
     setError('')
+    if (!workshopDateValid || !warehouseDateValid) return
+    if ((workshopDate !== '' && !isIsoDate(workshopDate)) || (warehouseDate !== '' && !isIsoDate(warehouseDate))) return
     let workshopQuantity: number | undefined
     if (quantity.trim() !== '') {
       const value = Number(quantity.trim())
@@ -125,16 +132,12 @@ function StockFactCard({ row, fact, onClose }: { row: StockRow; fact: StockFact;
           <Input type="number" min={0} step={1} inputMode="numeric" value={quantity}
             onChange={event => setQuantity(event.target.value)} placeholder="Например, 15" />
         </Field>
-        <Field label="Дата · цех">
-          <Input type="date" value={workshopDate} onChange={event => setWorkshopDate(event.target.value)} />
-        </Field>
+        <DateField label="Дата · цех" value={workshopDate} onChange={setWorkshopDate} onValidityChange={setWorkshopDateValid} />
         <Field label="Адрес · цех">
           <Input type="text" value={workshopAddress} maxLength={120} placeholder="Например, A2"
             onChange={event => setWorkshopAddress(event.target.value)} />
         </Field>
-        <Field label="Дата · дальний склад">
-          <Input type="date" value={warehouseDate} onChange={event => setWarehouseDate(event.target.value)} />
-        </Field>
+        <DateField label="Дата · дальний склад" value={warehouseDate} onChange={setWarehouseDate} onValidityChange={setWarehouseDateValid} />
         <Field label="Адрес · дальний склад">
           <Input type="text" value={warehouseAddress} maxLength={120} placeholder="Например, EA4"
             onChange={event => setWarehouseAddress(event.target.value)} />
@@ -205,11 +208,11 @@ export function StockFactTable({ data }: { data: AppData }) {
     <div className="flex flex-wrap items-end gap-3">
       <div className="grid gap-1 text-sm">
         <span className="font-medium">Категория</span>
-        <div className="tabs" role="group" aria-label="Категория товаров">
+        <Tabs label="Категория товаров">
           {(Object.keys(categoryLabels) as CatalogCategory[]).map(value =>
-            <button key={value} type="button" aria-pressed={category === value}
-              onClick={() => { setCategory(value); setSelectedId(undefined) }}>{categoryLabels[value]}</button>)}
-        </div>
+            <button key={value} type="button" aria-pressed={category === value} aria-label={categoryLabels[value]} title={categoryLabels[value]}
+              onClick={() => { setCategory(value); setSelectedId(undefined) }}>{MOYSKLAD_SOURCE_SHORT_LABELS[value]}</button>)}
+        </Tabs>
       </div>
       <label className="grid min-w-0 flex-1 basis-56 gap-1 text-sm font-medium">Поиск по товарам и адресам
         <Input type="search" placeholder="Название, артикул, тип или адрес" value={search} onChange={event => setSearch(event.target.value)} />

@@ -1,11 +1,12 @@
 import { buildXlsx, type XlsxCell } from '@/lib/xlsx'
+import { formatDateRangeRu } from './dateFormat'
 import type { ProductivitySummary } from './productivity'
 
 export const XLSX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
 /** Подпись периода выработки: календарные границы и часовой пояс */
 export function productivityPeriodLabel(summary: ProductivitySummary): string {
-  return `${summary.period.from} — ${summary.period.to} · Europe/Moscow`
+  return `${formatDateRangeRu(summary.period.from, summary.period.to)} · МСК`
 }
 
 /** Имя файла выгрузки содержит границы периода */

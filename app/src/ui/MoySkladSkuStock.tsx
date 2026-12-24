@@ -268,6 +268,10 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
       else columns.set(group, [entry])
     }
   }
+  // Колонки занимают только непустые подгруппы; пустые собираем в компактную
+  // строку под доской, чтобы они не сжимали карточки товаров.
+  const filledColumns = [...columns].filter(([, entries]) => entries.length > 0)
+  const emptyGroups = [...columns].filter(([, entries]) => entries.length === 0).map(([group]) => group)
 
   const renderRow = ({ row, local, external, forecasts, nearest, highestSpend, status }: (typeof rows)[number]) => {
     const unit = category === 'sets' ? 'наб.' : 'шт.'
@@ -279,7 +283,7 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
       <button type="button" className="sku-stock-summary rounded-lg" aria-haspopup="dialog"
         onClick={() => setSelectedProductId(row.id)}>
         <span>
-          <strong>{row.name}</strong>{row.article && <span className="ml-2 text-sm text-muted">{row.article}</span>}
+          <strong>{row.name}</strong>{row.article && <span className="ml-2 whitespace-nowrap text-sm text-muted">{row.article}</span>}
           {forecast && <span className="mt-1 block text-sm">
             {estimate ? <span className={status === 'depleted' || status === 'soon' ? 'font-semibold text-danger' : 'font-medium text-accent-foreground'}>
               {warehouseName(estimate.storeId)} · {forecastLabel(estimate)}{estimate.preliminary && estimate.days !== null && ' · предварительно'}
@@ -417,18 +421,19 @@ export function MoySkladSkuStock({ data, category }: { data: AppData; category: 
         </Button>)}
     </div>}
     {rows.length ? category === 'sets' ? <>
-      <div className="sku-stock-board" role="group" aria-label="Подгруппы наборов">
-        {[...columns].map(([group, entries]) => <section key={group} aria-label={group}
+      {filledColumns.length > 0 && <div className="sku-stock-board" role="group" aria-label="Подгруппы наборов">
+        {filledColumns.map(([group, entries]) => <section key={group} aria-label={group}
           className="sku-stock-group min-w-0 rounded-lg border border-border">
           <div className="flex items-center justify-between gap-2 rounded-t-lg bg-secondary/50 px-3 py-2">
             <h3 className="min-w-0 break-words font-semibold">{group}</h3>
             <span className="text-sm tabular-nums text-muted" aria-label={`Товаров: ${entries.length}`}>{formatNumber(entries.length)}</span>
           </div>
-          {entries.length ? <ul className="divide-y divide-border" aria-label={`Остатки по товарам · ${group}`}>
+          <ul className="divide-y divide-border" aria-label={`Остатки по товарам · ${group}`}>
             {entries.map(renderRow)}
-          </ul> : <p className="px-3 py-2 text-sm text-muted">Нет позиций</p>}
+          </ul>
         </section>)}
-      </div>
+      </div>}
+      {emptyGroups.length > 0 && <p className="sku-stock-empty-groups">Нет позиций: {emptyGroups.join(', ')}</p>}
       {otherRows.length > 0 && <section aria-label="Вне группы «Наборы дрипов»">
         <h3 className="border-b border-border px-2 py-2 font-semibold">Вне группы «Наборы дрипов» · {formatNumber(otherRows.length)}</h3>
         <div className="sku-stock-heading text-sm text-muted"><span>Товар</span><span>Дриповщица</span><span>МойСклад</span></div>

@@ -6,7 +6,7 @@ export const HOUR = 60 * 60 * 1000
 const endpoint = 'https://api.moysklad.ru/api/remap/1.2/report/stock/bystore/current'
 const externalId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const formats = new Set(['drip', 'mega', 'smol30', 'smol60'])
-const sourceKinds = ['drips', 'sets', 'smols']
+const sourceKinds = ['drips', 'sets', 'smols', 'smolProducts']
 
 export function validateConfig(config) {
   if (config?.accounting !== 'physical-excludes-local-movements' || !Array.isArray(config.stores) ||

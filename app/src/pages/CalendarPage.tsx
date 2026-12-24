@@ -1,17 +1,19 @@
 import { useState, type FormEvent } from 'react'
-import { format, parseISO } from 'date-fns'
+import { parseISO } from 'date-fns'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { isCalendarDate, isWorkingDay, parseCalendarSource } from '@/domain/calendar'
+import { formatDateRu, isIsoDate } from '@/domain/dateFormat'
 import { DEFAULT_CALENDAR_SOURCE } from '@/domain/types'
 import { useAppData } from '@/hooks/useAppData'
 import { updateProductionCalendar } from '@/persistence/actions'
 import { useAdmin } from '@/ui/AdminContext'
 import { Button, Field, Input, Modal, PageHeader } from '@/ui/components'
+import { DateField } from '@/ui/DateField'
 import { ShiftCalendar } from '@/ui/ShiftCalendar'
 import { buildShiftCalendarEntries } from '@/ui/shiftCalendarEntries'
 
-const displayDate = (date: string) => format(parseISO(date), 'dd.MM.yyyy')
+const displayDate = (date: string) => formatDateRu(date)
 
 // Содержимое полного календаря: используется в окне календаря на «Сегодня».
 // Отдельной вкладки больше нет; старые ссылки с датой открывают это окно.
@@ -45,6 +47,7 @@ export function CalendarContent({ now = new Date(), initialDay }: { now?: Date; 
 
   const saveDay = async (event: FormEvent) => {
     event.preventDefault()
+    if (!isIsoDate(day)) return
     const updated = await run(() => updateProductionCalendar({ day, mode }), 'Производственный календарь обновлён')
     if (updated) setDay('')
   }
@@ -56,7 +59,7 @@ export function CalendarContent({ now = new Date(), initialDay }: { now?: Date; 
 
   return <>
     <div className="calendar-toolbar">
-      <p className="text-sm text-muted">Изготовление, сборка, дегазация и упаковка в Б/у</p>
+      <p className="text-sm text-muted">Изготовление, сборка, дегазация и упаковка в <span className="whitespace-nowrap">Б/у</span></p>
       {unlocked && <Button variant="secondary" onClick={() => setEdit(true)}>Настроить дни</Button>}
     </div>
     <ShiftCalendar key={selectedDate ? selectedDate.toISOString() : 'today'} now={now} initialDay={selectedDate} full entries={monthEntries}
@@ -64,7 +67,7 @@ export function CalendarContent({ now = new Date(), initialDay }: { now?: Date; 
     {unlocked && edit && <Modal title="Нерабочие и рабочие дни" onClose={() => { if (!busy) setEdit(false) }}>
       <div className="grid gap-5">
         <form className="grid gap-4" onSubmit={saveDay}>
-          <Field label="Дата"><Input type="date" required value={day} onChange={(event) => setDay(event.target.value)} /></Field>
+          <DateField label="Дата" required value={day} onChange={setDay} />
           <Field label="Исключение для даты"><select className="field-control" value={mode} onChange={(event) => setMode(event.target.value as typeof mode)}>
             <option value="closed">Нерабочий день</option>
             <option value="working">Рабочий день</option>
@@ -101,7 +104,7 @@ export default function CalendarPage() {
   const dateParam = params.get('date')
   const selectedDate = dateParam && isCalendarDate(dateParam) ? parseISO(dateParam) : undefined
   return <>
-    <PageHeader title="Календарь" description="Изготовление, сборка, дегазация и упаковка в Б/у" />
+    <PageHeader title="Календарь" description={<>Изготовление, сборка, дегазация и упаковка в <span className="whitespace-nowrap">Б/у</span></>} />
     <CalendarContent initialDay={selectedDate} />
   </>
 }

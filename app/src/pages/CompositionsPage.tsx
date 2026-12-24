@@ -10,6 +10,7 @@ import { useAppData, type AppData } from '@/hooks/useAppData'
 import { addManualComposition, deleteComposition, linkMoySkladComposition, saveAlias, saveImportedCompositions, toggleComposition, updateImportedComposition, updateManualComposition } from '@/persistence/actions'
 import { assemblyStock } from '@/domain/moySkladAssemblyStock'
 import { available, compositionCapacity, exactCoffeeKey, formatNumber, isPrivateLabel, strictCoffeeName, uid } from '@/domain/calculations'
+import { formatDateRu } from '@/domain/dateFormat'
 import { canEditCompositionItemFormat, compositionItemFormatIds, compositionKindLabel, hasVariableCompositionItems, localCsvName, MANUAL_COMPOSITION_KINDS, matchingCsvCompositions, type CsvImportChoice } from '@/domain/compositions'
 import { fetchSheetCsv, listPublicSheets, parseCompositionSheet, parseLocalCompositionCsv, previewCompositionSheet, spreadsheetId, type PublicSheet } from '@/integrations/googleSheets'
 import { currentSheetConnection, selectedPublicSheets, sheetSelection } from '@/integrations/sheetSync'
@@ -17,7 +18,7 @@ import type { CompositionItem, FormatId, ImportedComposition, ManualComposition,
 import { useAdmin } from '@/ui/AdminContext'
 import { ProductSelector } from '@/ui/ProductSelector'
 import { Combobox, type ComboboxOption } from '@/ui/Combobox'
-import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Textarea } from '@/ui/components'
+import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Tabs, Textarea } from '@/ui/components'
 
 type Composition = ManualComposition | ImportedComposition
 const errorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback
@@ -120,10 +121,10 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
           const key = exactCoffeeKey(lot.country, lot.name)
           return {
             value: lot.id,
-            label: `${lot.country} / ${lot.name}${localKeys.indexOf(key) !== localKeys.lastIndexOf(key) ? ` · ${lot.roastDate}` : ''} · ${formatNumber(formatStock?.get(lot.id) ?? 0)} шт.`,
+            label: `${lot.country} / ${lot.name}${localKeys.indexOf(key) !== localKeys.lastIndexOf(key) ? ` · ${formatDateRu(lot.roastDate)}` : ''} · ${formatNumber(formatStock?.get(lot.id) ?? 0)} шт.`,
           }
         })
-        if (savedLot) lotOptions.unshift({ value: item.inventoryLotId!, label: `${item.country} / ${item.coffeeName}${savedName ? ` · ${savedName.roastDate}` : ''} · Нет доступного стока` })
+        if (savedLot) lotOptions.unshift({ value: item.inventoryLotId!, label: `${item.country} / ${item.coffeeName}${savedName ? ` · ${formatDateRu(savedName.roastDate)}` : ''} · Нет доступного стока` })
         if (!item.inventoryLotId && !warehouse && item.coffeeName) lotOptions.unshift({ value: 'source', label: `${item.country} / ${item.coffeeName}` })
         for (const lot of warehouseLots) lotOptions.push({ value: lot.id, label: `МойСклад · ${lot.coffeeName} · ${formatNumber(available(lot))} шт.` })
         return <div key={item.id}>
@@ -435,19 +436,19 @@ export default function CompositionsPage() {
 
   return <>
     <PageHeader title="Составы наборов" description="Google Sheets, ручные наборы и сопоставление со стоком" action={unlocked && <Button onClick={createManual}><Plus size={18} />Ручной состав</Button>} />
-    <div className="tabs mb-5" role="group" aria-label="Разделы составов">
+    <Tabs className="mb-5" label="Разделы составов">
       <button type="button" aria-pressed={tab === 'all'} onClick={() => setTab('all')}>Все составы <span>{compositions.length}</span></button>
       {unlocked && <>
         <button type="button" aria-pressed={tab === 'manual'} onClick={() => setTab('manual')}>Редактор</button>
         <button type="button" aria-pressed={tab === 'google'} onClick={() => setTab('google')}>Google Sheets</button>
       </>}
-    </div>
+    </Tabs>
     {tab === 'all' && (!compositions.length ? <Empty title="Нет составов" text={unlocked ? "Подключите Google Sheets или создайте ручной набор." : "Добавленные составы появятся здесь."} action={unlocked && <Button onClick={() => setTab('google')}>Подключить таблицу</Button>} /> :
-      <Card className="stock-journal"><table className="stock-table" aria-label="Составы наборов">
+      <Card className="stock-journal"><table className="stock-table compositions-table" aria-label="Составы наборов">
         <thead><tr><th scope="col">Набор</th><th scope="col">Формат</th><th scope="col">Источник</th><th scope="col">Состояние</th><th scope="col"><span className="sr-only">Действие</span></th></tr></thead>
         <tbody>{compositions.map((item) => <tr className="inventory-row" key={item.id}>
-          <th scope="row">{item.name}</th><td className="stock-date">{compositionKindLabel(item.kind, data.settings)}</td><td className="stock-destinations">{source(item)}</td>
-          <td className="stock-status"><Badge tone={item.enabled ? 'success' : 'neutral'}>{item.enabled ? 'Активен' : 'Отключён'}</Badge></td>
+          <th scope="row">{item.name}</th><td className="stock-date"><span className="lot-cell-label">Формат</span>{compositionKindLabel(item.kind, data.settings)}</td><td className="stock-destinations"><span className="lot-cell-label">Источник</span>{source(item)}</td>
+          <td className="stock-status"><span className="lot-cell-label">Состояние</span><Badge tone={item.enabled ? 'success' : 'neutral'}>{item.enabled ? 'Активен' : 'Отключён'}</Badge></td>
           <td className="stock-action"><Button size="sm" variant="secondary" onClick={() => setSelectedId(item.id)} aria-label={`Открыть состав ${item.name}`}>Открыть</Button></td>
         </tr>)}</tbody>
       </table></Card>)}
@@ -474,7 +475,7 @@ export default function CompositionsPage() {
                     options={data.lots.map((lot) => {
                       const keys = data.lots.map((row) => exactCoffeeKey(row.country, row.name))
                       const key = exactCoffeeKey(lot.country, lot.name)
-                      return { value: lot.id, label: `${lot.country} / ${lot.name}${keys.indexOf(key) !== keys.lastIndexOf(key) ? ` · ${lot.roastDate}` : ''}` }
+                      return { value: lot.id, label: `${lot.country} / ${lot.name}${keys.indexOf(key) !== keys.lastIndexOf(key) ? ` · ${formatDateRu(lot.roastDate)}` : ''}` }
                     })}
                     onChange={(lotId) => {
                       if (lotId) void saveAlias(item.country, item.coffeeName, lotId).then(() => toast.success('Сопоставление сохранено')).catch((cause) => toast.error(errorMessage(cause, 'Не удалось сохранить сопоставление')))

@@ -1,4 +1,5 @@
 import { nowIso, uid } from './ids'
+import { formatDateRu } from './dateFormat'
 import { PRIVATE_LABEL_PURPOSE } from './purposes'
 import type { AppSettings, AssemblyTask, CoffeeLot, CompositionItem, FormatDefinition, FormatId, InventoryLot, LotAllocation, ProductionEntry, ProductionTask, PurposeDefinition } from './types'
 
@@ -136,8 +137,8 @@ export function sameSchedule(a: Pick<ProductionTask, 'readyDate' | 'plannedDate'
 
 export function productionScheduleWarning(lot: CoffeeLot, task: ProductionTask, purposeLabel: (purpose: string) => string = (purpose) => purpose) {
   const name = [`${lot.country} / ${lot.name}`, task.purpose ? purposeLabel(task.purpose) : undefined].filter(Boolean).join(' · ')
-  if (task.scheduleDecision === 'move') return { type: 'calendar' as const, message: `${name}: подтвердите перенос изготовления на ${task.plannedDate}` }
-  if (task.scheduleDecision === 'bu') return { type: 'bu' as const, message: `${name}: «Запаковать в Б/у» на ${task.buDate}, изготовить на ${task.plannedDate}` }
+  if (task.scheduleDecision === 'move') return { type: 'calendar' as const, message: `${name}: подтвердите перенос изготовления на ${formatDateRu(task.plannedDate)}` }
+  if (task.scheduleDecision === 'bu') return { type: 'bu' as const, message: `${name}: «Запаковать в Б/у» на ${formatDateRu(task.buDate ?? '')}, изготовить на ${formatDateRu(task.plannedDate)}` }
 }
 
 export function buildProductionTasks(lot: CoffeeLot, allocations: LotAllocation[], settings: AppSettings, schedule: typeof import('./calendar').scheduleDegassing): ProductionTask[] {

@@ -6,6 +6,8 @@ import { Link, useSearchParams } from 'react-router'
 import { useAppData } from '@/hooks/useAppData'
 import { formatNumber } from '@/domain/calculations'
 import { purposeName } from '@/domain/purposes'
+import { hasLotCatalog } from '@/domain/moySkladSources'
+import { serverMode } from '@/persistence/remote'
 import { useAdmin } from '@/ui/AdminContext'
 import { Badge, Card, Empty, Modal, PageHeader } from '@/ui/components'
 import { QuickViewLink } from '@/ui/QuickViewLink'
@@ -157,12 +159,14 @@ export default function DashboardPage() {
   const assembled = data.assemblyReports.filter((report) => report.productionDate === today).reduce((sum, report) => sum + report.quantity, 0)
   const reserved = data.inventory.reduce((sum, lot) => sum + lot.reserved, 0)
   const unread = unlocked ? data.warnings.filter((warning) => !warning.read).length : 0
+  const canOfferNewLot = serverMode() || hasLotCatalog(data.settings.moySkladCatalog)
 
   return <>
     <PageHeader title="Сегодня" description={format(now, 'EEEE, d MMMM', { locale: ru })} action={<div className="header-actions">
       <Badge tone={closed ? 'neutral' : 'success'}>{closed ? 'Смена закрыта' : 'Смена открыта'}</Badge>
-      {unlocked && <QuickViewLink className="button button-primary" to="/today?production=1&new=1"><Plus size={17} aria-hidden="true" />Новый лот</QuickViewLink>}
+      {unlocked && canOfferNewLot && <QuickViewLink className="button button-primary" to="/today?production=1&new=1"><Plus size={17} aria-hidden="true" />Новый лот</QuickViewLink>}
     </div>} />
+    {unlocked && !canOfferNewLot && <p className="notice mb-4" role="status">В локальном режиме словарь МоегоСклада не загружается, поэтому создать новый лот здесь нельзя. Создание лотов доступно в серверном режиме.</p>}
     <section className="shift-summary" aria-labelledby="shift-summary-title">
       <h2 id="shift-summary-title">Итоги смены</h2>
       <div className={`stats-strip${unlocked ? '' : ' shift-totals-operator'}`}>

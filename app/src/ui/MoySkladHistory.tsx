@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from 'react'
 import { formatNumber } from '@/domain/calculations'
+import { isIsoDate } from '@/domain/dateFormat'
 import { moscowDayKey } from '@/domain/productivity'
 import { serverCommand } from '@/persistence/remote'
 import { MOYSKLAD_SOURCE_KINDS, MOYSKLAD_SOURCE_LABELS } from '@/domain/moySkladSources'
 import type { MoySkladSourceKind, MoySkladSources } from '@/domain/types'
-import { Button, Field, Input } from './components'
+import { DateField } from './DateField'
+import { Button, Field } from './components'
 
 interface HistoryRow {
   id: string
@@ -31,9 +33,13 @@ export function MoySkladHistory({ sources, onConfigure }: { sources?: MoySkladSo
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const storeCount = sources?.[category]?.storeIds.length ?? 0
+  const fromValid = isIsoDate(from)
+  const toValid = isIsoDate(to)
+  const rangeError = kind === 'turnover' && fromValid && toValid && to < from ? 'Конец периода не может быть раньше начала' : ''
+  const datesValid = fromValid && (kind === 'stock' || (toValid && !rangeError))
   async function load(event: FormEvent) {
     event.preventDefault()
-    if (!storeCount || loading) return
+    if (!storeCount || loading || !datesValid) return
     setLoading(true)
     setResult(undefined)
     setError('')
@@ -56,8 +62,8 @@ export function MoySkladHistory({ sources, onConfigure }: { sources?: MoySkladSo
       }}>
         {MOYSKLAD_SOURCE_KINDS.map(kind => <option key={kind} value={kind}>{MOYSKLAD_SOURCE_LABELS[kind]}</option>)}
       </select></Field>
-      <Field label={kind === 'stock' ? 'Дата' : 'Начало периода'}><Input type="date" required value={from} onChange={event => setFrom(event.target.value)} /></Field>
-      {kind === 'turnover' && <Field label="Конец периода"><Input type="date" min={from} required value={to} onChange={event => setTo(event.target.value)} /></Field>}
+      <DateField label={kind === 'stock' ? 'Дата' : 'Начало периода'} required value={from} onChange={setFrom} />
+      {kind === 'turnover' && <DateField label="Конец периода" required value={to} onChange={setTo} error={rangeError || undefined} />}
       <div className="self-end"><Button disabled={loading || !storeCount}>{loading ? 'Загружаем…' : 'Показать'}</Button></div>
     </form>
     {storeCount ? <p className="text-sm text-muted">Складов в отчёте: {storeCount}</p> : <div className="grid gap-2">

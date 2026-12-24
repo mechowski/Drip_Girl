@@ -44,7 +44,7 @@ async function addEmployee(page: Page, employee: (typeof employees)[number]) {
 async function produce(page: Page, lot: (typeof lots)[number], quantity: number, purpose = '×16') {
   const production = productionDialog(page)
   const task = production.locator('.lot-panel').filter({ has: page.getByRole('heading', { name: lotLabel(lot), exact: true }) }).locator('.production-task')
-    .filter({ has: page.getByRole('heading', { name: purpose, exact: true, level: 4 }) })
+    .filter({ has: page.getByRole('heading', { name: `Назначение: ${purpose}`, exact: true, level: 4 }) })
   await task.getByRole('button', { name: 'Внести выпуск' }).click()
   const dialog = page.getByRole('dialog', { name: 'Внести выпуск' })
   await dialog.getByLabel('Фактическое количество, шт.').fill(String(quantity))

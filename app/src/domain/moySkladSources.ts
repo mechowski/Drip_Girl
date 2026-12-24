@@ -1,11 +1,27 @@
-import type { MoySkladSource, MoySkladSourceKind, MoySkladSources } from './types'
+import type { MoySkladCatalog, MoySkladSource, MoySkladSourceKind, MoySkladSources } from './types'
 
-export const MOYSKLAD_SOURCE_KINDS: readonly MoySkladSourceKind[] = ['drips', 'sets', 'smols']
+export const MOYSKLAD_SOURCE_KINDS: readonly MoySkladSourceKind[] = ['drips', 'sets', 'smols', 'smolProducts']
 
 export const MOYSKLAD_SOURCE_LABELS: Record<MoySkladSourceKind, string> = {
   drips: 'Дрипы',
   sets: 'Готовые наборы',
-  smols: 'Смолы',
+  smols: 'Смолы — полуфабрикат для сборки',
+  smolProducts: 'Смолы — готовая продукция',
+}
+
+// Короткие подписи для плотных мест: вкладок, легенд и кнопок предпросмотра.
+// Полное имя остаётся в aria-label/title и в заголовках разделов.
+export const MOYSKLAD_SOURCE_SHORT_LABELS: Record<MoySkladSourceKind, string> = {
+  drips: 'Дрипы',
+  sets: 'Готовые наборы',
+  smols: 'Смолы · полуфабрикат',
+  smolProducts: 'Смолы · готовая продукция',
+}
+
+// В локальном режиме словарь МоегоСклада не загружается с сервера: новый лот
+// можно предложить только когда словарь уже есть или доступен серверный режим.
+export function hasLotCatalog(catalog?: MoySkladCatalog): boolean {
+  return Boolean(catalog?.products.length)
 }
 
 export interface MoySkladDirectoryEntry {
@@ -26,13 +42,14 @@ export function emptyMoySkladSource(): MoySkladSource {
   return { groups: [], storeIds: [] }
 }
 
-// Старые сохранения содержат только две категории. Дополняем их третьей,
-// чтобы миграция и интерфейс работали с полным набором источников.
+// Старые сохранения могут не содержать категорий смолов. Дополняем их
+// пустыми источниками, чтобы миграция и интерфейс работали с полным набором.
 export function completeMoySkladSources(sources?: Partial<MoySkladSources>): MoySkladSources {
   return {
     drips: sources?.drips ?? emptyMoySkladSource(),
     sets: sources?.sets ?? emptyMoySkladSource(),
     smols: sources?.smols ?? emptyMoySkladSource(),
+    smolProducts: sources?.smolProducts ?? emptyMoySkladSource(),
   }
 }
 

@@ -180,6 +180,29 @@ test('каталог смолов собирается из их собстве�
   }])
 })
 
+test('каталог готовой продукции смолов собирается из своей группы', async () => {
+  let requests = 0
+  const products = await fetchMoySkladCatalog({
+    drips: { groups: [], storeIds: [] },
+    sets: { groups: [], storeIds: [] },
+    smols: { groups: [], storeIds: [] },
+    smolProducts: { groups: [{ id: other, includeSubgroups: false }], storeIds: [] },
+  }, 'test-token', async (url) => {
+    requests++
+    assert.equal(url.pathname, '/api/remap/1.2/entity/assortment')
+    assert.match(url.searchParams.get('filter'), new RegExp(`productFolder=.*${other}`))
+    assert.match(url.searchParams.get('filter'), /withSubFolders=false/)
+    return Response.json({ rows: [
+      { id: product, name: 'Смол х6 Бразилия', uom: { name: 'шт.' }, meta: { type: 'product' } },
+    ] })
+  })
+  assert.equal(requests, 1)
+  assert.deepEqual(products, [{
+    id: product, name: 'Смол х6 Бразилия', article: '', unit: 'шт.', group: '', type: 'product',
+    categories: ['smolProducts'], active: true,
+  }])
+})
+
 test('остатки на дату читаются по складам, выбранным для смолов', async () => {
   const settings = {
     moySkladSources: { smols: { groups: [], storeIds: [store] } },

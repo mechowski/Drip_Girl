@@ -1,5 +1,6 @@
 import { moySkladCatalogSchema, moySkladExcludedSchema, moySkladSourcesSchema, moySkladUnitsSchema, stockFactsSchema } from './backupSchema'
 import { addDays, format, parseISO } from 'date-fns'
+import { formatDateRu } from '@/domain/dateFormat'
 import { db, tableNames } from './db'
 import { consumeReservedInventory, releaseExpectedReservations, reportAgainstExpected, reserveInventory, restoreExpectedDeduction, settleExpectedReservations } from './stockReservations'
 import { assemblyStock } from '@/domain/moySkladAssemblyStock'
@@ -821,7 +822,7 @@ export async function updateAssemblyTask(taskId: string, input: AssemblyTaskEdit
       if (task.plannedQuantity !== input.quantity) auditParts.push(`количество: ${task.plannedQuantity} → ${input.quantity}`)
       if (Boolean(task.jointAssembly) !== jointAssembly) auditParts.push(`совместная сборка: ${task.jointAssembly ? 'да' : 'нет'} → ${jointAssembly ? 'да' : 'нет'}`)
       if ((task.comment ?? '') !== (comment ?? '')) auditParts.push(`комментарий: «${task.comment ?? ''}» → «${comment ?? ''}»`)
-      if (task.productionDate !== productionDate) auditParts.push(`дата: ${task.productionDate} → ${productionDate}`)
+      if (task.productionDate !== productionDate) auditParts.push(`дата: ${formatDateRu(task.productionDate)} → ${formatDateRu(productionDate)}`)
       const auditText = `Задание «${task.name}» изменено: ${auditParts.join('; ') || 'без изменений'}`
 
       if (task.status === 'pending') {
@@ -1054,7 +1055,7 @@ export async function reportAssembly(taskId: string, participants: string | stri
     const task = await db.assemblyTasks.get(taskId)
     if (!task || !['confirmed', 'partial', 'transferred'].includes(task.status)) throw new Error('Задание недоступно для отчёта')
     const date = today()
-    if (task.productionDate > date) throw new Error(`Следующая смена по этому заданию: ${task.productionDate}`)
+    if (task.productionDate > date) throw new Error(`Следующая смена по этому заданию: ${formatDateRu(task.productionDate)}`)
     if (await db.productionDays.where('date').equals(date).filter(({ status }) => status === 'closed').first()) throw new Error('Производственный день уже закрыт')
     await recordAssemblyFact(task, date, typeof participants === 'string' ? [participants] : participants, quantity, comment, isDemo || Boolean(task.isDemo))
   })
@@ -1163,7 +1164,7 @@ export async function closeProductionDay(date = today(), decisions: ShiftCloseDe
     const warnings = await db.warnings.filter((item) => !item.read || format(parseISO(item.createdAt), 'yyyy-MM-dd') === date).toArray()
     await db.dailyReports.add({ id: uid(), date, produced: entries, assembled, warnings, createdAt: new Date().toISOString() })
     await db.productionDays.put({ id: existing?.id ?? uid(), date, status: 'closed', closedAt: new Date().toISOString(), nextWorkingDate: next })
-    await audit('close', 'day', date, `Производственный день ${date} завершён`)
+    await audit('close', 'day', date, `Производственный день ${formatDateRu(date)} завершён`)
   })
 }
 

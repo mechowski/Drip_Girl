@@ -110,7 +110,7 @@
 }
 .text-muted { color: hsl(var(--muted-foreground)); }
 .text-danger { color: hsl(var(--destructive)); }
-.purpose-edit-button { border: 1px solid transparent; font: inherit; font-size: 12px; font-weight: 650; line-height: 1.2; cursor: pointer; }
+.purpose-edit-button { display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; border: 1px solid transparent; padding: 6px 12px; font: inherit; font-size: 12px; font-weight: 650; line-height: 1.2; cursor: pointer; }
 .purpose-edit-button:hover:not(:disabled) { border-color: hsl(var(--ring)); }
 .purpose-edit-button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 .badge { display: inline-flex; min-width: 0; min-height: 24px; align-items: center; border-radius: 999px; background: hsl(var(--secondary)); color: hsl(var(--secondary-foreground)); padding: 3px 9px; font-size: 12px; font-weight: 650; overflow-wrap: anywhere; }
@@ -167,8 +167,10 @@
 .inventory-date { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; color: hsl(var(--muted-foreground)); font-family: 'JetBrains Mono', monospace; font-size: 10px; }
 .inventory-number strong { display: block; font-family: 'JetBrains Mono', monospace; font-size: 18px; }
 .inventory-number span { color: hsl(var(--muted-foreground)); font-size: 10px; }
-.tabs { display: flex; width: fit-content; max-width: 100%; flex-wrap: wrap; align-items: center; gap: 4px; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--secondary)); padding: 4px; }
-.tabs button { min-height: 44px; border: 1px solid transparent; border-radius: 8px; padding: 8px 12px; color: hsl(var(--muted-foreground)); font-size: 14px; font-weight: 560; }
+.tabs { display: flex; width: fit-content; max-width: 100%; flex-wrap: nowrap; align-items: center; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--secondary)); padding: 4px; scrollbar-width: thin; scrollbar-color: hsl(var(--input) / .55) transparent; -webkit-overflow-scrolling: touch; }
+.tabs::-webkit-scrollbar { height: 4px; }
+.tabs::-webkit-scrollbar-thumb { border-radius: 99px; background: hsl(var(--input) / .55); }
+.tabs button { flex: 0 0 auto; min-height: 44px; border: 1px solid transparent; border-radius: 8px; padding: 8px 12px; color: hsl(var(--muted-foreground)); font-size: 14px; font-weight: 560; white-space: nowrap; }
 .tabs button:is(.active, [aria-pressed='true']) { border-color: hsl(var(--border)); background: hsl(var(--card)); box-shadow: var(--elevation); color: hsl(var(--accent-foreground)); font-weight: 680; }
 .tabs button span { margin-left: 5px; border-radius: 99px; background: hsl(var(--secondary)); padding: 1px 6px; font-size: 12px; }
 .composition-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-radius: 8px; background: hsl(var(--secondary) / .55); padding: 9px 11px; font-size: 12px; }
@@ -328,7 +330,7 @@
 .lot-panel-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0; background: hsl(var(--secondary)); padding: 14px 16px; }
 .lot-panel-header h3 { font-size: 18px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
 .lot-panel-header p { margin-top: 4px; color: hsl(var(--muted-foreground)); font-size: 14px; }
-.lot-panel-header a { flex: 0 0 auto; font-size: 14px; font-weight: 600; }
+.lot-panel-header a { display: inline-flex; min-height: 44px; flex: 0 0 auto; align-items: center; font-size: 14px; font-weight: 600; }
 
 .production-toolbar { display: flex; justify-content: space-between; align-items: end; gap: 16px; margin: 0 0 24px; }
 .production-filters { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -400,11 +402,11 @@
 .sku-stock-heading { border-bottom: 1px solid hsl(var(--border)); }
 .sku-stock-summary { cursor: pointer; width: 100%; min-height: 44px; text-align: left; }
 .sku-stock-summary:hover { background: hsl(var(--secondary)); }
-.sku-stock-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr)); align-items: start; gap: 12px; }
+.sku-stock-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr)); align-items: start; gap: 10px; }
 .sku-stock-group .sku-stock-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
 .sku-stock-group .sku-stock-summary > :first-child { grid-column: 1 / -1; }
 .sku-stock-group .sku-stock-number { text-align: left; }
-.sku-stock-mobile-label { display: none; color: hsl(var(--muted-foreground)); font-size: 14px; }
+.sku-stock-mobile-label { display: none; color: hsl(var(--muted-foreground)); font-size: 14px; white-space: nowrap; }
 .sku-stock-group .sku-stock-mobile-label { display: block; }
 .sku-stock-detail-grid { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 768px) {
@@ -507,7 +509,7 @@
 .shift-calendar-month strong { text-transform: capitalize; }
 .shift-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; text-align: center; }
 .shift-calendar-weekday { color: hsl(var(--muted-foreground)); font-size: 12px; }
-.shift-calendar-day { display: grid; place-content: center; min-height: 42px; border-radius: 8px; font-size: 14px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.shift-calendar-day { display: grid; place-content: center; min-height: 44px; border-radius: 8px; font-size: 14px; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .shift-calendar-day:hover, .shift-calendar-day[aria-current='date'] { background: hsl(var(--accent)); }
 .shift-calendar-day[aria-current='date'] { box-shadow: inset 0 0 0 1px hsl(var(--ring)); font-weight: 700; }
 .shift-calendar-count { color: hsl(var(--muted-foreground)); font-size: 12px; }
@@ -524,7 +526,7 @@
 
 @media (min-width: 861px) { .modal:has(.shift-day-plan-dialog) { width: min(100%, 420px); } }
 
-.shift-panel-link { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: hsl(var(--foreground)); text-decoration: none; }
+.shift-panel-link { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: space-between; gap: 8px; padding-block: 10px; color: hsl(var(--foreground)); text-decoration: none; }
 .shift-panel-link svg { flex: 0 0 auto; color: hsl(var(--muted-foreground)); }
 .shift-panel-link:hover, .shift-panel-link:hover svg { color: hsl(var(--accent-foreground)); }
 .shift-preview-lot { list-style: none; margin: 0; border-top: 1px solid hsl(var(--border)); padding: 12px 0 0; }
@@ -599,9 +601,9 @@
 .shift-calendar-full .shift-calendar-pad, .shift-calendar-full .nonworking { background: hsl(var(--secondary) / .62); }
 .shift-calendar-full .shift-calendar-day:hover, .shift-calendar-full .shift-calendar-day[aria-current='date'] { background: hsl(var(--accent)); }
 .calendar-cell-events { display: grid; gap: 4px; margin-top: 4px; }
-.calendar-cell-event { display: grid; gap: 1px; overflow: hidden; border-inline-start: 2px solid hsl(var(--accent-foreground)); border-radius: 4px; background: hsl(var(--secondary)); padding: 4px 6px; font-size: 12px; }
+.calendar-cell-event { display: grid; min-width: 0; gap: 1px; overflow: hidden; border-inline-start: 2px solid hsl(var(--accent-foreground)); border-radius: 4px; background: hsl(var(--secondary)); padding: 4px 6px; font-size: 12px; }
 .calendar-cell-event span, .calendar-cell-more { color: hsl(var(--muted-foreground)); font-size: 12px; }
-.calendar-cell-event :is(strong, span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-cell-event :is(strong, span) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: break-word; white-space: normal; hyphens: none; line-height: 1.25; }
 @media (max-width: 900px) {
   .calendar-cell-events { display: none; }
   .shift-calendar-full :is(.shift-calendar-day, .shift-calendar-pad) { min-height: 58px; }
@@ -619,10 +621,106 @@
 
 .lot-toolbar { display: grid; gap: 12px; margin-bottom: 16px; }
 .lot-toolbar .production-toolbar { margin: 0; }
-.lot-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 12px; }
-.lot-card-meta .lot-purpose-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.lot-panel-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; }
+.lot-panel-header > div { min-width: 0; }
+.lot-panel-meta .lot-purpose-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.lot-panel-meta p { margin: 0; }
 .calendar-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.calendar-toolbar p { text-wrap: pretty; }
 .shift-panel-link { font: inherit; color: inherit; cursor: pointer; }
-button.shift-panel-link { width: 100%; border: 0; background: none; padding: 0; text-align: left; }
+button.shift-panel-link { width: 100%; border: 0; background: none; padding: 10px 0; text-align: left; }
 .shift-overview-link { font: inherit; cursor: pointer; }
 button.shift-overview-link { border: 0; background: none; text-align: left; }
+
+/* Горизонтальные вкладки: прокрутка вместо «лесенки» на узком экране. */
+.tabs { scroll-padding-inline: 4px; }
+
+/* DateField: дата в русском формате, одинаковом на всех страницах. */
+.date-field { font-variant-numeric: tabular-nums; }
+.field-control[aria-invalid='true'] { border-color: hsl(var(--destructive)); }
+
+/* Форма лота: блок «Дробление по назначениям» на узком экране. */
+.allocation-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.catalog-missing { margin-bottom: 0; }
+@media (max-width: 640px) {
+  .allocation-head { flex-direction: column; align-items: stretch; }
+  .allocation-head .button { width: 100%; min-height: 44px; white-space: nowrap; }
+  .allocation-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 8px; padding: 12px; border: 1px solid hsl(var(--border)); border-radius: 10px; background: hsl(var(--secondary) / .35); }
+  .allocation-row .allocation-output { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; padding: 10px 12px; border-radius: 8px; background: hsl(var(--secondary) / .7); }
+  .allocation-row .allocation-output strong { grid-column: 2; grid-row: 1; min-height: 0; justify-content: flex-end; }
+  .allocation-row .allocation-output small { grid-column: 1 / -1; }
+  .allocation-row > .icon-button { grid-column: 1 / -1; justify-self: end; align-self: center; }
+  .allocation-row > label:last-child { grid-column: 1 / -1; }
+}
+
+/* Карточка партии: подпись «Физический остаток» не рвётся посреди слова. */
+.stock-pool-numbers dt { overflow-wrap: normal; word-break: normal; hyphens: none; }
+@media (max-width: 640px) {
+  .stock-pool-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stock-pool-numbers > div:nth-child(3) { grid-column: 1 / -1; }
+}
+
+/* Карточка задачи производства на узком экране: название на всю ширину. */
+@media (max-width: 640px) {
+  .production-task { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+  .production-identity, .production-state { grid-column: 1 / -1; }
+  .production-identity p, .production-date time, .production-balance strong { white-space: nowrap; }
+  .production-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+}
+
+/* Доска наборов: пустые подгруппы не занимают колонки, подпись «Дриповщица» целая. */
+.sku-stock-empty-groups { margin: 2px 2px 0; color: hsl(var(--muted-foreground)); font-size: 13px; overflow-wrap: anywhere; }
+
+/* Карточка состава на узком экране: подписи полей и статус после формата/источника. */
+.compositions-table .lot-cell-label { display: none; }
+@media (max-width: 860px) {
+  .compositions-table .inventory-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+  .compositions-table .stock-date, .compositions-table .stock-destinations, .compositions-table .stock-status, .compositions-table .stock-action { grid-column: auto; grid-row: auto; }
+  .compositions-table .stock-status { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+  .compositions-table .lot-cell-label { display: block; margin-bottom: 2px; color: hsl(var(--muted-foreground)); font: 400 14px/1.3 Inter, system-ui, sans-serif; }
+  .compositions-table .stock-status .lot-cell-label { margin-bottom: 0; flex-basis: 100%; }
+  .compositions-table .stock-action { text-align: right; }
+  .compositions-table .stock-action .button { min-height: 44px; }
+}
+
+/* Сенсорные цели. */
+.badge.purpose-edit-button { display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; padding: 6px 12px; }
+.warning-action-link { display: inline-flex; min-height: 44px; align-items: center; padding-block: 8px; }
+@media (max-width: 640px) {
+  .button-sm { min-height: 44px; }
+  .field-control.compact { min-height: 44px; }
+}
+
+/* Сводка МоегоСклада: заголовки карточек резервируют две строки, счётчики на одной линии. */
+.moysklad-summary-card { display: flex; flex-direction: column; gap: 2px; }
+.moysklad-summary-card strong { display: flex; min-height: 2.6em; align-items: center; line-height: 1.25; }
+.moysklad-preview-button { max-width: 100%; white-space: nowrap; }
+@media (max-width: 380px) {
+  .moysklad-preview-button { padding-inline: 8px; font-size: 12px; }
+}
+@media (max-width: 340px) {
+  .moysklad-preview-button { padding-inline: 6px; font-size: 10px; }
+}
+
+/* Календарь на телефоне: дни 44×44 и «Б/у» не разрывается. */
+@media (max-width: 640px) {
+  .shift-overview-panel:has(.shift-calendar-grid) { padding: 10px 4px 14px; }
+}
+@media (max-width: 362px) {
+  .shift-overview-panel:has(.shift-calendar-grid) { margin-inline: calc(-1 * var(--gutter)); border-inline: 0; border-radius: 0; padding-inline: 4px; }
+}
+@media (max-width: 334px) {
+  .shift-overview-panel:has(.shift-calendar-grid) { padding-inline: 0; }
+  .shift-overview-panel:has(.shift-calendar-grid) .shift-calendar-grid { gap: 0; }
+}
+@media (max-width: 900px) {
+  .shift-calendar-full .shift-calendar-grid { gap: 2px; }
+}
+@media (max-width: 371px) {
+  .modal:has(.shift-calendar-full) .modal-body { padding-inline: 0; }
+  .shift-calendar-full { border-inline: 0; border-radius: 0; padding-inline: 4px; }
+}
+@media (max-width: 335px) {
+  .shift-calendar-full { padding-inline: 0; }
+  .shift-calendar-full .shift-calendar-grid { gap: 1px; }
+}

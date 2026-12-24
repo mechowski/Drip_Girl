@@ -26,6 +26,23 @@ export function Card({ children, className = '' }: { children: ReactNode; classN
   return <div className={`surface ${className}`}>{children}</div>
 }
 
+// Горизонтальный ряд вкладок: на узком экране он прокручивается, а активная
+// вкладка после переключения или перехода по адресу подкручивается в видимую зону.
+export function Tabs({ label, children, className = '', as: Tag = 'div' }: { label: string; children: ReactNode; className?: string; as?: 'div' | 'nav' }) {
+  const ref = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    const container = ref.current
+    if (!container) return
+    const active = container.querySelector<HTMLElement>('button[aria-pressed="true"], button.active, button[aria-selected="true"]')
+    if (!active) return
+    const left = active.offsetLeft - (container.clientWidth - active.offsetWidth) / 2
+    const target = Math.max(0, Math.min(left, container.scrollWidth - container.clientWidth))
+    if (Math.abs(container.scrollLeft - target) < 1) return
+    container.scrollTo({ left: target, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  })
+  return <Tag ref={(node) => { ref.current = node }} className={`tabs ${className}`.trim()} role="group" aria-label={label}>{children}</Tag>
+}
+
 export function Empty({ title, text, action, headingLevel = 3 }: { title: string; text: string; action?: ReactNode; headingLevel?: 2 | 3 }) {
   return <div className="empty-state"><div className="empty-mark" aria-hidden="true"><PackageOpen size={22} strokeWidth={1.5} absoluteStrokeWidth /></div>{headingLevel === 2 ? <h2>{title}</h2> : <h3>{title}</h3>}<p>{text}</p>{action}</div>
 }
@@ -64,10 +81,11 @@ export function Modal({ title, children, onClose, wide = false }: { title: strin
     document.addEventListener('keydown', handler)
     return () => document.removeEventListener('keydown', handler)
   }, [onClose])
-  return <AnimatePresence><motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><motion.section ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className={`modal ${wide ? 'modal-wide' : ''}`} initial={{ opacity: 0, scale: 0.96, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.98 }} transition={{ duration: 0.18 }}><header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Закрыть"><X size={20} /></button></header><div className="modal-body">{children}</div></motion.section></motion.div></AnimatePresence>
+  const reduceMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  return <AnimatePresence><motion.div className="modal-backdrop" initial={reduceMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={reduceMotion ? undefined : { opacity: 0 }} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><motion.section ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className={`modal ${wide ? 'modal-wide' : ''}`} initial={reduceMotion ? false : { opacity: 0, scale: 0.96, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={reduceMotion ? undefined : { opacity: 0, scale: 0.98 }} transition={reduceMotion ? { duration: 0 } : { duration: 0.18 }}><header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Закрыть"><X size={20} /></button></header><div className="modal-body">{children}</div></motion.section></motion.div></AnimatePresence>
 }
 
-export function PageHeader({ title, description, action }: { title: string; description: string; action?: ReactNode }) {
+export function PageHeader({ title, description, action }: { title: string; description: ReactNode; action?: ReactNode }) {
   return <div className="page-header"><div><h1>{title}</h1><p>{description}</p></div>{action}</div>
 }
 

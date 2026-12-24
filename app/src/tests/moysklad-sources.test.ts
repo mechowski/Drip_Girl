@@ -1,7 +1,7 @@
 import Dexie from 'dexie'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, SCHEMA_VERSION, type AppSettings, type MoySkladSources } from '@/domain/types'
-import { MOYSKLAD_SOURCE_KINDS, MOYSKLAD_SOURCE_LABELS, buildMoySkladDirectoryTree, completeMoySkladSources } from '@/domain/moySkladSources'
+import { MOYSKLAD_SOURCE_KINDS, MOYSKLAD_SOURCE_LABELS, MOYSKLAD_SOURCE_SHORT_LABELS, buildMoySkladDirectoryTree, completeMoySkladSources, hasLotCatalog } from '@/domain/moySkladSources'
 import { moySkladStockScope } from '@/domain/moySkladAssemblyStock'
 import { db } from '@/persistence/db'
 import { migrateStoredData } from '@/persistence/migrations'
@@ -47,11 +47,39 @@ describe('источники МоегоСклада', () => {
     expect(tree.map(node => [node.id, node.label])).toEqual([['first', 'Склад'], ['second', 'Склад']])
   })
 
-  it('дополняет старые источники пустой категорией смолов', () => {
+  it('дополняет старые источники пустыми категориями смолов', () => {
     const sources = completeMoySkladSources(oldMoySkladSources as unknown as Partial<MoySkladSources>)
-    expect(sources).toEqual({ ...oldMoySkladSources, smols: { groups: [], storeIds: [] } })
-    expect(MOYSKLAD_SOURCE_KINDS).toEqual(['drips', 'sets', 'smols'])
-    expect(MOYSKLAD_SOURCE_LABELS.smols).toBe('Смолы')
+    expect(sources).toEqual({
+      ...oldMoySkladSources, smols: { groups: [], storeIds: [] }, smolProducts: { groups: [], storeIds: [] },
+    })
+    expect(MOYSKLAD_SOURCE_KINDS).toEqual(['drips', 'sets', 'smols', 'smolProducts'])
+    expect(MOYSKLAD_SOURCE_LABELS.smols).toBe('Смолы — полуфабрикат для сборки')
+    expect(MOYSKLAD_SOURCE_LABELS.smolProducts).toBe('Смолы — готовая продукция')
+  })
+
+  it('даёт короткие подписи для плотных мест, сохраняя полные имена', () => {
+    expect(MOYSKLAD_SOURCE_SHORT_LABELS).toEqual({
+      drips: 'Дрипы',
+      sets: 'Готовые наборы',
+      smols: 'Смолы · полуфабрикат',
+      smolProducts: 'Смолы · готовая продукция',
+    })
+    for (const kind of MOYSKLAD_SOURCE_KINDS) {
+      expect(MOYSKLAD_SOURCE_SHORT_LABELS[kind].length).toBeLessThanOrEqual(MOYSKLAD_SOURCE_LABELS[kind].length)
+    }
+    expect(MOYSKLAD_SOURCE_LABELS.smols).not.toBe(MOYSKLAD_SOURCE_SHORT_LABELS.smols)
+    expect(MOYSKLAD_SOURCE_LABELS.smolProducts).not.toBe(MOYSKLAD_SOURCE_SHORT_LABELS.smolProducts)
+  })
+
+  it('считает словарь лотов доступным только при наличии товаров', () => {
+    const timestamp = '2026-12-01T10:00:00.000Z'
+    const drip = {
+      id: 'dddddddd-dddd-dddd-dddd-dddddddddddd', name: 'Дрип', article: 'D-1', group: 'Дрипы',
+      unit: 'шт.', type: 'product' as const, categories: ['drips' as const], active: true,
+    }
+    expect(hasLotCatalog()).toBe(false)
+    expect(hasLotCatalog({ updatedAt: timestamp, products: [] })).toBe(false)
+    expect(hasLotCatalog({ updatedAt: timestamp, products: [drip] })).toBe(true)
   })
 
   it('включает выбранные для смолов группы и склады в область снимка остатков', () => {
@@ -64,12 +92,17 @@ describe('источники МоегоСклада', () => {
       ...empty,
       moySkladSources: { ...empty.moySkladSources, smols: { groups: [{ id: group, includeSubgroups: true }], storeIds: [] } },
     }
+    const withSmolProducts = {
+      ...empty,
+      moySkladSources: { ...empty.moySkladSources, smolProducts: { groups: [], storeIds: [storeId] } },
+    }
     const legacy = { ...empty, moySkladSources: {
       drips: { groups: [], storeIds: [] }, sets: { groups: [], storeIds: [] },
     } as unknown as MoySkladSources }
     expect(moySkladStockScope(legacy)).toBe(moySkladStockScope(empty))
     expect(moySkladStockScope(withSmolStore)).not.toBe(moySkladStockScope(empty))
     expect(moySkladStockScope(withSmolGroup)).not.toBe(moySkladStockScope(empty))
+    expect(moySkladStockScope(withSmolProducts)).not.toBe(moySkladStockScope(empty))
   })
 
   it('считает прежний снимок устаревшим после появления склада у смолов', async () => {
@@ -94,7 +127,7 @@ describe('источники МоегоСклада', () => {
     expect(report.rows.find(row => row.id === productId)).toMatchObject({ categories: ['smols'], physical: null, available: null })
   })
 
-  it('обновление Dexie со схемы 9 добавляет категорию смолов в сохранённые источники', async () => {
+  it('обновление Dexie со схемы 9 добавляет обе категории смолов в сохранённые источники', async () => {
     const previous = new Dexie(db.name)
     previous.version(9).stores({ settings: 'id' })
     await previous.open()
@@ -108,19 +141,41 @@ describe('источники МоегоСклада', () => {
     expect(db.verno).toBe(SCHEMA_VERSION)
     const settings = (await db.settings.get('settings'))!
     expect(settings.schemaVersion).toBe(SCHEMA_VERSION)
-    expect(settings.moySkladSources).toEqual({ ...oldMoySkladSources, smols: { groups: [], storeIds: [] } })
+    expect(settings.moySkladSources).toEqual({
+      ...oldMoySkladSources, smols: { groups: [], storeIds: [] }, smolProducts: { groups: [], storeIds: [] },
+    })
   })
 
-  it('серверная миграция добавляет категорию смолов в настройки схемы 9', async () => {
+  it('обновление Dexie со схемы 10 сохраняет полуфабрикаты и добавляет готовую продукцию', async () => {
+    const smols = { groups: [{ id: group, includeSubgroups: false }], storeIds: [storeId] }
+    const previous = new Dexie(db.name)
+    previous.version(10).stores({ settings: 'id' })
+    await previous.open()
+    try {
+      await previous.table('settings').add({
+        ...DEFAULT_SETTINGS, schemaVersion: 10,
+        moySkladSources: { ...completeMoySkladSources(oldMoySkladSources), smols },
+      } as unknown as AppSettings)
+    } finally { previous.close() }
+
+    await db.open()
+    const settings = (await db.settings.get('settings'))!
+    expect(settings.schemaVersion).toBe(SCHEMA_VERSION)
+    expect(settings.moySkladSources?.smols).toEqual(smols)
+    expect(settings.moySkladSources?.smolProducts).toEqual({ groups: [], storeIds: [] })
+  })
+
+  it('серверная миграция со схемы 10 сохраняет полуфабрикаты и добавляет готовую продукцию', async () => {
+    const smols = { groups: [{ id: group, includeSubgroups: false }], storeIds: [storeId] }
     await db.open()
     await db.settings.put({
-      ...DEFAULT_SETTINGS, schemaVersion: 9, moySkladSources: oldMoySkladSources,
+      ...DEFAULT_SETTINGS, schemaVersion: 10, moySkladSources: { ...oldMoySkladSources, smols },
     } as unknown as AppSettings)
     expect(await migrateStoredData()).toBe(true)
     expect(await migrateStoredData()).toBe(false)
     const settings = (await db.settings.get('settings'))!
     expect(settings.schemaVersion).toBe(SCHEMA_VERSION)
-    expect(settings.moySkladSources).toEqual({ ...oldMoySkladSources, smols: { groups: [], storeIds: [] } })
+    expect(settings.moySkladSources).toEqual({ ...oldMoySkladSources, smols, smolProducts: { groups: [], storeIds: [] } })
     expect(settings.purposes).toEqual(DEFAULT_SETTINGS.purposes)
   })
 })

@@ -4,8 +4,9 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { AlertTriangle, ClipboardCheck, Minus, Plus } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { format, parseISO } from 'date-fns'
+import { format } from 'date-fns'
 import { useAppData } from '@/hooks/useAppData'
+import { formatDateRu, formatDateTimeRu, isIsoDate } from '@/domain/dateFormat'
 import { cancelAssemblyTask, confirmAssemblyPlan, createAssemblyPlan, updateAssemblyTask, warnAdmin } from '@/persistence/actions'
 import { allocateStock, compositionCapacity, describeShortage, formatNumber, matchDemands, taskDemands } from '@/domain/calculations'
 import { assemblyStock } from '@/domain/moySkladAssemblyStock'
@@ -15,7 +16,8 @@ import { previewAssemblyReservation } from '@/domain/expectedOutput'
 import { QuickViewLink } from '@/ui/QuickViewLink'
 import type { AssemblyTask, ImportedComposition, ManualComposition, PurposeDefinition } from '@/domain/types'
 import { useAdmin } from '@/ui/AdminContext'
-import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Textarea } from '@/ui/components'
+import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Tabs, Textarea } from '@/ui/components'
+import { DateField } from '@/ui/DateField'
 
 import { AssemblyReportDialog } from '@/ui/AssemblyReportDialog'
 import { ShiftCorrectionDialog, type ShiftCorrection } from '@/ui/ShiftCorrectionDialog'
@@ -173,6 +175,10 @@ export default function AssemblyPage() {
   function submitEdit(event: FormEvent) {
     event.preventDefault()
     if (!editTask || !editForm || busy) return
+    if (!isIsoDate(editForm.date)) {
+      setEditError('Укажите корректную дату задания в формате дд.мм.гггг')
+      return
+    }
     const input: EditInput = { compositionId: editForm.compositionId, quantity: Number(editForm.quantity), jointAssembly: editForm.jointAssembly, comment: editForm.comment, date: editForm.date }
     const prepared = buildEditPreview(editTask, input)
     if ('error' in prepared) { setEditError(prepared.error ?? 'Не удалось проверить изменение'); return }
@@ -192,10 +198,10 @@ export default function AssemblyPage() {
 
   return <>
     <PageHeader title="Сборка" description="Расчёт наборов, дневной план и задания участку" />
-    {unlocked && <div className="tabs mb-5" role="group" aria-label="Раздел сборки">
+    {unlocked && <Tabs className="mb-5" label="Раздел сборки">
       <button type="button" aria-pressed={activeTab === 'tasks'} onClick={() => switchTab('tasks')}>Задания</button>
       <button type="button" aria-pressed={activeTab === 'plan'} onClick={() => switchTab('plan')}>План</button>
-    </div>}
+    </Tabs>}
     {activeTab === 'plan' && unlocked && <>
       <section>
         <div className="section-title"><h2>Доступные составы</h2><span>{compositions.length}</span></div>
@@ -272,7 +278,7 @@ export default function AssemblyPage() {
         const closed = data.productionDays.find(({ date, status }) => date === item.date && status === 'closed')
         const preview = previewAssemblyReservation(pendingTasks, { ...data, inventory }, closed?.nextWorkingDate ?? item.date, today)
         return <div key={item.id} className="my-4" id={`plan-${item.id}`} tabIndex={-1}><Card>
-          <h3 className="card-title">План на {format(parseISO(item.date), 'dd.MM.yyyy')}</h3>
+          <h3 className="card-title">План на {formatDateRu(item.date)}</h3>
           <ul className="my-3 grid gap-1 text-sm">{pendingTasks.map((task) => {
             const maximum = preview.physical.shortages.length ? compositionCapacity(task.compositionSnapshot, inventory,
               demands.filter(({ taskId }) => taskId !== task.id), task.compositionKind).maximum : task.plannedQuantity
@@ -304,7 +310,7 @@ export default function AssemblyPage() {
         const jointSubmitted = task.jointAssembly && reports.some(({ productionDate }) => productionDate === today)
         return <Card key={task.id}>
           <div id={`task-${task.id}`} tabIndex={-1} className="task-head">
-            <div><div className="mb-2 flex flex-wrap gap-2"><Badge tone={task.status === 'completed' ? 'success' : task.status === 'cancelled' ? 'neutral' : 'accent'}>{statusLabels[task.status]}</Badge>{task.jointAssembly && <Badge>Совместная сборка</Badge>}{expected.length > 0 && <Badge tone="warning">Под ожидаемый выпуск</Badge>}</div><h3 className="card-title">{task.name}</h3><p className="text-sm text-muted">Смена <time dateTime={task.productionDate}>{format(parseISO(task.productionDate), 'dd.MM.yyyy')}</time></p></div>
+            <div><div className="mb-2 flex flex-wrap gap-2"><Badge tone={task.status === 'completed' ? 'success' : task.status === 'cancelled' ? 'neutral' : 'accent'}>{statusLabels[task.status]}</Badge>{task.jointAssembly && <Badge>Совместная сборка</Badge>}{expected.length > 0 && <Badge tone="warning">Под ожидаемый выпуск</Badge>}</div><h3 className="card-title">{task.name}</h3><p className="text-sm text-muted">Смена <time dateTime={task.productionDate}>{formatDateRu(task.productionDate)}</time></p></div>
             <div className="text-right"><strong className="text-2xl">{task.completedQuantity} / {task.plannedQuantity}</strong><span className="block text-sm text-muted">{task.status === 'cancelled' ? 'Отменено' : 'Осталось'} {formatNumber(remaining)} наб.</span></div>
           </div>
           <div className="my-4 grid gap-2">
@@ -317,7 +323,7 @@ export default function AssemblyPage() {
             <div className="mt-2 grid gap-2">{reports.map((report) => {
               const participants = assemblyParticipantNames(report, data.employees).join(', ')
               return <div key={report.id} className="detail-line text-sm"><div><strong>{participants || 'Нулевой факт'} · {report.quantity} наб.</strong>
-                <p className="text-muted">{format(parseISO(report.createdAt), 'dd.MM.yyyy HH:mm')}{report.recordedBy === 'administrator' && ' · Внёс администратор'}</p>
+                <p className="text-muted">{formatDateTimeRu(report.createdAt)}{report.recordedBy === 'administrator' && ' · Внёс администратор'}</p>
                 {report.comment && <p className="text-muted">{report.comment}</p>}{report.correctionComment && <p className="text-muted">Исправлено с {report.previousQuantity}. {report.correctionComment}</p>}</div>
                 {unlocked && participants && <Button variant="ghost" size="sm" onClick={() => setCorrection({ type: 'assembly', entry: report, task })}>Исправить отчёт</Button>}
               </div>
@@ -374,7 +380,7 @@ export default function AssemblyPage() {
         </select></Field>
         <div className="form-grid">
           <Field label="Количество наборов"><Input type="number" min={Math.max(1, editTask.completedQuantity)} step="1" required value={editForm.quantity} onChange={(event) => setEditForm({ ...editForm, quantity: event.target.value })} /></Field>
-          <Field label="Дата задания"><Input type="date" required value={editForm.date} onChange={(event) => setEditForm({ ...editForm, date: event.target.value })} /></Field>
+          <DateField label="Дата задания" required value={editForm.date} onChange={(date) => setEditForm((current) => current ? { ...current, date } : current)} />
         </div>
         <label className="check-filter min-h-9"><input type="checkbox" checked={editForm.jointAssembly} onChange={(event) => setEditForm({ ...editForm, jointAssembly: event.target.checked })} />Совместная сборка</label>
         <Field label="Комментарий"><Textarea value={editForm.comment} onChange={(event) => setEditForm({ ...editForm, comment: event.target.value })} /></Field>

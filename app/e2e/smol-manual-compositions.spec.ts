@@ -36,7 +36,7 @@ async function produce(page: Page, lotName: string, quantity: number, purposeLab
   await openProduction(page)
   const production = page.getByRole('dialog', { name: 'Производство дрипов' })
   const panel = production.locator('.lot-panel').filter({ has: page.getByRole('heading', { name: `МойСклад / ${lotName}`, exact: true }) })
-  const task = panel.locator('.production-task').filter({ has: page.getByRole('heading', { name: purposeLabel, exact: true, level: 4 }) })
+  const task = panel.locator('.production-task').filter({ has: page.getByRole('heading', { name: `Назначение: ${purposeLabel}`, exact: true, level: 4 }) })
   await task.getByRole('button', { name: 'Внести выпуск' }).click()
   const dialog = page.getByRole('dialog', { name: 'Внести выпуск' })
   await dialog.getByLabel('Фактическое количество, шт.').fill(String(quantity))
@@ -70,7 +70,9 @@ test('переименованные в админке теги одинаков
   await openProduction(page)
   await page.getByRole('dialog', { name: 'Производство дрипов' }).getByRole('button', { name: 'Новый лот', exact: true }).click()
   const lotForm = page.getByRole('dialog', { name: 'Новый лот' })
-  const purposeTexts = await lotForm.getByLabel('Назначение 1', { exact: true }).locator('option').allTextContents()
+  const purposeSelect = lotForm.getByRole('combobox', { name: 'Назначение 1', exact: true })
+  await expect(purposeSelect.locator('option').first()).toBeAttached()
+  const purposeTexts = await purposeSelect.locator('option').allTextContents()
   expect(purposeTexts).toContain('Лимитка')
   expect(purposeTexts).not.toContain('Лимита')
   expect(purposeTexts).toContain('Коллекция')
@@ -78,7 +80,7 @@ test('переименованные в админке теги одинаков
   await chooseCatalogProduct(lotForm, 'Товар МоегоСклада', 'Лимит дрип')
   await lotForm.getByLabel('Дата обжарки').fill(roastDate)
   await lotForm.getByLabel('Вес после обжарки, кг').fill('0.484')
-  await lotForm.getByLabel('Назначение 1', { exact: true }).selectOption('limit')
+  await purposeSelect.selectOption('limit')
   await lotForm.getByRole('button', { name: 'Создать лот и задачи' }).click()
   await expect(lotForm).toHaveCount(0)
   await produce(page, 'Лимит дрип', 12, 'Лимитка')
@@ -99,7 +101,7 @@ test('переименованные в админке теги одинаков
   await expect(page.getByText('Состав сохранён').last()).toBeVisible()
 
   const row = page.getByRole('row').filter({ hasText: 'Набор тег' })
-  await expect(row.locator('.stock-date')).toHaveText('Лимитка')
+  await expect(row.locator('.stock-date')).toContainText('Лимитка')
   await row.getByRole('button', { name: /Открыть состав/ }).click()
   await expect(page.getByText('Лимитка / Ручной')).toBeVisible()
   await page.getByRole('dialog', { name: 'Набор тег' }).getByRole('button', { name: 'Закрыть', exact: true }).click()
@@ -176,7 +178,7 @@ test('Смол ×6 и Смол ассорти ×6 создаются, привя
   await chooseCatalogProduct(page, 'Готовый набор в МоёмСкладе', 'Набор Смол 6')
   await page.getByRole('button', { name: 'Сохранить состав' }).click()
   await expect(page.getByText('Состав сохранён').last()).toBeVisible()
-  await expect(page.getByRole('row').filter({ hasText: 'Набор Смол 6' }).locator('.stock-date')).toHaveText('Смол ×6')
+  await expect(page.getByRole('row').filter({ hasText: 'Набор Смол 6' }).locator('.stock-date')).toContainText('Смол ×6')
 
   // Смол ассорти ×6: несколько позиций СМОЛ, сумма строго 6, счётчик и пустая строка блокируют сохранение.
   await page.getByRole('button', { name: 'Ручной состав', exact: true }).click()
@@ -219,7 +221,7 @@ test('Смол ×6 и Смол ассорти ×6 создаются, привя
 
   await saveButton.click()
   await expect(page.getByText('Состав сохранён').last()).toBeVisible()
-  await expect(page.getByRole('row').filter({ hasText: 'Набор Смол ассорти' }).locator('.stock-date')).toHaveText('Смол ассорти ×6')
+  await expect(page.getByRole('row').filter({ hasText: 'Набор Смол ассорти' }).locator('.stock-date')).toContainText('Смол ассорти ×6')
 
   // Тёмная тема и ширина 375 px для окна состава.
   await page.setViewportSize({ width: 375, height: 812 })

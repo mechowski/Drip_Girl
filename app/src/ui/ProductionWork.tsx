@@ -7,8 +7,10 @@ import { useAdmin } from '@/ui/AdminContext'
 import { approveSchedule, markBU } from '@/persistence/actions'
 import { coffeeDiscrepancy, formatNumber, isPrivateLabel, kilograms, matchesTaskAllocation, remainingCoffee } from '@/domain/calculations'
 import { purposeName } from '@/domain/purposes'
+import { hasLotCatalog } from '@/domain/moySkladSources'
+import { serverMode } from '@/persistence/remote'
 import type { LotAllocation, ProductionTask } from '@/domain/types'
-import { Badge, Button, Empty } from '@/ui/components'
+import { Badge, Button, Empty, Tabs } from '@/ui/components'
 import { LotCard } from '@/ui/LotCard'
 import { ProductionReceiptNotice, ProductionTaskDialog, type ProductionDialogMode, type ProductionReceipt } from '@/ui/ProductionTaskDialog'
 import { QuickViewLink } from '@/ui/QuickViewLink'
@@ -40,10 +42,14 @@ export function ProductionTaskCard({ task, lotAllocations, today, unlocked, onRe
   const deductions = data.adjustments.filter((item) => item.entityType === 'production' && item.entityId === task.id)
   const purposes = [...new Set(allocations.map((item) => item.purpose))]
   const purposeNames = purposes.map((item) => purposeName(data.settings.purposes, item))
+  const purposeHeading = purposes.length === 0 ? (formatDef?.name || 'Назначение')
+    : purposes.length === 1
+      ? isPrivateLabel(purposes[0]) ? <span className="production-stm">{purposeNames[0]}</span> : purposeNames[0]
+      : purposeNames.join(' / ') || formatDef?.name || 'Назначение'
   return <>
     <div className="production-task">
       <div className="production-identity">
-        <h4>{purposes.length === 1 && isPrivateLabel(purposes[0]) ? <span className="production-stm">{purposeNames[0]}</span> : purposeNames.join(' / ') || formatDef?.name || 'Назначение'}</h4>
+        <h4>{purposes.length > 0 && <span className="text-muted font-medium">{purposes.length === 1 ? 'Назначение: ' : 'Назначения: '}</span>}{purposeHeading}</h4>
         <p className="text-sm text-muted">{[formatDef?.name, kilograms(task.sourceWeightKg)].filter(Boolean).join(' · ')}</p>
       </div>
       <div className="production-state">
@@ -124,15 +130,19 @@ export function ProductionContent({ onNewLot }: { onNewLot: () => void }) {
   }
   const listTitle = filter === 'active' ? 'Лоты в работе' : filter === 'completed' ? 'Лоты с завершёнными задачами' : 'Все лоты'
   const hasTasks = data.productionTasks.length > 0
-  const newLotButton = unlocked && <Button onClick={onNewLot}><Plus size={18} aria-hidden="true" />Новый лот</Button>
+  const canOfferNewLot = serverMode() || hasLotCatalog(data.settings.moySkladCatalog)
+  const newLotButton = unlocked && canOfferNewLot && <Button onClick={onNewLot}><Plus size={18} aria-hidden="true" />Новый лот</Button>
+  const emptyText = !unlocked ? 'Первый лот с назначениями добавит администратор.'
+    : canOfferNewLot ? 'Добавьте лот с назначениями — задачи производства появятся здесь.'
+      : 'В локальном режиме словарь МоегоСклада не загружается, поэтому новый лот здесь не создать. Создание лотов доступно в серверном режиме.'
   const resetFilters = () => { setFilter('all'); setReadiness(''); setFormatId('') }
   return <>
     {result && <ProductionReceiptNotice receipt={result} />}
     {hasTasks && <div className="production-toolbar">
-      <div className="tabs production-tabs" role="group" aria-label="Показать задачи">
+      <Tabs className="production-tabs" label="Показать задачи">
         {[['active', 'Открытые'], ['completed', 'Завершённые'], ['all', 'Все задачи']].map(([value, label]) =>
           <button key={value} className={filter === value ? 'active' : ''} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}
-      </div>
+      </Tabs>
       <div className="production-filters">
         {filter === 'active' && <label>Готовность<select className="field-control compact" value={readiness} onChange={(event) => setReadiness(event.target.value)}>
           <option value="">Все открытые</option><option value="ready">Готовые</option><option value="waiting">Ожидающие</option>
@@ -143,7 +153,7 @@ export function ProductionContent({ onNewLot }: { onNewLot: () => void }) {
         {newLotButton}
       </div>
     </div>}
-    {!hasTasks && <Empty headingLevel={2} title="Лотов с задачами пока нет" text={unlocked ? 'Добавьте лот с назначениями — задачи производства появятся здесь.' : 'Первый лот с назначениями добавит администратор.'} action={newLotButton} />}
+    {!hasTasks && <Empty headingLevel={2} title="Лотов с задачами пока нет" text={emptyText} action={newLotButton} />}
     {hasTasks && !tasks.length && <Empty headingLevel={2} title="Ничего не найдено" text="Измените состояние задач, готовность или формат." action={<Button variant="secondary" onClick={resetFilters}>Показать все</Button>} />}
     {tasks.length > 0 && <section aria-labelledby="production-lots">
       <div className="lot-list-heading"><h2 id="production-lots">{listTitle}</h2><span>{tasksByLot.size}</span></div>
@@ -156,11 +166,11 @@ export function ProductionContent({ onNewLot }: { onNewLot: () => void }) {
         items.sort((a, b) => a.plannedDate.localeCompare(b.plannedDate) || position(a) - position(b))
         return <LotCard key={lotId} lotId={lot?.id} openAriaLabel={lot ? `Открыть лот ${lot.country} ${lot.name}` : 'Открыть лот'}
           title={lot ? `${lot.country} / ${lot.name}` : 'Производственная задача'}
-          subtitle={lot ? `Обжарка ${format(parseISO(lot.roastDate), 'dd.MM.yyyy')} · ${formatNumber(lot.weightKg)} кг · дегазация ${lot.degassingDays} дн.` : undefined}>
-          {lot && <div className="lot-card-meta">
+          subtitle={lot ? `Обжарка ${format(parseISO(lot.roastDate), 'dd.MM.yyyy')} · ${formatNumber(lot.weightKg)} кг · дегазация ${lot.degassingDays} дн.` : undefined}
+          meta={lot ? <>
             <div className="lot-purpose-list">{purposes.length ? purposes.map((item) => <Badge key={item}>{purposeName(data.settings.purposes, item)}</Badge>) : <span className="text-sm text-muted">Без назначений</span>}</div>
             {lot.comment && <p className="text-sm text-muted">{lot.comment}</p>}
-          </div>}
+          </> : undefined}>
           {items.map((task) => <ProductionTaskCard key={task.id} task={task} lotAllocations={lotAllocations} today={today} unlocked={unlocked} onReceipt={setResult} />)}
         </LotCard>
       })}</div>
