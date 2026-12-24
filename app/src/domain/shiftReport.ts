@@ -1,4 +1,4 @@
-import { exactCoffeeKey } from './calculations'
+import { compositionItemIdentity } from './compositions'
 import type { AssemblyTask, DailyReport } from './types'
 
 export function productionByLot(entries: DailyReport['produced']) {
@@ -27,7 +27,7 @@ export function assemblyByComposition(rows: DailyReport['assembled'], tasks: Ass
     const task = tasksById.get(row.taskId)
     const items = task?.compositionSnapshot
     const ingredients = items?.map((item) => JSON.stringify([
-      item.inventoryLotId ?? exactCoffeeKey(item.country, item.coffeeName), item.formatId, item.quantityPerSet,
+      compositionItemIdentity(item), item.formatId, item.quantityPerSet,
     ])).sort()
     const id = task ? JSON.stringify([task.compositionId, task.compositionKind, ingredients]) : row.taskId
     const total = compositions.get(id) ?? { id, name: row.name, fact: 0, plan: 0, remaining: 0, comments: [], items }

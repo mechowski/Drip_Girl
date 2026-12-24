@@ -84,7 +84,7 @@ describe('изготовление и история', () => {
     }
     const inventory = await db.inventory.toArray()
     const common = inventory.filter((item) => item.purpose !== 'stm').reduce((sum, item) => sum + item.quantity, 0)
-    const item = { id: 'composition-item', country: lot.country, coffeeName: lot.name, formatId: 'drip' as const, quantityPerSet: 1 }
+    const item = { id: 'composition-item', country: lot.country, coffeeName: lot.name, formatId: 'drip' as const, quantityPerSet: 1, moySkladProductId: lot.moySkladProductId }
     const result = allocateStock([{ item, quantity: common + 1, purpose: 'x16' }], inventory)
     expect(result.moves).toHaveLength(0)
     expect(result.shortages).toMatchObject([{ quantity: 1, reason: 'shortage' }])

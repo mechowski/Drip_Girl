@@ -20,7 +20,7 @@ async function prepare(plannedAfterFirstReceipt = 20) {
   await produce(task.id, 4, employee.id)
   const composition: ManualComposition = {
     id: 'assembly-composition', name: 'Гуджи ×6', kind: 'x6', createdAt: lot.createdAt, enabled: true,
-    items: [{ id: 'guji', country: lot.country, coffeeName: lot.name, inventoryLotId: lot.id, formatId: 'drip', quantityPerSet: 6 }],
+    items: [{ id: 'guji', country: lot.country, coffeeName: lot.name, moySkladProductId: lot.moySkladProductId, formatId: 'drip', quantityPerSet: 6 }],
   }
   await db.manualCompositions.put(composition)
   return { employee, lot, task, composition }
@@ -134,5 +134,17 @@ describe('резерв под сегодняшний выпуск', () => {
     const stock = await db.inventory.toArray()
     expect(stock.reduce((sum, row) => sum + row.quantity, 0)).toBe(24)
     expect(stock.every(({ reserved }) => reserved === 0)).toBe(true)
+  })
+
+  it('для старой позиции без товара МС ищет ожидаемый выпуск по названию кофе', async () => {
+    const { composition } = await prepare()
+    const current = await draft(composition, 2)
+    const legacyTask = {
+      ...current.task,
+      compositionSnapshot: current.task.compositionSnapshot.map((item) => ({ ...item, moySkladProductId: undefined })),
+    }
+    const preview = previewAssemblyReservation([legacyTask], await readAppSnapshot(), shiftDate, shiftDate)
+    expect(preview.expected.map(({ quantity }) => quantity)).toEqual([8])
+    expect(preview.approvalKey).toBeDefined()
   })
 })

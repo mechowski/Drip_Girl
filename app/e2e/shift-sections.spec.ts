@@ -3,12 +3,11 @@ import { seedCatalog } from './catalog-fixture'
 import { seedDemoData } from './seed'
 import { closeDialogs, openProduction } from './navigation'
 
-test('сопоставление лотов показано в два столбца и перестраивается на телефоне', async ({ page }) => {
+test('выбор товара МС в карточке состава сохраняется и перестраивается на телефоне', async ({ page }) => {
   await page.goto('/admin')
-  await page.getByRole('button', { name: 'Войти как администратор' }).click()
-  await page.goto('/admin')
-  await seedDemoData(page)
   await seedCatalog(page, ['Эфиопия Гуджи'], ['Восточная коллекция ×16'])
+  await page.getByRole('button', { name: 'Войти как администратор' }).click()
+  await seedDemoData(page)
 
   await page.goto('/compositions')
   await page.getByRole('button', { name: /Открыть состав Восточная коллекция/ }).click()
@@ -17,23 +16,26 @@ test('сопоставление лотов показано в два стол�
   await expect(cards).toHaveCount(4)
   await expect(cards.first().getByRole('heading', { name: 'Эфиопия' })).toBeVisible()
   await expect(cards.first().getByText('Гуджи', { exact: true })).toBeVisible()
-  const match = cards.first().getByRole('combobox', { name: 'Сопоставить Гуджи', exact: true })
-  const product = cards.first().getByRole('combobox', { name: 'Дрип в МоёмСкладе, поиск', exact: true })
-  await expect(match).toBeVisible()
+  const product = cards.first().getByRole('combobox', { name: 'Товар Моего склада: Гуджи, поиск', exact: true })
+  await expect(cards.first().getByRole('combobox', { name: 'Сопоставить Гуджи', exact: true })).toHaveCount(0)
+  await expect(cards.first().getByText('Гуджи', { exact: true })).toBeVisible()
   await expect(product).toBeVisible()
+  await expect(product).toHaveValue('Гуджи')
   expect((await cards.nth(1).boundingBox())!.x).toBeGreaterThan((await cards.first().boundingBox())!.x)
 
   await page.setViewportSize({ width: 375, height: 812 })
   await expect.poll(async () => Math.abs((await cards.nth(1).boundingBox())!.x - (await cards.first().boundingBox())!.x)).toBeLessThan(2)
-  expect((await match.boundingBox())!.width).toBeCloseTo((await product.boundingBox())!.width)
   expect(await dialog.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(await dialog.evaluate((element) => element.clientWidth))
-  await match.click()
-  const matchList = dialog.getByRole('listbox', { name: 'Сопоставить Гуджи', exact: true })
-  await expect(matchList.getByRole('option', { name: 'Колумбия / Уила' })).toHaveCount(1)
-  await matchList.getByRole('option', { name: 'Колумбия / Уила' }).click()
-  await expect(page.getByText('Сопоставление сохранено')).toBeVisible()
+  await product.click()
+  await product.fill('Эфиопия Гуджи')
+  await dialog.getByRole('listbox', { name: 'Товар Моего склада: Гуджи', exact: true }).getByRole('option', { name: 'Эфиопия Гуджи', exact: true }).click()
+  await expect(page.getByText('Товар Моего склада привязан')).toBeVisible()
+  const updated = cards.first().getByRole('combobox', { name: 'Товар Моего склада: Эфиопия Гуджи, поиск', exact: true })
+  await expect(updated).toHaveValue('Эфиопия Гуджи')
   await page.reload()
-  await expect(match).toHaveValue(/Колумбия \/ Уила/)
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.getByRole('dialog').locator('.composition-ingredient').first()
+    .getByRole('combobox', { name: 'Товар Моего склада: Эфиопия Гуджи, поиск', exact: true })).toHaveValue('Эфиопия Гуджи')
 })
 
 test('мобильные разделы смены, справочник и проверка копии', async ({ page }) => {
@@ -94,7 +96,9 @@ test('мобильные разделы смены, справочник и пр
   await page.goto('/compositions')
   await page.getByRole('button', { name: /Открыть состав Восточная коллекция/ }).click()
   await expect(page.getByRole('dialog').getByRole('heading', { name: 'Ингредиенты и сток' })).toBeVisible()
-  await expect(page.getByRole('dialog').getByText('Партий на стоке: 1')).toHaveCount(4)
+  const ingredients = page.getByRole('dialog').locator('.composition-ingredient')
+  await expect(ingredients).toHaveCount(4)
+  for (const item of await ingredients.all()) await expect(item).toContainText(/4 пак\. на набор · \d+ доступно/)
 
   for (const [path, heading] of [['/', 'Сегодня'], ['/assembly', 'Сборка'], ['/calendar', 'Календарь'], ['/compositions', 'Составы наборов'], ['/reports', 'Отчёты'], ['/employees', 'Сотрудники'], ['/admin', 'Админпанель']]) {
     await page.goto(path)

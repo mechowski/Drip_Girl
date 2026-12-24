@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 11
+export const SCHEMA_VERSION = 12
 
 export type FormatId = 'drip' | 'mega' | 'smol30' | 'smol60'
 export type ManualCompositionKind = 'x6' | 'mega6' | 'subscription' | 'limit' | 'smol6' | 'smolAssorti6'
@@ -265,6 +265,8 @@ export interface CompositionItem {
   coffeeName: string
   formatId: FormatId
   quantityPerSet: number
+  // @deprecated Читается только из старых снимков заданий и резервных копий.
+  // Новые и сохранённые составы привязаны к товару Моего склада, не к локальному лоту.
   inventoryLotId?: string
 }
 

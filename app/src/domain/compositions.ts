@@ -1,6 +1,6 @@
-import { coffeeKey, exactCoffeeKey, strictCoffeeName, validateCompositionItems } from './calculations'
+import { exactCoffeeKey, strictCoffeeName, validateCompositionItems } from './calculations'
 import { purposeName } from './purposes'
-import type { AppSettings, CoffeeAlias, CompositionItem, FormatDefinition, FormatId, ImportedComposition, ManualComposition, ManualCompositionKind, MoySkladCatalog } from './types'
+import type { AppSettings, CompositionItem, FormatDefinition, FormatId, ImportedComposition, ManualComposition, ManualCompositionKind, MoySkladCatalog } from './types'
 
 export const localCsvName = 'Локальный CSV'
 
@@ -64,13 +64,10 @@ export function matchingCsvCompositions(input: ImportedComposition, candidates: 
     strictCoffeeName(candidate.sourceName ?? candidate.name) === name)
 }
 
-export function resolveCoffeeAlias(item: CompositionItem, aliases: CoffeeAlias[]): string | undefined {
-  const exact = exactCoffeeKey(item.country, item.coffeeName)
-  const exactMatches = aliases.filter((alias) => exactCoffeeKey(alias.importedCountry, alias.importedName) === exact)
-  const folded = coffeeKey(item.country, item.coffeeName)
-  const matches = exactMatches.length ? exactMatches : aliases.filter((alias) => coffeeKey(alias.importedCountry, alias.importedName) === folded)
-  const ids = [...new Set(matches.map((alias) => alias.inventoryLotId))]
-  return ids.length === 1 ? ids[0] : undefined
+// Идентичность позиции состава — товар Моего склада. Для старых записей без
+// привязки (до миграции) остаётся прежняя пара «страна / название кофе».
+export function compositionItemIdentity(item: Pick<CompositionItem, 'moySkladProductId' | 'country' | 'coffeeName'>): string {
+  return item.moySkladProductId ? `product:${item.moySkladProductId}` : `name:${exactCoffeeKey(item.country, item.coffeeName)}`
 }
 
 export function validateManualComposition(name: string, kind: ManualComposition['kind'], items: CompositionItem[]): void {
@@ -85,7 +82,7 @@ export function validateManualComposition(name: string, kind: ManualComposition[
     throw new Error(kind === 'x6' ? 'Выберите один лот по шесть обычных дрипов' : kind === 'mega6' ? 'Выберите один лот по шесть пакетов Мега' : 'Для сборки доступны обычные дрипы и Мега')
   }
   if (kind === 'subscription') {
-    const identities = new Set(items.map((item) => item.inventoryLotId ?? exactCoffeeKey(item.country, item.coffeeName)))
+    const identities = new Set(items.map(compositionItemIdentity))
     if (items.length !== 6 || identities.size !== 6 || items.some((item) => item.quantityPerSet !== 5 || item.formatId !== 'drip')) {
       throw new Error('Подписка: шесть разных лотов по пять обычных дрипов')
     }
@@ -118,7 +115,7 @@ export function validateImportedComposition(name: string, kind: ImportedComposit
   const error = validateCompositionItems(items)
   if (error) throw new Error(error)
   const [lotCount, quantity] = kind === 'x16' ? [4, 4] : [3, 10]
-  const identities = new Set(items.map((item) => item.inventoryLotId ?? exactCoffeeKey(item.country, item.coffeeName)))
+  const identities = new Set(items.map(compositionItemIdentity))
   if (items.length !== lotCount || identities.size !== lotCount || items.some((item) => item.formatId !== 'drip' || item.quantityPerSet !== quantity)) {
     throw new Error(`Выберите ${lotCount} разных лота по ${quantity} обычных дрипов`)
   }

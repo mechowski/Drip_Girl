@@ -193,18 +193,15 @@ export interface StockMatch {
 
 export function matchComposition(items: CompositionItem[], inventory: InventoryLot[]): StockMatch[] {
   return items.map((item) => {
-    const compatible = inventory.filter((lot) => lot.moySkladSkuPool
-      ? !item.inventoryLotId && Boolean(item.moySkladProductId)
-      : lot.formatId === item.formatId && !isPrivateLabel(lot.purpose))
-    const identified = item.moySkladProductId ? compatible.filter(lot => lot.moySkladProductId === item.moySkladProductId) : compatible
-    const candidates = item.inventoryLotId
-      ? identified.filter((lot) => lot.sourceLotId === item.inventoryLotId)
-      : item.moySkladProductId ? identified : identified.filter((lot) => coffeeKey(lot.country, lot.coffeeName) === coffeeKey(item.country, item.coffeeName))
-    const exact = candidates.filter((lot) => exactCoffeeKey(lot.country, lot.coffeeName) === exactCoffeeKey(item.country, item.coffeeName))
-    const lots = !item.inventoryLotId && !item.moySkladProductId && exact.length ? exact : candidates
-    const ambiguous = !item.inventoryLotId && !item.moySkladProductId && new Set(lots.map((lot) => exactCoffeeKey(lot.country, lot.coffeeName))).size > 1
+    // Позиция ищет партии только по товару Моего склада: локальные партии
+    // подходящего формата и виртуальные партии снимка МС (moySkladSkuPool).
+    // Несколько партий одного товара — обычный FIFO, а не неоднозначность.
+    const lots = item.moySkladProductId
+      ? inventory.filter((lot) => lot.moySkladProductId === item.moySkladProductId
+        && (lot.moySkladSkuPool || (lot.formatId === item.formatId && !isPrivateLabel(lot.purpose))))
+      : []
     const quantity = lots.reduce((sum, lot) => sum + available(lot), 0)
-    return { item, lots, matched: lots.length > 0, ambiguous, available: quantity, maxByItem: item.quantityPerSet > 0 ? Math.floor(quantity / item.quantityPerSet) : 0 }
+    return { item, lots, matched: lots.length > 0, ambiguous: false, available: quantity, maxByItem: item.quantityPerSet > 0 ? Math.floor(quantity / item.quantityPerSet) : 0 }
   })
 }
 
@@ -249,7 +246,7 @@ interface StockAllocation {
   quantity: number
 }
 
-type ShortageReason = 'unmatched' | 'ambiguous' | 'unsupported' | 'quantity' | 'shortage'
+type ShortageReason = 'unmatched' | 'ambiguous' | 'unbound' | 'unsupported' | 'quantity' | 'shortage'
 
 interface StockShortage {
   demand: StockDemand
@@ -266,12 +263,15 @@ export function allocateStock(demands: StockDemand[], inventory: InventoryLot[])
   const allocations: StockAllocation[] = []
   const shortages: StockShortage[] = []
   const matches = demands.map((demand) => ({ demand, match: matchComposition([demand.item], inventory)[0] }))
-  // Explicit source requirements use a subset of the stock available to a shared coffee name.
-  matches.sort((a, b) => Number(Boolean(b.demand.item.inventoryLotId)) - Number(Boolean(a.demand.item.inventoryLotId)))
   for (const { demand, match } of matches) {
     const issue = !Number.isSafeInteger(demand.quantity) || demand.quantity <= 0 ? 'quantity'
       : !isAssemblyFormat(demand.item.formatId) ? 'unsupported'
-      : match.ambiguous ? 'ambiguous' : !match.matched ? 'unmatched' : undefined
+      : !demand.item.moySkladProductId ? 'unbound'
+      : !match.matched ? 'shortage' : undefined
+    if (issue === 'shortage') {
+      shortages.push({ demand, quantity: demand.quantity, reason: 'shortage' })
+      continue
+    }
     if (issue) {
       shortages.push({ demand, quantity: demand.quantity, reason: issue })
       continue
@@ -299,8 +299,9 @@ export function allocateStock(demands: StockDemand[], inventory: InventoryLot[])
 export function describeShortage({ demand, quantity, reason }: StockShortage): string {
   const coffee = `${demand.item.country} / ${demand.item.coffeeName}`
   switch (reason) {
-    case 'unmatched': return `Не сопоставлен лот: ${coffee}`
-    case 'ambiguous': return `Требуется выбрать лот: ${coffee}`
+    case 'unbound': return `Товар Моего склада не выбран: ${coffee}`
+    case 'unmatched': return `Нет остатка по товару: ${coffee}`
+    case 'ambiguous': return `Требуется выбрать товар Моего склада: ${coffee}`
     case 'unsupported': return `Формат «${coffee}» не используется при сборке`
     case 'quantity': return `Недопустимое количество: ${coffee}`
     case 'shortage': return `Недостаточно стока${demand.name ? ` для «${demand.name}»` : ''}: ${coffee}, не хватает ${formatNumber(quantity)} шт.`

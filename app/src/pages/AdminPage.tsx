@@ -16,10 +16,10 @@ import { QuickViewLink } from '@/ui/QuickViewLink'
 import { ProductSelector } from '@/ui/ProductSelector'
 import { MoySkladSourceTree } from '@/ui/MoySkladSourceTree'
 
-const tableLabels: Record<(typeof tableNames)[number], string> = {
+const tableLabels: Partial<Record<(typeof tableNames)[number], string>> = {
   lots: 'Лоты', allocations: 'Распределение лотов', productionTasks: 'Задачи производства',
   productionEntries: 'Выпуск', inventory: 'Партии на стоке', inventoryTransactions: 'Операции стока',
-  reservations: 'Резервы', expectedReservations: 'Резервы под ожидаемый выпуск', aliases: 'Сопоставления лотов', sheetConnections: 'Подключения таблиц',
+  reservations: 'Резервы', expectedReservations: 'Резервы под ожидаемый выпуск', sheetConnections: 'Подключения таблиц',
   importedCompositions: 'Импортированные составы', manualCompositions: 'Ручные составы',
   assemblyPlans: 'Планы сборки', assemblyTasks: 'Задания сборки', assemblyReports: 'Отчёты сборщиков',
   employees: 'Сотрудники', productionDays: 'Смены', dailyReports: 'Архив смен',
@@ -449,8 +449,8 @@ export default function AdminPage() {
         <p>Схема {backup.schemaVersion} · {new Date(backup.exportedAt).toLocaleString('ru-RU')}</p>
         <table className="backup-table" aria-label="Сравнение резервной копии">
           <thead><tr><th scope="col">Таблица</th><th scope="col">Сейчас</th><th scope="col">Из файла</th></tr></thead>
-          <tbody>{tableNames.map((name) => <tr key={name}>
-            <th scope="row">{tableLabels[name]}</th><td>{formatNumber(name === 'settings' ? 1 : data[name].length)}</td><td>{formatNumber(backup.data[name]?.length ?? 0)}</td>
+          <tbody>{tableNames.filter((name) => name !== 'aliases').map((name) => <tr key={name}>
+            <th scope="row">{tableLabels[name] ?? name}</th><td>{formatNumber(name === 'settings' ? 1 : data[name].length)}</td><td>{formatNumber(backup.data[name]?.length ?? 0)}</td>
           </tr>)}</tbody>
         </table>
         <div className="modal-actions">

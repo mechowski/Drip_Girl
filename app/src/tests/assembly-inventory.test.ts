@@ -1,4 +1,4 @@
-import { createTestAssemblyPlan as createAssemblyPlan } from './catalogFixture'
+import { createTestAssemblyPlan as createAssemblyPlan, fixtureProductId } from './catalogFixture'
 import { addDays, format } from 'date-fns'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminSessionKey } from '@/domain/adminSession'
@@ -10,11 +10,18 @@ import { db, exportBackup, importBackup } from '@/persistence/db'
 import { addEmployee, adjustInventory, cancelAssemblyTask, closeProductionDay, confirmAssemblyPlan, correctAssemblyReport, reassignInventory, reportAssembly } from '@/persistence/repository'
 
 const date = '2026-11-18T10:00:00.000Z'
-const item = (id = 'a', overrides: Partial<CompositionItem> = {}): CompositionItem => ({ id, country: 'Эфиопия', coffeeName: 'Гуджи', formatId: 'drip', quantityPerSet: 6, ...overrides })
-const stock = (id: string, quantity: number, overrides: Partial<InventoryLot> = {}): InventoryLot => ({
-  id, sourceLotId: id, productionTaskId: 'manufacture', country: 'Эфиопия', coffeeName: 'Гуджи', formatId: 'drip', purpose: 'x6', quantity, reserved: 0,
-  manufacturedAt: date, createdAt: date, inBU: false, ...overrides,
-})
+const item = (id = 'a', overrides: Partial<CompositionItem> = {}): CompositionItem => {
+  const coffeeName = overrides.coffeeName ?? 'Гуджи'
+  return { id, country: 'Эфиопия', coffeeName, formatId: 'drip', quantityPerSet: 6,
+    moySkladProductId: fixtureProductId(coffeeName), ...overrides }
+}
+const stock = (id: string, quantity: number, overrides: Partial<InventoryLot> = {}): InventoryLot => {
+  const coffeeName = overrides.coffeeName ?? 'Гуджи'
+  return {
+    id, sourceLotId: id, productionTaskId: 'manufacture', country: 'Эфиопия', coffeeName, formatId: 'drip', purpose: 'x6', quantity, reserved: 0,
+    manufacturedAt: date, createdAt: date, inBU: false, moySkladProductId: fixtureProductId(coffeeName), ...overrides,
+  }
+}
 const composition: ManualComposition = { id: 'composition', name: 'Гуджи ×6', kind: 'x6', enabled: true, createdAt: date, items: [item()] }
 
 async function draft(quantity: number) {
@@ -44,9 +51,9 @@ describe('распределение стока по составам', () => {
     expect(compositionCapacity([item('independent', independent)], inventory, otherDemands).maximum).toBe(4)
   })
 
-  it('различает форматы даже при явном сопоставлении и не смешивает СМОЛ с дрипами', () => {
+  it('различает форматы партий одного товара и не смешивает СМОЛ с дрипами', () => {
     const inventory = [stock('m', 18, { sourceLotId: 'lot', formatId: 'mega', purpose: 'mega' }), stock('d', 12, { sourceLotId: 'lot' })]
-    const selected = item('selected', { inventoryLotId: 'lot', formatId: 'mega' })
+    const selected = item('selected', { formatId: 'mega' })
     expect(compositionCapacity([selected], inventory).maximum).toBe(3)
     expect(compositionCapacity([selected], [inventory[1]]).valid).toBe(false)
     const smol = item('small', { formatId: 'smol30', quantityPerSet: 3 })
@@ -55,19 +62,27 @@ describe('распределение стока по составам', () => {
     expect(compositionCapacity([smol], [smolStock], [], 'smolAssorti6').maximum).toBe(4)
   })
 
-  it('объединяет одноимённые партии и не путает два неоднозначных написания', () => {
-    const inventory = [stock('a', 6, { country: 'Йемен', coffeeName: 'Сёё' }), stock('b', 6, { country: ' йемен ', coffeeName: 'СЁЁ' }), stock('c', 6, { country: 'Йемен', coffeeName: 'Сее' })]
-    expect(compositionCapacity([item('test', { country: 'Йемен', coffeeName: 'Сёё' })], inventory).maximum).toBe(2)
-    expect(compositionCapacity([item('test', { country: 'Йемен', coffeeName: 'Сёе' })], inventory).valid).toBe(false)
+  it('объединяет партии одного товара и не смешивает разные товары при похожих названиях', () => {
+    const first = fixtureProductId('Сёё')
+    const second = fixtureProductId('Сее')
+    const inventory = [
+      stock('a', 6, { country: 'Йемен', coffeeName: 'Сёё', moySkladProductId: first }),
+      stock('b', 6, { country: ' йемен ', coffeeName: 'СЁЁ', moySkladProductId: first }),
+      stock('c', 6, { country: 'Йемен', coffeeName: 'Сее', moySkladProductId: second }),
+    ]
+    expect(compositionCapacity([item('test', { country: 'Йемен', coffeeName: 'Сёё', moySkladProductId: first })], inventory).maximum).toBe(2)
+    const allocation = allocateStock(matchDemands([item('second', { moySkladProductId: second, quantityPerSet: 6 })], 1), inventory)
+    expect(allocation.allocations.map(({ lot }) => lot.id)).toEqual(['c'])
+    expect(allocation.shortages).toEqual([])
   })
 
-  it('оставляет сток с явным источником для узкой позиции и применяет FIFO внутри доступного назначения', () => {
+  it('не даёт приоритета локальному лоту и списывает партии одного товара по FIFO', () => {
     const inventory = [stock('older', 6), stock('middle', 6, { createdAt: '2026-11-18T10:01:00.000Z' }), stock('latest', 6, { createdAt: '2026-11-18T10:02:00.000Z' })]
-    const selected = item('spec', { inventoryLotId: 'older' })
+    const selected = item('spec')
     const shared = item('shared')
     const allocation = allocateStock(matchDemands([shared, selected], 1, 'x6'), inventory)
     expect(allocation.shortages).toHaveLength(0)
-    expect(allocation.allocations.map(({ demand, lot }) => [demand.item.id, lot.id])).toEqual([['spec', 'older'], ['shared', 'middle']])
+    expect(allocation.allocations.map(({ demand, lot }) => [demand.item.id, lot.id])).toEqual([['shared', 'older'], ['spec', 'middle']])
     expect(compositionCapacity([selected], inventory, matchDemands([shared], 2, 'x6'), 'x6').maximum).toBe(1)
   })
 })

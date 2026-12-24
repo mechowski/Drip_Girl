@@ -1,4 +1,4 @@
-import { allocateStock, exactCoffeeKey, isPrivateLabel, matchComposition, matchesTaskAllocation, plannedOutput, remainingCoffee, splitProductionReceipt, taskDemands } from './calculations'
+import { allocateStock, coffeeKey, isPrivateLabel, matchesTaskAllocation, plannedOutput, remainingCoffee, splitProductionReceipt, taskDemands } from './calculations'
 import type { AppSettings, AssemblyTask, CoffeeLot, ExpectedReservation, InventoryLot, LotAllocation, ProductionDay, ProductionEntry, ProductionTask } from './types'
 
 interface OutputData {
@@ -59,26 +59,36 @@ export function expectedOutput(data: OutputData, date: string): InventoryLot[] {
 }
 
 export function previewAssemblyReservation(tasks: AssemblyTask[], data: OutputData, date: string, today: string) {
-  const physical = allocateStock(taskDemands(tasks), data.inventory)
+  const planned = expectedOutput(data, date)
+  const legacyProducts = new Map<string, string | null>()
+  for (const lot of planned) {
+    if (!lot.moySkladProductId) continue
+    const key = coffeeKey(lot.country, lot.coffeeName)
+    const known = legacyProducts.get(key)
+    if (known === undefined) legacyProducts.set(key, lot.moySkladProductId)
+    else if (known !== lot.moySkladProductId) legacyProducts.set(key, null)
+  }
+  // Старые задания без товара МС получают товар ожидаемой партии только
+  // для расчёта и только при однозначном совпадении по названию кофе.
+  const resolvedTasks = tasks.map((task) => {
+    let changed = false
+    const compositionSnapshot = task.compositionSnapshot.map((item) => {
+      if (item.moySkladProductId) return item
+      const productId = legacyProducts.get(coffeeKey(item.country, item.coffeeName))
+      if (!productId) return item
+      changed = true
+      return { ...item, moySkladProductId: productId }
+    })
+    return changed ? { ...task, compositionSnapshot } : task
+  })
+  const physical = allocateStock(taskDemands(resolvedTasks), data.inventory)
   const shortages = physical.shortages
-  if (date !== today || !shortages.length || shortages.some(({ reason }) => reason !== 'shortage' && reason !== 'unmatched')) {
+  if (date !== today || !shortages.length || shortages.some(({ reason }) => reason !== 'shortage' && reason !== 'unbound')) {
     return { physical, expected: [], shortages, approvalKey: undefined }
   }
-  const identities = new Map<ReturnType<typeof taskDemands>[number], string>()
-  const demands = shortages.map(({ demand, quantity }) => {
-    const item = demand.item
-    const first = item.inventoryLotId || item.moySkladProductId ? undefined : matchComposition([item], data.inventory)[0].lots[0]
-    const entry = { ...demand, quantity, item: first ? { ...item, country: first.country, coffeeName: first.coffeeName } : item }
-    // Preserve the coffee identity already selected for an unpinned ingredient on physical stock.
-    if (first) identities.set(entry, exactCoffeeKey(first.country, first.coffeeName))
-    return entry
-  })
-  const candidate = allocateStock(demands, expectedOutput(data, date))
-  const conflicts = candidate.allocations.some(({ demand, lot }) => {
-    const identity = identities.get(demand)
-    return identity !== undefined && identity !== exactCoffeeKey(lot.country, lot.coffeeName)
-  })
-  if (candidate.shortages.length || conflicts) return { physical, expected: [], shortages, approvalKey: undefined }
+  const demands = shortages.map(({ demand, quantity }) => ({ ...demand, quantity }))
+  const candidate = allocateStock(demands, planned)
+  if (candidate.shortages.length) return { physical, expected: [], shortages, approvalKey: undefined }
   const expected = candidate.allocations
   const approvalKey = JSON.stringify(expected.map(({ demand, lot, quantity }) => [demand.taskId, demand.item.id, lot.id, quantity]))
   return { physical, expected, shortages: [], approvalKey }

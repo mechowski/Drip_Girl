@@ -1,8 +1,8 @@
-import { beforeEach, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { catalogOptions } from '@/domain/catalog'
 import { DEFAULT_SETTINGS, type ImportedComposition, type MoySkladProduct } from '@/domain/types'
 import { localCsvName, matchingCsvCompositions } from '@/domain/compositions'
-import { addManualComposition, linkMoySkladComposition, saveCsvCompositions, updateImportedComposition, updateManualComposition } from '@/persistence/compositions'
+import { addManualComposition, linkMoySkladComposition, saveCsvCompositions, saveImportedCompositions, updateImportedComposition, updateManualComposition } from '@/persistence/compositions'
 import { db } from '@/persistence/db'
 import { confirmAssemblyPlan, createAssemblyPlan, createLot, setMoySkladDripExcluded, updateLot, updateSettings } from '@/persistence/repository'
 import { readAppSnapshot } from '@/persistence/snapshot'
@@ -66,15 +66,22 @@ it('сохраняет идентификатор набора при созда
   const [created] = await db.manualCompositions.toArray()
   const existing = { ...created, id: 'legacy', name: 'Старое локальное имя', moySkladProductId: undefined }
   await db.manualCompositions.add(existing)
-  await expect(createAssemblyPlan([{ composition: existing, quantity: 1 }], '2026-11-12')).rejects.toThrow('Выберите готовый набор')
+  await expect(createAssemblyPlan([{ composition: existing, quantity: 1 }], '2026-11-12')).rejects.toThrow('Выберите товар Моего склада для готового набора')
   await linkMoySkladComposition(existing.id, set.id)
   expect(await db.manualCompositions.get(existing.id)).toEqual({ ...existing, name: set.name, moySkladProductId: set.id })
+  await expect(createAssemblyPlan([{ composition: existing, quantity: 1 }], '2026-11-12')).rejects.toThrow('Выберите товар Моего склада для позиции')
+  await linkMoySkladComposition(existing.id, drip.id, 'item')
+  expect((await db.manualCompositions.get(existing.id))?.items[0]).toMatchObject({
+    moySkladProductId: drip.id, country: 'МойСклад', coffeeName: drip.name,
+  })
   expect(created).toMatchObject({
     name: set.name, moySkladProductId: set.id, items,
   })
   const planId = await createAssemblyPlan([{ composition: existing, quantity: 1 }], '2026-11-12')
   expect((await db.assemblyTasks.toArray()).find(task => task.planId === planId)).toMatchObject({
-    moySkladProductId: set.id, name: set.name, compositionSnapshot: items,
+    moySkladProductId: set.id, name: set.name, compositionSnapshot: [{
+      id: 'item', moySkladProductId: drip.id, country: 'МойСклад', coffeeName: drip.name, formatId: 'drip', quantityPerSet: 2,
+    }],
   })
   const sameName = product(4, set.name, 'sets')
   await updateSettings({ moySkladCatalog: { updatedAt: timestamp, products: [...products, sameName] } })
@@ -86,7 +93,8 @@ it.each([
   { kind: 'x16', sheetName: '×16', lotCount: 4, quantityPerSet: 4 },
   { kind: 'x30', sheetName: '×30', lotCount: 3, quantityPerSet: 10 },
 ] as const)('показывает название $sheetName из МоегоСклада и сохраняет ключ CSV при обновлении', async ({ kind, sheetName, lotCount, quantityPerSet }) => {
-  const catalog = { updatedAt: timestamp, products }
+  const lotProducts = Array.from({ length: lotCount }, (_, index) => product(20 + index, `Дрип Эфиопия Лот ${index}`, 'drips'))
+  const catalog = { updatedAt: timestamp, products: [...products, ...lotProducts] }
   await updateSettings({ moySkladCatalog: catalog })
   const connection = { id: 'csv', url: localCsvName, selectedSheets: [] }
   const source: ImportedComposition = { id: 'import', sheetConnectionId: connection.id, sheetName, column: 1,
@@ -96,17 +104,23 @@ it.each([
     })) }
   await saveCsvCompositions(connection, null, [{ action: 'add', composition: source }])
   const [saved] = (await readAppSnapshot()).importedCompositions
+  expect(saved.items.map((item) => item.moySkladProductId)).toEqual(lotProducts.map((item) => item.id))
   await linkMoySkladComposition(saved.id, set.id)
-  await updateImportedComposition(saved.id, source.items)
   const [named] = (await readAppSnapshot()).importedCompositions
+  await updateImportedComposition(saved.id, named.items)
+  const [edited] = (await readAppSnapshot()).importedCompositions
   expect(named).toMatchObject({ name: set.name, sourceName: source.name, moySkladProductId: set.id })
-  expect(matchingCsvCompositions(source, [named]).map(row => row.id)).toEqual([saved.id])
-  await saveCsvCompositions(connection, (await db.sheetConnections.get(connection.id))!, [{ action: 'update', targetId: saved.id, composition: source }])
+  expect(edited).toMatchObject({ name: set.name, sourceName: source.name, moySkladProductId: set.id })
+  expect(matchingCsvCompositions(source, [edited]).map(row => row.id)).toEqual([saved.id])
+  await saveCsvCompositions(connection, (await db.sheetConnections.get(connection.id))!, [{
+    action: 'update', targetId: saved.id, composition: { ...source, moySkladProductId: edited.moySkladProductId, items: edited.items },
+  }])
   const renamed = 'Переименованный набор МоегоСклада'
-  await updateSettings({ moySkladCatalog: { ...catalog, products: [drip, { ...set, name: renamed }] } })
+  await updateSettings({ moySkladCatalog: { ...catalog, products: [drip, { ...set, name: renamed }, ...lotProducts] } })
   const [refreshed] = (await readAppSnapshot()).importedCompositions
   expect(refreshed).toMatchObject({ id: saved.id, name: renamed, sourceName: source.name, moySkladProductId: set.id })
-  await createAssemblyPlan([{ composition: named, quantity: 1 }], '2026-11-12')
+  expect(refreshed.items.map((item) => item.moySkladProductId)).toEqual(lotProducts.map((item) => item.id))
+  await createAssemblyPlan([{ composition: refreshed, quantity: 1 }], '2026-11-12')
   expect((await db.assemblyTasks.toArray())[0]).toMatchObject({ name: renamed, moySkladProductId: set.id })
 })
 
@@ -135,4 +149,124 @@ it.each([
   expect((await db.manualCompositions.get(created.id))?.name).toBe(renamed.name)
   await createAssemblyPlan([{ composition: created, quantity: 1 }], '2026-11-12')
   expect((await db.assemblyTasks.toArray())[0].name).toBe(renamed.name)
+})
+
+describe('автоподбор товаров МС при импорте и синхронизации', () => {
+  const connection = { id: 'auto-connection', url: 'https://docs.google.com/spreadsheets/d/test_document/edit', selectedSheets: [] }
+  const imported: ImportedComposition = {
+    id: 'auto-import', sheetConnectionId: connection.id, sheetName: '×16', column: 1,
+    name: set.name, kind: 'x16', enabled: true, metadata: {}, importedAt: timestamp,
+    items: [{ id: 'auto-item', country: 'Эфиопия', coffeeName: drip.name, formatId: 'drip', quantityPerSet: 4 }],
+  }
+
+  it('в фоновом импорте подставляет единственных кандидатов и не меняет уже выбранные привязки', async () => {
+    const otherSet = product(4, 'Другой набор', 'sets')
+    const otherDrip = product(5, 'Другой дрип', 'drips')
+    await updateSettings({ moySkladCatalog: { updatedAt: timestamp, products: [...products, otherSet, otherDrip] } })
+    await saveImportedCompositions(connection.id, [imported], ['×16::1'], { connection })
+    expect(await db.importedCompositions.get(imported.id)).toMatchObject({
+      moySkladProductId: set.id,
+      items: [expect.objectContaining({ id: 'auto-item', moySkladProductId: drip.id })],
+    })
+
+    await db.importedCompositions.update(imported.id, {
+      moySkladProductId: otherSet.id,
+      items: [{ ...imported.items[0], moySkladProductId: otherDrip.id }],
+    })
+    const refreshed: ImportedComposition = {
+      ...imported,
+      items: [
+        { ...imported.items[0] },
+        { id: 'auto-item-2', country: 'Кения', coffeeName: secondDrip.name, formatId: 'drip', quantityPerSet: 4 },
+      ],
+    }
+    await saveImportedCompositions(connection.id, [refreshed], ['×16::1'], { connection })
+    expect(await db.importedCompositions.get(imported.id)).toMatchObject({
+      moySkladProductId: otherSet.id,
+      items: [
+        expect.objectContaining({ id: 'auto-item', moySkladProductId: otherDrip.id }),
+        expect.objectContaining({ id: 'auto-item-2', moySkladProductId: secondDrip.id }),
+      ],
+    })
+  })
+
+  it('сохраняет явный выбор из предпросмотра поверх прежней привязки и не перетирает его фоном', async () => {
+    const otherSet = product(4, 'Другой набор', 'sets')
+    const otherDrip = product(5, 'Другой дрип', 'drips')
+    await updateSettings({ moySkladCatalog: { updatedAt: timestamp, products: [...products, otherSet, otherDrip] } })
+    await saveImportedCompositions(connection.id, [imported], ['×16::1'], { connection })
+    await db.importedCompositions.update(imported.id, {
+      moySkladProductId: otherSet.id,
+      items: [{ ...imported.items[0], moySkladProductId: otherDrip.id }],
+    })
+    const chosen: ImportedComposition = {
+      ...imported, name: 'Имя из источника',
+      moySkladProductId: set.id,
+      items: [{ ...imported.items[0], moySkladProductId: drip.id }],
+    }
+    const expected = (await db.sheetConnections.get(connection.id))!
+    await saveImportedCompositions(connection.id, [chosen], ['×16::1'], {
+      connection, expected, replaceSource: true, authoritativeLinks: true,
+    })
+    expect(await db.importedCompositions.get(imported.id)).toMatchObject({
+      name: 'Имя из источника',
+      moySkladProductId: set.id,
+      items: [expect.objectContaining({ id: 'auto-item', moySkladProductId: drip.id })],
+    })
+
+    await saveImportedCompositions(connection.id, [imported], ['×16::1'], { connection })
+    expect(await db.importedCompositions.get(imported.id)).toMatchObject({
+      moySkladProductId: set.id,
+      items: [expect.objectContaining({ id: 'auto-item', moySkladProductId: drip.id })],
+    })
+  })
+
+  it('не выбирает товар при неоднозначности, но сохраняет состав без привязки', async () => {
+    const setOne = product(20, 'Набор Утро', 'sets')
+    const setTwo = product(21, 'Набор Утро Большой', 'sets')
+    const dripOne = product(22, 'Дрип Гуджи', 'drips')
+    const dripTwo = product(23, 'Дрип Гуджи Большой', 'drips')
+    await updateSettings({ moySkladCatalog: { updatedAt: timestamp, products: [setOne, setTwo, dripOne, dripTwo] } })
+    const ambiguous: ImportedComposition = {
+      ...imported, id: 'ambiguous-import', name: 'Утро',
+      items: [{ ...imported.items[0], coffeeName: 'Гуджи' }],
+    }
+    await expect(saveImportedCompositions(connection.id, [ambiguous], ['×16::1'], { connection })).resolves.toBeUndefined()
+    expect(await db.importedCompositions.get(ambiguous.id)).toMatchObject({ moySkladProductId: undefined })
+    expect((await db.importedCompositions.get(ambiguous.id))?.items[0].moySkladProductId).toBeUndefined()
+
+    await linkMoySkladComposition(ambiguous.id, setOne.id)
+    expect((await db.importedCompositions.get(ambiguous.id))?.moySkladProductId).toBe(setOne.id)
+  })
+
+  it('не подставляет исключённый товар', async () => {
+    await updateSettings({ moySkladCatalog: { updatedAt: timestamp, products }, moySkladExcludedProducts: [drip.id] })
+    await saveImportedCompositions(connection.id, [imported], ['×16::1'], { connection })
+    expect((await db.importedCompositions.get(imported.id))?.items[0].moySkladProductId).toBeUndefined()
+  })
+
+  it('при фоновом обновлении применяет актуальные позиции и сохраняет прежнюю привязку того же кофе', async () => {
+    await updateSettings({ moySkladCatalog: { updatedAt: timestamp, products } })
+    const otherDrip = product(5, 'Другой дрип', 'drips')
+    await updateSettings({ moySkladCatalog: { updatedAt: timestamp, products: [...products, otherDrip] } })
+    const previous: ImportedComposition = {
+      ...imported, id: 'frozen-import', sheetConnectionId: 'frozen-connection', name: 'Старое отображаемое имя', sourceName: 'Лист Утро',
+      items: [{ ...imported.items[0], coffeeName: 'Гуджи', moySkladProductId: otherDrip.id }],
+    }
+    await db.importedCompositions.add(previous)
+    await db.sheetConnections.add({ ...connection, id: 'frozen-connection' })
+    const fresh: ImportedComposition = {
+      ...previous, sheetConnectionId: 'frozen-connection', name: 'Лист Утро',
+      sourceName: undefined,
+      items: [{ ...imported.items[0], coffeeName: 'Гуджи' }, { id: 'new-item', country: 'Кения', coffeeName: secondDrip.name, formatId: 'drip', quantityPerSet: 4 }],
+    }
+    await saveImportedCompositions('frozen-connection', [fresh], ['×16::1'], { connection: { ...connection, id: 'frozen-connection' } })
+    expect(await db.importedCompositions.get(previous.id)).toMatchObject({
+      name: 'Лист Утро', sourceName: 'Лист Утро',
+      items: [
+        expect.objectContaining({ coffeeName: 'Гуджи', moySkladProductId: otherDrip.id }),
+        expect.objectContaining({ id: 'new-item', coffeeName: secondDrip.name, moySkladProductId: secondDrip.id }),
+      ],
+    })
+  })
 })

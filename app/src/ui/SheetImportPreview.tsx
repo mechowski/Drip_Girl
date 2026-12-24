@@ -1,12 +1,20 @@
+import { productOptionLabel } from '@/domain/catalog'
+import { moySkladItemCategory } from '@/domain/moySkladMatching'
 import type { CsvImportChoice } from '@/domain/compositions'
 import type { CompositionItem, ImportedComposition, MoySkladProduct } from '@/domain/types'
 import { Field, Modal, Button } from './components'
+import { ProductSelector } from './ProductSelector'
 
 export interface SheetImportRelease {
   column: number
   name: string
   barcode?: string
   items: CompositionItem[]
+  // Текущая или автоподобранная привязка готового набора и кандидаты для выбора.
+  moySkladProductId?: string
+  setCandidates?: MoySkladProduct[]
+  // Кандидаты по id позиции: показываем их администратору вместо общего списка дрипов.
+  itemCandidates?: Record<string, MoySkladProduct[]>
 }
 
 export interface SheetImportPreviewData {
@@ -15,12 +23,32 @@ export interface SheetImportPreviewData {
   duplicateBarcodes: Array<{ barcode: string; columns: number[] }>
 }
 
-export function SheetImportPreview({ title, preview, products, saving, onSelect, onConfirm, onClose, csv }: {
+function matchStatus(selected: string | undefined, candidates: MoySkladProduct[]): string {
+  if (selected) return 'Товар подобран'
+  if (candidates.length > 1) return 'Найдено несколько — выберите'
+  if (!candidates.length) return 'В МоёмСкладе не найдено'
+  return 'Товар не выбран — выберите найденный'
+}
+
+function CandidateChoices({ label, candidates, onChoose }: {
+  label: string
+  candidates: MoySkladProduct[]
+  onChoose: (productId: string) => void
+}) {
+  if (!candidates.length) return null
+  return <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+    {candidates.map((candidate) => <Button key={candidate.id} type="button" size="sm" variant="secondary"
+      onClick={() => onChoose(candidate.id)}>{productOptionLabel(candidate)}</Button>)}
+  </div>
+}
+
+export function SheetImportPreview({ title, preview, products, saving, onSelect, onSelectSet, onConfirm, onClose, csv }: {
   title: string
   preview: SheetImportPreviewData
   products: MoySkladProduct[]
   saving: boolean
   onSelect: (column: number, index: number, productId: string) => void
+  onSelectSet: (column: number, productId: string) => void
   onConfirm: () => void
   onClose: () => void
   csv?: {
@@ -29,7 +57,6 @@ export function SheetImportPreview({ title, preview, products, saving, onSelect,
     onChange: (column: number, choice: CsvImportChoice) => void
   }
 }) {
-  const drips = products.filter(row => row.active && row.categories.includes('drips'))
   const missingTarget = csv && Object.values(csv.choices).some(choice => choice.action === 'update' && !choice.targetId)
   return <Modal title={title} wide onClose={onClose}>
     <div className="grid gap-4">
@@ -40,7 +67,9 @@ export function SheetImportPreview({ title, preview, products, saving, onSelect,
       {preview.releases.map(release => {
         const choice = csv?.choices[release.column]
         const candidates = csv?.candidates[release.column] ?? []
-        return <section key={release.column} className="grid gap-2 rounded-md border p-3">
+        const disabled = saving || choice?.action === 'skip'
+        const setCandidates = release.setCandidates ?? []
+        return <section key={release.column} className="grid gap-3 rounded-md border p-3">
           <h3 className="font-semibold">{release.name}</h3><p className="text-sm text-muted">Колонка {release.column}{release.barcode ? ` · ${release.barcode}` : ''} · {release.items.reduce((sum, item) => sum + item.quantityPerSet, 0)} дрипов</p>
           {csv && choice && <div className="grid gap-2">
             <Field label={`Действие для набора «${release.name}»`}><select className="field-control" disabled={saving} value={choice.action} onChange={event => {
@@ -58,14 +87,29 @@ export function SheetImportPreview({ title, preview, products, saving, onSelect,
               </select>
             </Field>}
           </div>}
-          {release.items.map((item, index) => {
-            const label = `${item.country} / ${item.coffeeName} · ${item.quantityPerSet} шт.`
-            return csv && !drips.length ? <p key={item.id} className="text-sm">{label}</p> : <Field key={item.id} label={label}>
-              <select className="field-control" disabled={saving || choice?.action === 'skip'} value={item.moySkladProductId ?? ''} onChange={event => onSelect(release.column, index, event.target.value)}>
-                <option value="">Товар не привязан</option>{drips.map(row => <option key={row.id} value={row.id}>{row.name}{row.article ? ` · ${row.article}` : ''}</option>)}
-              </select>
-            </Field>
-          })}
+          <div className="grid gap-2">
+            <p role="status" className={`text-sm ${release.moySkladProductId ? 'text-muted' : 'text-danger'}`}>{matchStatus(release.moySkladProductId, setCandidates)}</p>
+            <ProductSelector label="Готовый набор в МоёмСкладе" category="sets" products={products}
+              value={release.moySkladProductId} disabled={disabled}
+              onChange={(product) => onSelectSet(release.column, product?.id ?? '')} />
+            {!release.moySkladProductId && <CandidateChoices label={`Кандидаты готового набора для «${release.name}»`}
+              candidates={setCandidates} onChoose={(productId) => onSelectSet(release.column, productId)} />}
+          </div>
+          <div className="grid gap-3">
+            {release.items.map((item, index) => {
+              const candidates = release.itemCandidates?.[item.id] ?? []
+              const label = `${item.country} / ${item.coffeeName} · ${item.quantityPerSet} шт.`
+              return <div key={item.id} className="grid gap-2">
+                <p className="font-medium">{label}</p>
+                <p role="status" className={`text-sm ${item.moySkladProductId ? 'text-muted' : 'text-danger'}`}>{matchStatus(item.moySkladProductId, candidates)}</p>
+                <ProductSelector label={`Товар Моего склада: ${item.coffeeName}`} category={moySkladItemCategory(item.formatId, products)} products={products}
+                  value={item.moySkladProductId} disabled={disabled}
+                  onChange={(product) => onSelect(release.column, index, product?.id ?? '')} />
+                {!item.moySkladProductId && <CandidateChoices label={`Кандидаты товара для «${item.coffeeName}»`}
+                  candidates={candidates} onChoose={(productId) => onSelect(release.column, index, productId)} />}
+              </div>
+            })}
+          </div>
         </section>
       })}
       <div className="modal-actions">

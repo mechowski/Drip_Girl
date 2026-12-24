@@ -16,13 +16,15 @@ describe('атомарный производственный контур', () 
     const first = await addEmployee('Анна', 'Иванова')
     const second = await addEmployee('Мария', 'Петрова')
     const names = ['A', 'B', 'C', 'D']
+    const productIds: Record<string, string> = {}
     for (const name of names) {
       const lot = await createLot({ country: 'Страна', name, roastDate: '2026-11-02', weightKg: 2.42, degassingDays: 3, allocations: [{ formatId: 'drip', purpose: 'limit', weightKg: 2.42 }] })
+      productIds[name] = lot.moySkladProductId!
       const task = await db.productionTasks.where('lotId').equals(lot.id).first()
       await produce(task!.id, 100, first.id)
     }
     expect(await db.inventory.count()).toBe(4)
-    const items = names.map((name) => ({ id: uid(), country: 'Страна', coffeeName: name, formatId: 'drip' as const, quantityPerSet: 4 }))
+    const items = names.map((name) => ({ id: uid(), country: 'Страна', coffeeName: name, formatId: 'drip' as const, quantityPerSet: 4, moySkladProductId: productIds[name] }))
     await addManualComposition('limit', items, await testCatalogProduct('Тест ×16', 'sets'))
     const composition = (await db.manualCompositions.toArray())[0]
     const planId = await createAssemblyPlan([{ composition, quantity: 5 }])
@@ -46,12 +48,14 @@ describe('атомарный производственный контур', () 
 
   it('откатывает весь план при нехватке одного лота', async () => {
     const employee = await addEmployee('Анна', 'Иванова')
+    const productIds: Record<string, string> = {}
     for (const name of ['A', 'B']) {
       const lot = await createLot({ country: 'Страна', name, roastDate: '2026-11-02', weightKg: 1.21, degassingDays: 3, allocations: [{ formatId: 'drip', purpose: 'x16', weightKg: 1.21 }] })
+      productIds[name] = lot.moySkladProductId!
       const task = await db.productionTasks.where('lotId').equals(lot.id).first()
       await produce(task!.id, name === 'A' ? 100 : 4, employee.id)
     }
-    const composition = { id: 'manual', name: 'Два лота', kind: 'limit' as const, enabled: true, createdAt: new Date().toISOString(), items: ['A', 'B'].map((name) => ({ id: name, country: 'Страна', coffeeName: name, formatId: 'drip' as const, quantityPerSet: 4 })) }
+    const composition = { id: 'manual', name: 'Два лота', kind: 'limit' as const, enabled: true, createdAt: new Date().toISOString(), items: ['A', 'B'].map((name) => ({ id: name, country: 'Страна', coffeeName: name, formatId: 'drip' as const, quantityPerSet: 4, moySkladProductId: productIds[name] })) }
     await db.manualCompositions.add(composition)
     const planId = await createAssemblyPlan([{ composition, quantity: 2 }])
     await expect(confirmAssemblyPlan(planId)).rejects.toThrow('Недостаточно стока')

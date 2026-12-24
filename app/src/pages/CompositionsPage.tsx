@@ -7,17 +7,17 @@ import { useSearchParams } from 'react-router'
 import { Link2, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAppData, type AppData } from '@/hooks/useAppData'
-import { addManualComposition, deleteComposition, linkMoySkladComposition, saveAlias, saveImportedCompositions, toggleComposition, updateImportedComposition, updateManualComposition } from '@/persistence/actions'
+import { addManualComposition, deleteComposition, linkMoySkladComposition, saveImportedCompositions, toggleComposition, updateImportedComposition, updateManualComposition } from '@/persistence/actions'
 import { assemblyStock } from '@/domain/moySkladAssemblyStock'
-import { available, compositionCapacity, exactCoffeeKey, formatNumber, isPrivateLabel, strictCoffeeName, uid } from '@/domain/calculations'
-import { formatDateRu } from '@/domain/dateFormat'
+import { compositionCapacity, exactCoffeeKey, strictCoffeeName, uid } from '@/domain/calculations'
 import { canEditCompositionItemFormat, compositionItemFormatIds, compositionKindLabel, hasVariableCompositionItems, localCsvName, MANUAL_COMPOSITION_KINDS, matchingCsvCompositions, type CsvImportChoice } from '@/domain/compositions'
+import { productOptionLabel } from '@/domain/catalog'
+import { matchMoySkladItem, matchMoySkladSet, moySkladItemCategory } from '@/domain/moySkladMatching'
 import { fetchSheetCsv, listPublicSheets, parseCompositionSheet, parseLocalCompositionCsv, previewCompositionSheet, spreadsheetId, type PublicSheet } from '@/integrations/googleSheets'
 import { currentSheetConnection, selectedPublicSheets, sheetSelection } from '@/integrations/sheetSync'
 import type { CompositionItem, FormatId, ImportedComposition, ManualComposition, MoySkladProduct, SheetConnection } from '@/domain/types'
 import { useAdmin } from '@/ui/AdminContext'
 import { ProductSelector } from '@/ui/ProductSelector'
-import { Combobox, type ComboboxOption } from '@/ui/Combobox'
 import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Tabs, Textarea } from '@/ui/components'
 
 type Composition = ManualComposition | ImportedComposition
@@ -55,22 +55,16 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
   const totalQuantity = items.reduce((sum, item) => sum + (Number.isInteger(item.quantityPerSet) && item.quantityPerSet > 0 ? item.quantityPerSet : 0), 0)
   const totalMatchesKind = imported || kind !== 'smolAssorti6' || (items.length > 0 && totalQuantity === 6)
 
-  const stockByFormat = new Map<FormatId, Map<string, number>>()
-  for (const batch of data.inventory) {
-    if (batch.moySkladSkuPool || isPrivateLabel(batch.purpose) || available(batch) <= 0) continue
-    const lotIds = stockByFormat.get(batch.formatId) ?? new Map<string, number>()
-    lotIds.set(batch.sourceLotId, (lotIds.get(batch.sourceLotId) ?? 0) + available(batch))
-    stockByFormat.set(batch.formatId, lotIds)
-  }
-  const activeProducts = new Set(catalog?.products.filter(product => product.active).map(product => product.id))
-  const excludedProducts = new Set(data.settings.moySkladExcludedProducts)
-  const warehouseLots = assemblyStock(data).filter(lot => lot.moySkladSkuPool && available(lot) > 0
-    && lot.moySkladProductId && activeProducts.has(lot.moySkladProductId) && !excludedProducts.has(lot.moySkladProductId))
-  const canKeepLot = (item: CompositionItem) => composition?.items.some((saved) =>
-    saved.id === item.id && saved.inventoryLotId === item.inventoryLotId && saved.moySkladProductId === item.moySkladProductId && saved.formatId === item.formatId)
-  const canSaveItems = totalMatchesKind && items.every((item) => item.inventoryLotId
-    ? stockByFormat.get(item.formatId)?.has(item.inventoryLotId) || canKeepLot(item)
-    : item.coffeeName && (warehouseLots.some(lot => lot.moySkladProductId === item.moySkladProductId) || canKeepLot(item)))
+  const products = catalog?.products ?? []
+  const requiresProducts = !composition
+  const productMatchesFormat = (productId: string | undefined, formatId: FormatId) => Boolean(productId
+    && products.some((product) => product.id === productId && product.categories.includes(moySkladItemCategory(formatId, products))))
+  // Новый ручной состав сохраняется только с товаром МС у каждой позиции.
+  // Импортированный или ранее сохранённый неполный состав сохранить можно.
+  const itemsValid = items.length > 0 && items.every((item) => allowedFormatIds.includes(item.formatId)
+    && Number.isSafeInteger(item.quantityPerSet) && item.quantityPerSet > 0
+    && (!requiresProducts || Boolean(item.moySkladProductId)))
+  const canSaveItems = totalMatchesKind && itemsValid
 
   function updateItem(id: string, patch: Partial<CompositionItem>) {
     setItems((entries) => entries.map((item) => item.id === id ? { ...item, ...patch } : item))
@@ -110,48 +104,28 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
         <p className="text-sm text-muted">Словарь наборов не загружен. Обновите его в админпанели МоегоСклада.</p>}
       {imported && <p className="text-sm text-muted">Изменения сохранятся в Дриповщице при обновлении таблицы.</p>}
       <div className="grid gap-3">{items.map((item, index) => {
-        const formatStock = stockByFormat.get(item.formatId)
-        const availableLots = data.lots.filter((lot) => formatStock?.has(lot.id))
-        const savedLot = Boolean(item.inventoryLotId && !availableLots.some(({ id }) => id === item.inventoryLotId) && canKeepLot(item))
-        const savedName = data.lots.find(({ id }) => id === item.inventoryLotId)
-        const warehouse = item.inventoryLotId ? undefined : warehouseLots.find(lot => lot.moySkladProductId === item.moySkladProductId)
-        const lotValue = item.inventoryLotId ?? (warehouse ? warehouse.id : item.coffeeName ? 'source' : '')
-        const localKeys = availableLots.map((lot) => exactCoffeeKey(lot.country, lot.name))
-        const lotOptions: ComboboxOption[] = availableLots.map((lot) => {
-          const key = exactCoffeeKey(lot.country, lot.name)
-          return {
-            value: lot.id,
-            label: `${lot.country} / ${lot.name}${localKeys.indexOf(key) !== localKeys.lastIndexOf(key) ? ` · ${formatDateRu(lot.roastDate)}` : ''} · ${formatNumber(formatStock?.get(lot.id) ?? 0)} шт.`,
-          }
-        })
-        if (savedLot) lotOptions.unshift({ value: item.inventoryLotId!, label: `${item.country} / ${item.coffeeName}${savedName ? ` · ${formatDateRu(savedName.roastDate)}` : ''} · Нет доступного стока` })
-        if (!item.inventoryLotId && !warehouse && item.coffeeName) lotOptions.unshift({ value: 'source', label: `${item.country} / ${item.coffeeName}` })
-        for (const lot of warehouseLots) lotOptions.push({ value: lot.id, label: `МойСклад · ${lot.coffeeName} · ${formatNumber(available(lot))} шт.` })
+        const formatCategory = moySkladItemCategory(item.formatId, products)
         return <div key={item.id}>
           <div className="manual-item">
             <div className="manual-item-stock grid min-w-0 gap-2">
-              <Combobox ariaLabel={`Лот состава ${index + 1}`} value={lotValue} options={lotOptions} placeholder="Название или страна"
-                onChange={(next) => {
-                  if (next === 'source' || next === lotValue) return
-                  const lot = availableLots.find((entry) => entry.id === next)
-                  const external = warehouseLots.find((entry) => entry.id === next)
-                  if (!lot && !external) return
-                  updateItem(item.id, { country: lot?.country ?? external?.country ?? '', coffeeName: lot?.name ?? external?.coffeeName ?? '',
-                    inventoryLotId: lot?.id, moySkladProductId: lot?.moySkladProductId ?? external?.moySkladProductId })
+              <ProductSelector label={`Товар Моего склада для позиции ${index + 1}`} category={formatCategory} products={products}
+                value={item.moySkladProductId} disabled={saving || !catalog}
+                onChange={(product) => {
+                  if (!product) return
+                  updateItem(item.id, { moySkladProductId: product.id, country: 'МойСклад', coffeeName: product.name })
                 }} />
             </div>
             <select aria-label={`Формат состава ${index + 1}`} className="field-control" disabled={!formatEditable} value={item.formatId} onChange={(event) => {
               const formatId = event.target.value as FormatId
-              const next = { ...item, formatId }
-              updateItem(item.id, item.inventoryLotId && stockByFormat.get(formatId)?.has(item.inventoryLotId) || canKeepLot(next)
-                ? next : { formatId, inventoryLotId: undefined, moySkladProductId: undefined, country: '', coffeeName: '' })
+              updateItem(item.id, productMatchesFormat(item.moySkladProductId, formatId)
+                ? { formatId }
+                : { formatId, moySkladProductId: undefined, country: '', coffeeName: '' })
             }}>
               {data.settings.formats.filter((entry) => allowedFormatIds.includes(entry.id) || entry.id === item.formatId).map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
             </select>
             <Input aria-label={`Пакетов в наборе ${index + 1}`} type="number" min="1" step="1" required disabled={!variableItems} value={item.quantityPerSet || ''} onChange={(event) => updateItem(item.id, { quantityPerSet: Number(event.target.value) })} />
             {variableItems && <button type="button" className="icon-button" aria-label={`Удалить позицию ${index + 1}`} onClick={() => setItems(items.filter((entry) => entry.id !== item.id))}><Trash2 size={17} /></button>}
           </div>
-          {!availableLots.length && !warehouseLots.length && !item.coffeeName && <p className="mt-1 text-sm text-muted">Нет доступных пакетов. Проверьте локальный выпуск или остатки МоегоСклада.</p>}
         </div>
       })}</div>
       {variableItems && <Button type="button" variant="ghost" onClick={() => setItems([...items, extraItem(kind, items.at(-1))])}><Plus size={16} />Добавить позицию</Button>}
@@ -160,12 +134,6 @@ function CompositionForm({ composition, data, onClose }: { composition?: Composi
       <Button disabled={saving || !canSaveItems || (!imported && !composition && !productId)}>{saving ? 'Сохранение…' : 'Сохранить состав'}</Button>
     </form>
   </Modal>
-}
-
-function proposedDripId(item: CompositionItem, products: MoySkladProduct[]) {
-  const names = new Set([strictCoffeeName(item.coffeeName), strictCoffeeName(`${item.country} / ${item.coffeeName}`)])
-  const matches = products.filter(row => row.active && row.categories.includes('drips') && names.has(strictCoffeeName(row.name)))
-  return matches.length === 1 ? matches[0].id : undefined
 }
 
 type SheetPreview = { sheet: PublicSheet; data: SheetImportPreviewData; connection: SheetConnection; expected: SheetConnection | null }
@@ -179,6 +147,8 @@ function SheetImporter({ connection, csvConnection }: { connection?: SheetConnec
   const explicit = serverMode()
   const { importedCompositions, settings } = useAppData()
   const products = settings.moySkladCatalog?.products ?? []
+  const catalog = settings.moySkladCatalog
+  const excludedProducts = settings.moySkladExcludedProducts ?? []
   const [formats, setFormats] = useState<Record<string, 'x16' | 'x30'>>(connection?.sheetFormats ?? {})
   const [preview, setPreview] = useState<ImportPreview>()
   const [draftUrl, setDraftUrl] = useState<string>()
@@ -193,6 +163,36 @@ function SheetImporter({ connection, csvConnection }: { connection?: SheetConnec
   const savedSheets = connection ? selectedPublicSheets(connection) : []
   const sheets = discovered?.url === url ? discovered.sheets : url === connection?.url ? connection.availableSheets ?? savedSheets : []
   const selectedSheets = draftSelection ?? connection?.selectedSheets ?? []
+
+  type PreviousLinks = Pick<ImportedComposition, 'items'> & Partial<Pick<ImportedComposition, 'moySkladProductId' | 'sourceName'>>
+
+  // Предпросмотр показывает явно выбранную/сохранённую привязку и подставляет
+  // единственного автоподобранного кандидата. Неоднозначный выбор остаётся админу.
+  function buildPreviewRelease(
+    release: { column: number; name: string; barcode?: string; items: CompositionItem[] },
+    previous?: PreviousLinks,
+  ) {
+    const setMatch = matchMoySkladSet({
+      name: release.name,
+      ...(previous?.sourceName ? { sourceName: previous.sourceName } : {}),
+    }, catalog, excludedProducts)
+    const setProductId = previous?.moySkladProductId || (setMatch.status === 'unique' ? setMatch.candidates[0].id : undefined)
+    const itemCandidates: Record<string, MoySkladProduct[]> = {}
+    const items = release.items.map((item) => {
+      const prior = previous?.items.find((entry) => exactCoffeeKey(entry.country, entry.coffeeName) === exactCoffeeKey(item.country, item.coffeeName))
+      const match = matchMoySkladItem(item, catalog, excludedProducts)
+      itemCandidates[item.id] = match.candidates
+      const productId = prior?.moySkladProductId || (match.status === 'unique' ? match.candidates[0].id : undefined)
+      const clean: CompositionItem = { ...item }
+      delete clean.moySkladProductId
+      return productId ? { ...clean, moySkladProductId: productId } : clean
+    })
+    return {
+      ...release, items,
+      ...(setProductId ? { moySkladProductId: setProductId } : {}),
+      setCandidates: setMatch.candidates, itemCandidates,
+    }
+  }
 
   async function connect() {
     if (!unlocked) return
@@ -231,11 +231,13 @@ function SheetImporter({ connection, csvConnection }: { connection?: SheetConnec
   function openPreview(text: string, sheet: PublicSheet, format: 'x16' | 'x30', target: SheetConnection,
     expected: SheetConnection | null, replaceSource: boolean) {
     const parsed = previewCompositionSheet(text, sheet.name, format)
+    const previousFor = (release: { name: string }) => importedCompositions.find((item) => !item.removed
+      && item.sheetConnectionId === target.id
+      && (item.sheetGid && sheet.gid ? item.sheetGid === sheet.gid : item.sheetName === sheet.name)
+      && strictCoffeeName(item.sourceName ?? item.name) === strictCoffeeName(release.name))
     setPreview({ source: 'sheets', csv: text, sheet, format, connection: target, expected, replaceSource, data: {
       ...parsed,
-      releases: parsed.releases.map(release => ({ ...release, items: release.items.map(item => ({
-        ...item, moySkladProductId: proposedDripId(item, products),
-      })) })),
+      releases: parsed.releases.map(release => buildPreviewRelease(release, previousFor(release))),
     } })
   }
 
@@ -265,7 +267,8 @@ function SheetImporter({ connection, csvConnection }: { connection?: SheetConnec
         const result = await saveCsvCompositions(preview.connection, preview.expected, preview.compositions.map((row, index) => ({
           ...preview.choices[row.column],
           composition: { ...row, requiresMoySkladLinks: explicit || undefined,
-            items: preview.data.releases[index].items },
+            moySkladProductId: preview.data.releases[index]?.moySkladProductId,
+            items: preview.data.releases[index]?.items ?? row.items },
         })))
         toast.success(`Добавлено: ${result.added} · Обновлено: ${result.updated} · Пропущено: ${result.skipped}`)
         setPreview(undefined)
@@ -274,14 +277,20 @@ function SheetImporter({ connection, csvConnection }: { connection?: SheetConnec
       const parsed = parseCompositionSheet(preview.csv, preview.sheet.name, preview.connection.id,
         preview.sheet.gid, { format: preview.format })
       if (parsed.length !== preview.data.releases.length) throw new Error('Составы изменились. Откройте предпросмотр заново.')
-      const compositions = parsed.map((row, index) => ({
-        ...row, requiresMoySkladLinks: true,
-        items: row.items.map((item, position) => ({ ...item, moySkladProductId: preview.data.releases[index].items[position]?.moySkladProductId })),
-      }))
+      const compositions = parsed.map((row, index) => {
+        const release = preview.data.releases[index]
+        if (!release) throw new Error('Составы изменились. Откройте предпросмотр заново.')
+        return {
+          ...row, requiresMoySkladLinks: true,
+          moySkladProductId: release.moySkladProductId,
+          items: row.items.map((item, position) => ({ ...item, moySkladProductId: release.items[position]?.moySkladProductId })),
+        }
+      })
       const selection = sheetSelection(preview.sheet)
       await saveImportedCompositions(preview.connection.id, compositions, [selection], {
         connection: preview.connection, expected: preview.expected, replaceSource: preview.replaceSource,
         retainOtherSheets: !preview.replaceSource,
+        authoritativeLinks: true,
       })
       toast.success(`Импортировано: ${compositions.length}`)
       setPreview(undefined)
@@ -312,11 +321,29 @@ function SheetImporter({ connection, csvConnection }: { connection?: SheetConnec
         const matches = matchingCsvCompositions(composition, importedCompositions)
         candidates[column] = matches
         choices[column] = matches.length ? { action: 'update', targetId: matches.length === 1 ? matches[0].id : '' } : { action: 'add' }
-        return { column, name, items: items.map(item => ({ ...item, moySkladProductId: proposedDripId(item, products) })) }
+        return buildPreviewRelease({ column, name, items }, matches.length === 1 ? matches[0] : undefined)
       })
       setPreview({ source: 'csv', compositions, candidates, choices, connection: local, expected: csvConnection ?? null,
         sheet: { name: csvName, gid: format === 'x16' ? '16' : '30' }, data: { releases, issues: [], duplicateBarcodes } })
     } catch (cause) { setCsvError(errorMessage(cause, 'Ошибка CSV')) }
+  }
+
+  function changeCsvChoice(column: number, choice: CsvImportChoice) {
+    setPreview((current) => {
+      if (!current || current.source !== 'csv') return current
+      const index = current.compositions.findIndex((row) => row.column === column)
+      if (index < 0) return current
+      const composition = current.compositions[index]
+      const previous = choice.action === 'update'
+        ? current.candidates[column]?.find((row) => row.id === choice.targetId)
+        : undefined
+      const release = buildPreviewRelease({ column: composition.column, name: composition.name, items: composition.items }, previous)
+      return {
+        ...current,
+        choices: { ...current.choices, [column]: choice },
+        data: { ...current.data, releases: current.data.releases.map((entry, position) => position === index ? release : entry) },
+      }
+    })
   }
 
   return <div className="grid gap-5">
@@ -373,8 +400,12 @@ function SheetImporter({ connection, csvConnection }: { connection?: SheetConnec
     {preview && <SheetImportPreview title={`Импорт · ${preview.sheet.name}`} preview={preview.data} products={products}
       saving={loading === 'csv'} onClose={() => { if (!loading) setPreview(undefined) }} onConfirm={() => void confirmPreview()}
       csv={preview.source === 'csv' ? { candidates: preview.candidates, choices: preview.choices,
-        onChange: (column, choice) => setPreview(current => current?.source === 'csv'
-          ? { ...current, choices: { ...current.choices, [column]: choice } } : current) } : undefined}
+        onChange: changeCsvChoice } : undefined}
+      onSelectSet={(column, productId) => setPreview(current => current && ({
+        ...current, data: { ...current.data, releases: current.data.releases.map(release => release.column !== column ? release : {
+          ...release, moySkladProductId: productId || undefined,
+        }) },
+      }))}
       onSelect={(column, position, productId) => setPreview(current => current && ({
         ...current, data: { ...current.data, releases: current.data.releases.map(release => release.column !== column ? release : {
           ...release, items: release.items.map((item, index) => index === position ? { ...item, moySkladProductId: productId || undefined } : item),
@@ -416,18 +447,34 @@ export default function CompositionsPage() {
     }
   }
   const catalog = data.settings.moySkladCatalog
-  const productPicker = (category: 'drips' | 'sets', label: string, current?: string, itemId?: string) => {
-    if (!catalog || !selected || !unlocked || (itemId && !('sheetConnectionId' in selected))) return null
+  const excludedProducts = data.settings.moySkladExcludedProducts ?? []
+  const linkCompositionProduct = (productId: string, itemId?: string) => {
+    if (!selected || linkingProduct) return
+    setLinkingProduct(true)
+    void linkMoySkladComposition(selected.id, productId, itemId)
+      .then(() => toast.success('Товар Моего склада привязан'))
+      .catch((cause) => toast.error(errorMessage(cause, 'Не удалось привязать товар')))
+      .finally(() => setLinkingProduct(false))
+  }
+  const productPicker = (category: 'drips' | 'sets' | 'smols', label: string, current?: string, itemId?: string) => {
+    if (!catalog || !selected || !unlocked) return null
     return <ProductSelector label={label} category={category} products={catalog.products} value={current}
       disabled={linkingProduct} onChange={(product) => {
       if (!product || product.id === current || linkingProduct) return
-      setLinkingProduct(true)
-      void linkMoySkladComposition(selected.id, product.id, itemId)
-        .then(() => toast.success('Товар МоегоСклада привязан'))
-        .catch(cause => toast.error(errorMessage(cause, 'Не удалось привязать товар')))
-        .finally(() => setLinkingProduct(false))
-      }} />
+      linkCompositionProduct(product.id, itemId)
+    }} />
   }
+  const candidateButtons = (label: string, candidates: MoySkladProduct[], onChoose: (product: MoySkladProduct) => void) =>
+    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+      {candidates.map((candidate) => <Button key={candidate.id} type="button" size="sm" variant="secondary"
+        aria-pressed={false} disabled={linkingProduct} onClick={() => onChoose(candidate)}>{productOptionLabel(candidate)}</Button>)}
+    </div>
+  const selectedSetMatch = selected && !selected.moySkladProductId && catalog
+    ? matchMoySkladSet({
+      name: selected.name,
+      ...('sourceName' in selected && selected.sourceName ? { sourceName: selected.sourceName } : {}),
+    }, catalog, excludedProducts)
+    : undefined
   const source = (composition: (typeof compositions)[number]) => {
     if (!('sheetConnectionId' in composition)) return 'Ручной'
     if (composition.isDemo) return 'Демо'
@@ -455,34 +502,48 @@ export default function CompositionsPage() {
     {selected && capacity && !compositionEdit && !deleteOpen && <Modal title={selected.name} onClose={() => setSelectedId(undefined)} wide>
       <div className="grid gap-4">
         <div><p className="text-sm text-muted">{compositionKindLabel(selected.kind, data.settings)} / {source(selected)}</p><p>Можно собрать <strong>{selected.enabled ? capacity.maximum : '—'} наб.</strong></p></div>
-        {productPicker('sets', 'Готовый набор в МоёмСкладе', selected.moySkladProductId)}
+        {selected.moySkladProductId
+          ? productPicker('sets', 'Готовый набор в МоёмСкладе', selected.moySkladProductId)
+          : <div className="grid gap-2">
+              <p className="text-sm text-danger">Товар Моего склада не выбран</p>
+              {unlocked && catalog && selectedSetMatch && <>
+                {selectedSetMatch.status === 'ambiguous' && <p className="text-sm">Найдено несколько товаров в МоёмСкладе — выберите один</p>}
+                {selectedSetMatch.status === 'unique' && <p className="text-sm">Найден один товар в МоёмСкладе — подтвердите выбор</p>}
+                {selectedSetMatch.status === 'none' && <p className="text-sm">В МоёмСкладе не найдено</p>}
+                {selectedSetMatch.candidates.length > 0 && candidateButtons(`Кандидаты готового набора для «${selected.name}»`,
+                  selectedSetMatch.candidates, (product) => linkCompositionProduct(product.id))}
+                <ProductSelector label="Искать среди всех товаров" category="sets" products={catalog.products} value={undefined}
+                  disabled={linkingProduct} onChange={(product) => { if (product) linkCompositionProduct(product.id) }} />
+              </>}
+            </div>}
         <section><h3 className="mb-3 font-semibold">Ингредиенты и сток</h3>
           <ul className="composition-ingredients" role="list" aria-label="Позиции набора">{capacity.matches.map((match) => {
             const item = match.item
-            const unresolved = match.ambiguous || (!match.matched && !item.inventoryLotId)
+            const itemMatch = !item.moySkladProductId && catalog ? matchMoySkladItem(item, catalog, excludedProducts) : undefined
             return <li className="composition-ingredient" key={item.id}>
               <div>
                 <h4>{item.country}</h4>
                 <p className="composition-ingredient-name">{item.coffeeName}</p>
                 <div className="mt-2 text-sm text-muted">
                   <p>{item.quantityPerSet} пак. на набор · {match.available} доступно</p>
-                  {match.ambiguous ? <p className="text-danger">Нужно выбрать лот</p> : unresolved ? <p className="text-danger">Нет сопоставления со стоком</p> : <p>Партий на стоке: {match.lots.length}</p>}
+                  {item.moySkladProductId && match.available <= 0 && <p className="text-danger">Нет остатка по товару</p>}
                 </div>
               </div>
-              {unlocked && 'sheetConnectionId' in selected && <div className="grid gap-3 self-end">
-                <Field label="Лот на стоке">
-                  <Combobox ariaLabel={`Сопоставить ${item.coffeeName}`} value={item.inventoryLotId ?? ''} placeholder={unresolved ? 'Выбрать лот' : 'По названию'}
-                    options={data.lots.map((lot) => {
-                      const keys = data.lots.map((row) => exactCoffeeKey(row.country, row.name))
-                      const key = exactCoffeeKey(lot.country, lot.name)
-                      return { value: lot.id, label: `${lot.country} / ${lot.name}${keys.indexOf(key) !== keys.lastIndexOf(key) ? ` · ${formatDateRu(lot.roastDate)}` : ''}` }
-                    })}
-                    onChange={(lotId) => {
-                      if (lotId) void saveAlias(item.country, item.coffeeName, lotId).then(() => toast.success('Сопоставление сохранено')).catch((cause) => toast.error(errorMessage(cause, 'Не удалось сохранить сопоставление')))
-                    }} />
-                </Field>
-                {productPicker('drips', 'Дрип в МоёмСкладе', item.moySkladProductId, item.id)}
-              </div>}
+              {item.moySkladProductId
+                ? productPicker(moySkladItemCategory(item.formatId, catalog?.products), `Товар Моего склада: ${item.coffeeName}`, item.moySkladProductId, item.id)
+                : <div className="grid gap-2 self-end">
+                    <p className="text-sm text-danger">Товар Моего склада не выбран</p>
+                    {unlocked && catalog && itemMatch && <>
+                      {itemMatch.status === 'ambiguous' && <p className="text-sm">Найдено несколько товаров в МоёмСкладе — выберите один</p>}
+                      {itemMatch.status === 'unique' && <p className="text-sm">Найден один товар в МоёмСкладе — подтвердите выбор</p>}
+                      {itemMatch.status === 'none' && <p className="text-sm">В МоёмСкладе не найдено</p>}
+                      {itemMatch.candidates.length > 0 && candidateButtons(`Кандидаты товара для «${item.coffeeName}»`, itemMatch.candidates,
+                        (product) => linkCompositionProduct(product.id, item.id))}
+                      <ProductSelector label={`Искать среди всех товаров: ${item.coffeeName}`} category={moySkladItemCategory(item.formatId, catalog?.products)}
+                        products={catalog.products} value={undefined} disabled={linkingProduct}
+                        onChange={(product) => { if (product) linkCompositionProduct(product.id, item.id) }} />
+                    </>}
+                  </div>}
             </li>
           })}</ul>
         </section>

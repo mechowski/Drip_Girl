@@ -13,7 +13,7 @@ function admin(value = true) {
 }
 
 function item(id: string, formatId: FormatId, quantityPerSet: number, name = 'Руанда Перископ'): CompositionItem {
-  return { id, country: 'Руанда', coffeeName: name, formatId, quantityPerSet, inventoryLotId: `lot-${id}` }
+  return { id, country: 'Руанда', coffeeName: name, formatId, quantityPerSet }
 }
 
 async function produceFormat(name: string, formatId: 'smol30' | 'smol60', quantity: number, employeeId: string) {
@@ -104,23 +104,22 @@ describe('ручные составы СМОЛ: правила и единые �
     const employee = await addEmployee('Анна', 'Громова')
     const lotA = await produceFormat('Нгома', 'smol30', 12, employee.id)
     await produceFormat('Нгома', 'smol60', 12, employee.id)
-    await produceFormat('Поллунг', 'smol60', 12, employee.id)
+    const lotB = await produceFormat('Поллунг', 'smol60', 12, employee.id)
+    const ngoma = lotA.moySkladProductId!
+    const pollung = lotB.moySkladProductId!
 
-    const six60: CompositionItem[] = [{ id: 's6', country: 'Руанда', coffeeName: 'Нгома', formatId: 'smol60', quantityPerSet: 6 }]
+    const six60: CompositionItem[] = [{ id: 's6', country: 'Руанда', coffeeName: 'Нгома', formatId: 'smol60', quantityPerSet: 6, moySkladProductId: ngoma }]
     await addManualComposition('smol6', six60, await testCatalogProduct('Смол Нгома 60 ×6', 'sets'))
     const singleComp = (await db.manualCompositions.toArray())[0]
 
     const mixItems: CompositionItem[] = [
-      { id: 'm30', country: 'Руанда', coffeeName: 'Нгома', formatId: 'smol30', quantityPerSet: 3 },
-      { id: 'm60', country: 'Руанда', coffeeName: 'Поллунг', formatId: 'smol60', quantityPerSet: 3 },
+      { id: 'm30', country: 'Руанда', coffeeName: 'Нгома', formatId: 'smol30', quantityPerSet: 3, moySkladProductId: ngoma },
+      { id: 'm60', country: 'Руанда', coffeeName: 'Поллунг', formatId: 'smol60', quantityPerSet: 3, moySkladProductId: pollung },
     ]
     await addManualComposition('smolAssorti6', mixItems, await testCatalogProduct('Смол ассорти ×6', 'sets'))
     const mixComp = (await db.manualCompositions.toArray()).find((row) => row.id !== singleComp.id)!
 
-    // Создаём состав с явной привязкой к лотам Нгома/Поллунг, чтобы проверить списание конкретного стока.
-    const lotB = (await db.lots.toArray()).find((row) => row.name === 'Поллунг')!
-    const pinnedMix = mixItems.map((row) => ({ ...row, inventoryLotId: row.formatId === 'smol30' ? lotA.id : lotB.id }))
-    await updateManualComposition(mixComp.id, 'smolAssorti6', pinnedMix)
+    await updateManualComposition(mixComp.id, 'smolAssorti6', mixItems)
     const updatedMix = (await db.manualCompositions.get(mixComp.id))!
 
     const planId = await createAssemblyPlan([{ composition: singleComp, quantity: 2 }, { composition: updatedMix, quantity: 2 }])

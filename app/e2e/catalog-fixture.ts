@@ -32,3 +32,12 @@ export async function chooseCatalogProduct(scope: Page | Locator, label: string,
   await search.fill(name)
   await scope.getByRole('listbox', { name: label, exact: true }).getByRole('option', { name, exact: true }).click()
 }
+
+export async function choosePositionProduct(scope: Page | Locator, index: number, name: string) {
+  const label = `Товар Моего склада для позиции ${index}`
+  const search = scope.getByRole('combobox', { name: label + ', поиск', exact: true })
+  await search.click()
+  await search.fill(name)
+  await scope.getByRole('listbox', { name: label, exact: true }).getByRole('option', { name, exact: true }).click()
+  await expect(search).toHaveValue(name)
+}

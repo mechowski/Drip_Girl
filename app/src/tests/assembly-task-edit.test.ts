@@ -1,4 +1,4 @@
-import { createTestLot as createLot, testCatalogProduct } from './catalogFixture'
+import { createTestLot as createLot, fixtureProductId, testCatalogProduct } from './catalogFixture'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminSessionKey } from '@/domain/adminSession'
 import { allocateStock, taskDemands } from '@/domain/calculations'
@@ -20,8 +20,8 @@ async function prepare() {
   const productionTask = (await db.productionTasks.where('lotId').equals(lot.id).first())!
   await produce(productionTask.id, 20, employee.id)
   const set = await testCatalogProduct('Гуджи ×6', 'sets')
-  await addManualComposition('x6', [{ id: 'guji', country: lot.country, coffeeName: lot.name, inventoryLotId: lot.id, formatId: 'drip', quantityPerSet: 6 }], set)
-  const composition = (await db.manualCompositions.toArray()).find((row) => row.items.some((item) => item.inventoryLotId === lot.id))!
+  await addManualComposition('x6', [{ id: 'guji', country: lot.country, coffeeName: lot.name, moySkladProductId: lot.moySkladProductId, formatId: 'drip', quantityPerSet: 6 }], set)
+  const composition = (await db.manualCompositions.toArray()).find((row) => row.items.some((item) => item.moySkladProductId === lot.moySkladProductId))!
   return { employee, lot, productionTask, composition }
 }
 
@@ -87,11 +87,12 @@ describe('редактирование задания сборки', () => {
 
   it('требует подтверждения переназначения при изменении подтверждённого задания', async () => {
     const set = await testCatalogProduct('Гуджи ×6', 'sets')
-    await addManualComposition('x6', [{ id: 'guji', country: 'Эфиопия', coffeeName: 'Гуджи', formatId: 'drip', quantityPerSet: 6 }], set)
+    await addManualComposition('x6', [{ id: 'guji', country: 'Эфиопия', coffeeName: 'Гуджи', formatId: 'drip', quantityPerSet: 6, moySkladProductId: fixtureProductId('Гуджи') }], set)
     const composition = (await db.manualCompositions.toArray())[0]
     const stock: InventoryLot = {
       id: 'legacy-stock', sourceLotId: 'legacy-stock', productionTaskId: 'manufacture', country: 'Эфиопия', coffeeName: 'Гуджи',
       formatId: 'drip', purpose: 'x16', quantity: 20, reserved: 0, manufacturedAt: new Date().toISOString(), createdAt: new Date().toISOString(), inBU: false,
+      moySkladProductId: fixtureProductId('Гуджи'),
     }
     await db.inventory.add(stock)
     const planId = await createAssemblyPlan([{ composition, quantity: 1 }], planDate)
@@ -177,7 +178,7 @@ describe('редактирование задания сборки', () => {
     const productionTask = (await db.productionTasks.where('lotId').equals(lot.id).first())!
     await produce(productionTask.id, 4, employee.id)
     const set = await testCatalogProduct('Гуджи ×6', 'sets')
-    await addManualComposition('x6', [{ id: 'guji', country: lot.country, coffeeName: lot.name, inventoryLotId: lot.id, formatId: 'drip', quantityPerSet: 6 }], set)
+    await addManualComposition('x6', [{ id: 'guji', country: lot.country, coffeeName: lot.name, moySkladProductId: lot.moySkladProductId, formatId: 'drip', quantityPerSet: 6 }], set)
     const composition = (await db.manualCompositions.toArray())[0]
     const planId = await createAssemblyPlan([{ composition, quantity: 2 }], planDate)
     const task = (await db.assemblyTasks.where('planId').equals(planId).first())!

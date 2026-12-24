@@ -14,7 +14,7 @@ export {
   toggleEmployee, updateProductionCalendar, warnAdmin, clearDemoData, seedDemoData,
 } from '../src/persistence/repository'
 export {
-  addManualComposition, deleteComposition, linkMoySkladComposition, saveAlias, saveImportedCompositions,
+  addManualComposition, deleteComposition, linkMoySkladComposition, saveImportedCompositions,
   toggleComposition, updateImportedComposition, updateManualComposition,
 } from '../src/persistence/compositions'
 export { saveCsvCompositions } from '../src/persistence/compositions'

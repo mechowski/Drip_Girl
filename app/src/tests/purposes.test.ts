@@ -114,7 +114,7 @@ describe('назначения: ключи, переименование и ми
     await produce(task.id, 20, employee.id)
     const assemblyTask = {
       id: 'assembly', planId: 'plan', compositionId: 'composition', compositionKind: 'x16',
-      compositionSnapshot: [{ id: 'item', country: lot.country, coffeeName: lot.name, inventoryLotId: lot.id, formatId: 'drip', quantityPerSet: 4 }],
+      compositionSnapshot: [{ id: 'item', country: lot.country, coffeeName: lot.name, moySkladProductId: lot.moySkladProductId, formatId: 'drip', quantityPerSet: 4 }],
       name: 'Коллекция ×16', plannedQuantity: 1, completedQuantity: 0, status: 'confirmed', productionDate: '2025-10-09',
       createdAt: new Date().toISOString(),
     } as AssemblyTask

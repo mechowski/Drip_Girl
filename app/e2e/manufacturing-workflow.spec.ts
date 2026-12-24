@@ -1,8 +1,8 @@
-import { chooseCatalogProduct, seedCatalog } from './catalog-fixture'
+import { chooseCatalogProduct, choosePositionProduct, seedCatalog } from './catalog-fixture'
 import { goTo, openProduction } from './navigation'
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
-import type { AssemblyReport, AssemblyTask, BackupData, Employee, InventoryLot, InventoryTransaction, StockReservation } from '../src/domain/types'
+import type { AssemblyReport, AssemblyTask, BackupData, Employee, ImportedComposition, InventoryLot, InventoryTransaction, StockReservation } from '../src/domain/types'
 
 test.use({ reducedMotion: 'reduce' })
 
@@ -156,20 +156,28 @@ test('производственный цикл с нуля: выпуск, FIFO,
     await page.getByRole('button', { name: /Все составы/ }).click()
     await page.getByRole('button', { name: `Открыть состав ${sourceSetName}` }).click()
     const composition = page.getByRole('dialog', { name: sourceSetName })
-    await expect(composition.getByText(/Нет сопоставления/)).toBeVisible()
-    await composition.getByRole('combobox', { name: 'Сопоставить Гуджи (экспорт)', exact: true }).click()
-    await composition.getByRole('listbox', { name: 'Сопоставить Гуджи (экспорт)', exact: true }).getByRole('option', { name: lotLabel(lots[0]) }).click()
-    await expect(composition.getByText(/Нет сопоставления/)).toHaveCount(0)
+    await expect(composition.getByText('Товар Моего склада не выбран').first()).toBeVisible()
+    const itemSearch = composition.getByRole('combobox', { name: 'Искать среди всех товаров: Гуджи (экспорт), поиск', exact: true })
+    await itemSearch.fill('Гуджи')
+    await composition.getByRole('listbox', { name: 'Искать среди всех товаров: Гуджи (экспорт)', exact: true })
+      .getByRole('option', { name: 'Гуджи', exact: true }).click()
+    await expect(page.getByText('Товар Моего склада привязан')).toBeVisible()
     await expect(composition.getByText('10 наб.', { exact: true })).toBeVisible()
-    await chooseCatalogProduct(composition, 'Готовый набор в МоёмСкладе', setName)
+    const setSearch = composition.getByRole('combobox', { name: 'Искать среди всех товаров, поиск', exact: true })
+    await setSearch.fill(setName)
+    await composition.getByRole('listbox', { name: 'Искать среди всех товаров', exact: true })
+      .getByRole('option', { name: setName, exact: true }).click()
     const namedComposition = page.getByRole('dialog', { name: setName })
     await expect(namedComposition).toBeVisible()
     await namedComposition.getByRole('button', { name: 'Закрыть' }).click()
     for (const name of [secondSetName, thirdSetName]) {
       await page.getByRole('button', { name: `Открыть состав ${name}` }).click()
       const other = page.getByRole('dialog', { name })
-      await chooseCatalogProduct(other, 'Готовый набор в МоёмСкладе', name)
       await expect(other.getByRole('combobox', { name: 'Готовый набор в МоёмСкладе, поиск' })).toHaveValue(name)
+      for (const lot of lots) {
+        await expect(other.getByRole('combobox', { name: `Товар Моего склада: ${lot.name}, поиск`, exact: true }))
+          .toHaveValue(lot.name)
+      }
       await other.getByRole('button', { name: 'Закрыть' }).click()
     }
 
@@ -352,7 +360,12 @@ test('производственный цикл с нуля: выпуск, FIFO,
     expect(reservations.filter((entry) => entry.status === 'active').reduce((sum, entry) => sum + entry.quantity - entry.consumedQuantity, 0)).toBe(16)
     expect(tasks).toContainEqual(expect.objectContaining({ name: setName, status: 'transferred', productionDate: '2025-10-10', completedQuantity: 3 }))
     expect(data.dailyReports).toHaveLength(1)
-    expect(data.aliases).toHaveLength(1)
+    expect(data.aliases).toHaveLength(0)
+    const savedCompositions = data.importedCompositions as ImportedComposition[]
+    expect(savedCompositions).toHaveLength(3)
+    expect(savedCompositions.every((composition) => composition.moySkladProductId
+      && composition.items.every((item) => item.moySkladProductId && !('inventoryLotId' in item)))).toBe(true)
+    expect(savedCompositions.find((composition) => composition.name === setName)?.items[0].moySkladProductId).toBeTruthy()
 
     await goTo(page, 'Сотрудники')
     const temporaryEmployee = { last: 'Временный', first: 'Сотрудник' }
@@ -449,8 +462,7 @@ test('согласует выпуск для резерва и закрывае�
   await page.getByRole('button', { name: 'Ручной состав' }).click()
   await page.getByRole('combobox', { name: 'Тип', exact: true }).selectOption('limit')
   await chooseCatalogProduct(page, 'Готовый набор в МоёмСкладе', lot.name)
-  await page.getByRole('combobox', { name: 'Лот состава 1', exact: true }).click()
-  await page.getByRole('listbox', { name: 'Лот состава 1', exact: true }).getByRole('option', { name: lotLabel(lot) }).click()
+  await choosePositionProduct(page, 1, lot.name)
   await page.getByLabel('Пакетов в наборе 1', { exact: true }).fill('6')
   await page.getByRole('button', { name: 'Сохранить состав' }).click()
   await expect(page.getByText('Состав сохранён')).toBeVisible()

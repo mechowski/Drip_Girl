@@ -1,11 +1,11 @@
 import { testCatalogProduct } from './catalogFixture'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { compositionCapacity } from '@/domain/calculations'
-import { localCsvName, resolveCoffeeAlias, validateManualComposition } from '@/domain/compositions'
-import type { AssemblyTask, CoffeeAlias, CompositionItem, InventoryLot, SheetConnection } from '@/domain/types'
+import { localCsvName, validateManualComposition } from '@/domain/compositions'
+import type { AssemblyTask, CompositionItem, InventoryLot, SheetConnection } from '@/domain/types'
 import { listPublicSheets, parseCompositionSheet, parsePublicSheetList, spreadsheetId } from '@/integrations/googleSheets'
 import { isSheetRefreshDue, refreshPublicSheets } from '@/integrations/sheetSync'
-import { addManualComposition, deleteComposition, saveAlias, saveCsvCompositions, toggleComposition, updateImportedComposition, updateManualComposition } from '@/persistence/compositions'
+import { addManualComposition, deleteComposition, linkMoySkladComposition, saveCsvCompositions, toggleComposition, updateImportedComposition, updateManualComposition } from '@/persistence/compositions'
 import { db } from '@/persistence/db'
 
 const url = 'https://docs.google.com/spreadsheets/d/test_document/edit#gid=1'
@@ -20,11 +20,11 @@ const csv = (count: number, names = ['Утренний', 'Вечерний'], ch
 }
 
 function coffee(name: string, quantityPerSet: number, formatId: CompositionItem['formatId'] = 'drip'): CompositionItem {
-  return { id: name, country: 'Страна', coffeeName: name, formatId, quantityPerSet, inventoryLotId: name }
+  return { id: name, country: 'Страна', coffeeName: name, formatId, quantityPerSet, moySkladProductId: `product-${name}` }
 }
 
 function stock(item: CompositionItem, quantity: number, reserved = 0): InventoryLot {
-  return { id: item.id, sourceLotId: item.id, productionTaskId: 'task', country: item.country, coffeeName: item.coffeeName, formatId: item.formatId, purpose: 'x6', quantity, reserved, manufacturedAt: '2026-01-01T00:00:00Z', createdAt: '2026-01-01T00:00:00Z', inBU: false }
+  return { id: item.id, sourceLotId: item.id, productionTaskId: 'task', moySkladProductId: item.moySkladProductId, country: item.country, coffeeName: item.coffeeName, formatId: item.formatId, purpose: 'x6', quantity, reserved, manufacturedAt: '2026-01-01T00:00:00Z', createdAt: '2026-01-01T00:00:00Z', inBU: false }
 }
 
 beforeEach(async () => {
@@ -68,7 +68,7 @@ describe('Чтение опубликованных листов и структ
   })
 })
 
-describe('Импорт, последняя рабочая версия и локальные псевдонимы', () => {
+describe('Импорт и последняя рабочая версия', () => {
   it('применяет действия CSV атомарно и сохраняет связь, пропущенный набор и источник', async () => {
     const connection = { id: 'local-csv', url: localCsvName, selectedSheets: [] }
     const [existing, skipped] = parseCompositionSheet(csv(4), '×16', connection.id)
@@ -85,7 +85,7 @@ describe('Импорт, последняя рабочая версия и лок
     expect(await db.sheetConnections.get(connection.id)).toEqual(connection)
 
     const apply = () => saveCsvCompositions(connection, connection, [
-      { action: 'update', targetId: existing.id, composition: update },
+      { action: 'update', targetId: existing.id, composition: { ...update, moySkladProductId: linked.moySkladProductId } },
       { action: 'add', composition: added },
       { action: 'skip', composition: skipped },
     ])
@@ -132,7 +132,7 @@ describe('Импорт, последняя рабочая версия и лок
     expect((await db.sheetConnections.get(expected.id))?.lastError).toBeUndefined()
   })
 
-  it('сохраняет локальные правки и удаление состава после обновления таблицы', async () => {
+  it('применяет актуальные позиции таблицы и сохраняет удаление состава после обновления', async () => {
     const connection = { ...standardSheets, selectedSheets: ['×16::1'] }
     vi.stubGlobal('fetch', vi.fn(async () => new Response(csv(4))))
     await refreshPublicSheets(connection, null)
@@ -142,37 +142,36 @@ describe('Импорт, последняя рабочая версия и лок
     await deleteComposition(removed.id, true)
     const expected = (await db.sheetConnections.get(connection.id))!
     await refreshPublicSheets(expected, expected)
-    expect(await db.importedCompositions.get(edited.id)).toMatchObject({ name: edited.name, items })
+    const refreshed = await db.importedCompositions.get(edited.id)
+    expect(refreshed?.name).toBe(edited.name)
+    expect(refreshed?.items.map((item) => item.coffeeName)).toEqual(['Лот 1', 'Лот 2', 'Лот 3', 'Лот 4'])
     expect(await db.importedCompositions.get(removed.id)).toMatchObject({ removed: true, enabled: false })
     expect(await db.importedCompositions.count()).toBe(2)
   })
 
-  it('блокирует только несопоставленный состав и повторно применяет сохранённый псевдоним', async () => {
+  it('подставляет уникальные товары при фоновом обновлении, предупреждает о невыбранной позиции и закрывает предупреждение после выбора', async () => {
     const connection = { ...standardSheets, selectedSheets: ['×16::1'] }
-    const changed = csv(4).replace('Страна 1 / Лот 1', 'Имя из импорта / Нужна замена')
+    const setProduct = await testCatalogProduct('Утренний', 'sets')
+    const lot2 = await testCatalogProduct('Дрип Страна 1 Лот 2', 'drips')
+    const lot3 = await testCatalogProduct('Дрип Страна 1 Лот 3', 'drips')
+    const lot4 = await testCatalogProduct('Дрип Страна 1 Лот 4', 'drips')
+    const replacement = await testCatalogProduct('Дрип Замена', 'drips')
+    const changed = csv(4, ['Утренний']).replace('Страна 1 / Лот 1', 'Страна 1 / Нужна замена')
     vi.stubGlobal('fetch', vi.fn(async () => new Response(changed)))
-    for (const [column, index] of [[1, 2], [1, 3], [1, 4], [2, 1], [2, 2], [2, 3], [2, 4], [3, 1]]) {
-      const country = `Страна ${column}`
-      const name = `Лот ${index}`
-      const source = `source-${column}-${index}`
-      await db.lots.add({ id: source, country, name, roastDate: '2026-11-01', weightKg: 1, degassingDays: 3, createdAt: '2026-11-01' })
-      await db.inventory.add(stock({ id: source, country, coffeeName: name, formatId: 'drip', quantityPerSet: 4 }, 32))
-    }
     await refreshPublicSheets(connection, null)
-    const compositions = await db.importedCompositions.toArray()
-    const missing = compositions.find((entry) => entry.name === 'Утренний')!
-    const valid = compositions.find((entry) => entry.name === 'Вечерний')!
-    const inventory = await db.inventory.toArray()
-    expect(compositionCapacity(missing.items, inventory).maximum).toBe(0)
-    expect(compositionCapacity(valid.items, inventory).maximum).toBe(8)
-    expect(await db.warnings.where('type').equals('unmatched').first()).toMatchObject({ compositionId: missing.id, read: false })
-    await saveAlias('  имя из импорта ', 'НУЖНА  ЗАМЕНА', 'source-3-1')
-    const expected = (await db.sheetConnections.get(connection.id))!
-    await refreshPublicSheets(expected, expected)
-    const after = (await db.importedCompositions.get(missing.id))!
-    expect(after.items[0].inventoryLotId).toBe('source-3-1')
-    expect(compositionCapacity(after.items, inventory).maximum).toBe(8)
-    expect(await db.warnings.where('type').equals('unmatched').first()).toMatchObject({ read: true })
+    const saved = (await db.importedCompositions.toArray())[0]
+    expect(saved).toMatchObject({ name: 'Утренний', moySkladProductId: setProduct })
+    expect(saved.items.map((item) => item.moySkladProductId)).toEqual([undefined, lot2, lot3, lot4])
+    expect(saved.items.every((item) => !('inventoryLotId' in item))).toBe(true)
+    const warning = await db.warnings.where('type').equals('unmatched').filter((item) => item.compositionId === saved.id).first()
+    expect(warning).toMatchObject({ read: false, message: expect.stringContaining('Нужна замена') })
+    expect(compositionCapacity(saved.items, [])).toMatchObject({ maximum: 0, valid: false })
+
+    await linkMoySkladComposition(saved.id, replacement, saved.items[0].id)
+    const updated = (await db.importedCompositions.get(saved.id))!
+    expect(updated.items[0]).toMatchObject({ moySkladProductId: replacement, coffeeName: 'Дрип Замена', country: 'МойСклад' })
+    expect(updated.items[0]).not.toHaveProperty('inventoryLotId')
+    expect(await db.warnings.get(warning!.id)).toMatchObject({ read: true })
   })
 
   it('отклоняет устаревшее обновление, если другая вкладка уже сохранила снимок', async () => {
@@ -197,15 +196,6 @@ describe('Импорт, последняя рабочая версия и лок
     expect(isSheetRefreshDue({ ...standardSheets, url: 'Локальный CSV' }, moment)).toBe(false)
   })
 
-  it('даёт приоритет точной записи псевдонима при конфликтующей нормализации ё/е', () => {
-    const aliases: CoffeeAlias[] = [
-      { id: '1', importedCountry: 'Страна', importedName: 'Ёлка', inventoryLotId: 'first', createdAt: '2026-11-18' },
-      { id: '2', importedCountry: 'Страна', importedName: 'Елка', inventoryLotId: 'second', createdAt: '2026-11-18' },
-    ]
-    expect(resolveCoffeeAlias(coffee('Ёлка', 4), aliases)).toBe('first')
-    expect(resolveCoffeeAlias(coffee(' елка ', 4), aliases)).toBe('second')
-    expect(resolveCoffeeAlias(coffee(' елка ', 4), aliases.slice(0, 1))).toBe('first')
-  })
 })
 
 describe('Ручные составы', () => {
@@ -224,7 +214,7 @@ describe('Ручные составы', () => {
   })
 
   it('сохраняет название исходного лота для демонстрационных ×6 и Мега ×6', async () => {
-    const source = { ...coffee('Перископ Мармелада', 6), country: 'Бразилия', inventoryLotId: undefined }
+    const source = { ...coffee('Перископ Мармелада', 6), country: 'Бразилия' }
     await addManualComposition('x6', [source], true)
     await addManualComposition('mega6', [{ ...source, formatId: 'mega' }], true)
     const compositions = await db.manualCompositions.toArray()

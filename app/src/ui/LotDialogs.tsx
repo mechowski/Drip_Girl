@@ -233,9 +233,6 @@ export function LotDetailsDialog({ lotId, onClose }: { lotId: string; onClose: (
   const hasActivity = lotHasProductionActivity(selectedTasks,
     data.productionEntries.some((entry) => entry.lotId === selectedLot.id),
     data.inventory.some((item) => item.sourceLotId === selectedLot.id))
-  const linkedComposition = selectedLot && [...data.manualCompositions, ...data.importedCompositions]
-    .find(({ items }) => items.some((item) => item.inventoryLotId === selectedLot.id))
-
   const remove = async () => {
     if (!unlocked || !selectedLot || busy) return
     setBusy(true)
@@ -286,10 +283,9 @@ export function LotDetailsDialog({ lotId, onClose }: { lotId: string; onClose: (
         </details>
         {unlocked && <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => setEditing(true)}>Редактировать лот</Button>
-          <Button variant="danger" disabled={hasActivity || Boolean(linkedComposition)} onClick={() => setDeleteOpen(true)}>Удалить лот</Button>
+          <Button variant="danger" disabled={hasActivity} onClick={() => setDeleteOpen(true)}>Удалить лот</Button>
         </div>}
         {unlocked && hasActivity && <p className="text-sm text-muted">Удаление недоступно: у лота есть производственные операции или партии на стоке.</p>}
-        {unlocked && !hasActivity && linkedComposition && <p className="text-sm text-muted">Для удаления сначала замените лот в составе «{linkedComposition.name}».</p>}
       </div>
     </Modal>}
     {unlocked && deleteOpen && <Modal title="Удалить лот?" onClose={() => { if (!busy) setDeleteOpen(false) }}>

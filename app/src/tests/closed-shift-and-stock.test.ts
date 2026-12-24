@@ -50,7 +50,7 @@ describe('правка выпуска и сборки в закрытой сме
     const { lot, employee, task } = await testLot()
     await produce(task.id, 40, employee.id)
     const composition: ManualComposition = { id: 'limit', name: 'Гуджи', kind: 'limit', createdAt: time(9).toISOString(), enabled: true,
-      items: [{ id: 'guji', country: lot.country, coffeeName: lot.name, inventoryLotId: lot.id, formatId: 'drip', quantityPerSet: 1 }] }
+      items: [{ id: 'guji', country: lot.country, coffeeName: lot.name, moySkladProductId: lot.moySkladProductId, formatId: 'drip', quantityPerSet: 1 }] }
     await db.manualCompositions.put(composition)
     const plan = await createAssemblyPlan([{ composition, quantity: 35 }], day)
     const assembly = (await db.assemblyTasks.where('planId').equals(plan).first())!
@@ -97,7 +97,7 @@ describe('снимок остатков МоегоСклада', () => {
     expect(await sumStock()).toBe(120)
     expect(await db.productionEntries.get(entry.id)).toMatchObject({ moySkladApplied: true })
     const composition: ManualComposition = { id: 'x6', name: 'Гуджи', kind: 'x6', createdAt: time(9).toISOString(), enabled: true,
-      items: [{ id: 'guji', country: lot.country, coffeeName: lot.name, inventoryLotId: lot.id, formatId: 'drip', quantityPerSet: 6 }] }
+      items: [{ id: 'guji', country: lot.country, coffeeName: lot.name, moySkladProductId: lot.moySkladProductId, formatId: 'drip', quantityPerSet: 6 }] }
     await db.manualCompositions.put(composition)
     const plan = await createAssemblyPlan([{ composition, quantity: 1 }], day)
     const assembly = (await db.assemblyTasks.where('planId').equals(plan).first())!

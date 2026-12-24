@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { addDays } from 'date-fns'
+import { fixtureProductId } from './catalogFixture'
 import { buildProductionTasks, compositionCapacity, distributeAllocationWeights, plannedOutput, remainingCoffee, validateAllocations } from '@/domain/calculations'
 import { dayKey, isWorkingDay, nextWorkingDay, parseCalendarSource, previousWorkingDay, scheduleDegassing } from '@/domain/calendar'
 import { DEFAULT_SETTINGS, type CompositionItem, type InventoryLot } from '@/domain/types'
 import { parseCompositionSheet, parseCsv } from '@/integrations/googleSheets'
 
-const item = (name: string, quantityPerSet: number): CompositionItem => ({ id: name, country: 'Страна', coffeeName: name, formatId: 'drip', quantityPerSet })
-const stock = (name: string, quantity: number, reserved = 0): InventoryLot => ({ id: name, sourceLotId: name, productionTaskId: 't', country: 'Страна', coffeeName: name, formatId: 'drip', purpose: 'x16', quantity, reserved, manufacturedAt: '2026-01-01T00:00:00Z', createdAt: '2026-01-01T00:00:00Z', inBU: false })
+const item = (name: string, quantityPerSet: number): CompositionItem => ({ id: name, country: 'Страна', coffeeName: name, formatId: 'drip', quantityPerSet, moySkladProductId: fixtureProductId(name) })
+const stock = (name: string, quantity: number, reserved = 0): InventoryLot => ({ id: name, sourceLotId: name, productionTaskId: 't', country: 'Страна', coffeeName: name, formatId: 'drip', purpose: 'x16', quantity, reserved, manufacturedAt: '2026-01-01T00:00:00Z', createdAt: '2026-01-01T00:00:00Z', inBU: false, moySkladProductId: fixtureProductId(name) })
 
 describe('производственные расчёты', () => {
   it.each([[0.0121, 12.1, 1000], [0.022, 22, 1000], [0.035, 3.5, 100], [0.07, 7, 100]])('коэффициент %s и округление вниз', (coefficient, weight, result) => {

@@ -4,6 +4,7 @@ import { dayKey, nextWorkingDay, scheduleDegassing } from '@/domain/calendar'
 import { buildProductionTasks, lotHasProductionActivity, matchesTaskAllocation, nowIso, productionScheduleWarning, sameSchedule, uid } from '@/domain/calculations'
 import { isSingleLotSet, moySkladSetName, singleLotSetName } from '@/domain/compositions'
 import { backupEnvelope, rowSchemas } from './backupSchema'
+import { migrateCompositionLinks } from './migrations'
 import { DEFAULT_SETTINGS, SCHEMA_VERSION, type AdminAdjustment, type AppSettings, type AssemblyPlan, type AssemblyReport, type AssemblyTask, type AuditEvent, type BackupData, type CoffeeAlias, type CoffeeLot, type DailyReport, type Employee, type ExpectedReservation, type ImportedComposition, type InventoryLot, type InventoryTransaction, type LotAllocation, type ManualComposition, type ProductionDay, type ProductionEntry, type ProductionTask, type SheetConnection, type StockReservation, type Warning } from '@/domain/types'
 import { migrateLegacyPurposes } from '@/domain/purposes'
 import { completeMoySkladSources } from '@/domain/moySkladSources'
@@ -122,6 +123,20 @@ export class DripGirlDB extends Dexie {
     this.version(11).stores({}).upgrade(async (transaction) => {
       const table = transaction.table('settings')
       await table.put(normalizeSettings(await table.get('settings')))
+    })
+    this.version(12).stores({}).upgrade(async (transaction) => {
+      const settings = normalizeSettings(await transaction.table<AppSettings>('settings').get('settings'))
+      const migrated = migrateCompositionLinks({
+        settings,
+        lots: await transaction.table<CoffeeLot>('lots').toArray(),
+        manualCompositions: await transaction.table<ManualComposition>('manualCompositions').toArray(),
+        importedCompositions: await transaction.table<ImportedComposition>('importedCompositions').toArray(),
+        assemblyTasks: await transaction.table<AssemblyTask>('assemblyTasks').toArray(),
+      })
+      await transaction.table('manualCompositions').bulkPut(migrated.manualCompositions)
+      await transaction.table('importedCompositions').bulkPut(migrated.importedCompositions)
+      await transaction.table('assemblyTasks').bulkPut(migrated.assemblyTasks)
+      await transaction.table('settings').put(settings)
     })
     this.on('populate', () => this.settings.add(DEFAULT_SETTINGS))
   }
@@ -332,6 +347,18 @@ export function prepareBackup(input: unknown): BackupData['data'] {
     const name = moySkladSetName(composition, settings.moySkladCatalog)
     return name === undefined ? withSingleLotName(composition) : { ...composition, name }
   })
+  if (backup.schemaVersion < 12) {
+    const migrated = migrateCompositionLinks({
+      settings,
+      lots: data.lots as CoffeeLot[],
+      manualCompositions: data.manualCompositions as ManualComposition[],
+      importedCompositions: data.importedCompositions as ImportedComposition[],
+      assemblyTasks: data.assemblyTasks as AssemblyTask[],
+    })
+    data.manualCompositions = migrated.manualCompositions
+    data.importedCompositions = migrated.importedCompositions
+    data.assemblyTasks = migrated.assemblyTasks
+  }
   data.settings = [settings]
 
   return data

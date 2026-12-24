@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { chooseCatalogProduct, seedCatalog } from './catalog-fixture'
+import { chooseCatalogProduct, choosePositionProduct, seedCatalog } from './catalog-fixture'
 import { goTo, openProduction } from './navigation'
 
 test.use({ reducedMotion: 'reduce' })
@@ -47,14 +47,6 @@ async function produce(page: Page, lotName: string, quantity: number, purposeLab
   if (await writeOff.isVisible()) await writeOff.getByRole('button', { name: 'Не списывать' }).click()
 }
 
-async function chooseLot(page: Page, index: number, name: string) {
-  const combo = page.getByRole('combobox', { name: `Лот состава ${index}`, exact: true })
-  await combo.click()
-  await combo.fill(name)
-  await combo.press('Enter')
-  await expect(combo).toHaveValue(new RegExp(name))
-}
-
 test('переименованные в админке теги одинаковы в лотах, составах, сборке и выработке', async ({ page }) => {
   test.setTimeout(120_000)
   const errors: string[] = []
@@ -95,7 +87,7 @@ test('переименованные в админке теги одинаков
   expect(typeTexts).toContain('Смол ассорти ×6')
   await typeSelect.selectOption('limit')
   await expect(typeSelect.locator('option:checked')).toHaveText('Лимитка')
-  await chooseLot(page, 1, 'Лимит дрип')
+  await choosePositionProduct(page, 1, 'Лимит дрип')
   await chooseCatalogProduct(page, 'Готовый набор в МоёмСкладе', 'Набор тег')
   await page.getByRole('button', { name: 'Сохранить состав' }).click()
   await expect(page.getByText('Состав сохранён').last()).toBeVisible()
@@ -170,11 +162,11 @@ test('Смол ×6 и Смол ассорти ×6 создаются, привя
   await expect(formatSelect).toHaveValue('smol30')
   expect(await formatSelect.locator('option').allTextContents()).toEqual(['СМОЛ 30 г', 'СМОЛ 60 г'])
 
-  await chooseLot(page, 1, 'Смол А')
+  await choosePositionProduct(page, 1, 'Смол А')
   await formatSelect.selectOption('smol60')
-  // Лот Смол А не имеет стока 60 г — выбор сбрасывается и доступен только сток 60 г.
-  await expect(page.getByRole('combobox', { name: 'Лот состава 1', exact: true })).toHaveValue('')
-  await chooseLot(page, 1, 'Смол Б')
+  // Смена формата не сбрасывает товар МС; для стока 60 г администратор выбирает Смол Б.
+  await expect(page.getByRole('combobox', { name: 'Товар Моего склада для позиции 1, поиск', exact: true })).toHaveValue('Смол А')
+  await choosePositionProduct(page, 1, 'Смол Б')
   await chooseCatalogProduct(page, 'Готовый набор в МоёмСкладе', 'Набор Смол 6')
   await page.getByRole('button', { name: 'Сохранить состав' }).click()
   await expect(page.getByText('Состав сохранён').last()).toBeVisible()
@@ -193,22 +185,22 @@ test('Смол ×6 и Смол ассорти ×6 создаются, привя
   await expect(saveButton).toBeDisabled()
 
   await chooseCatalogProduct(page, 'Готовый набор в МоёмСкладе', 'Набор Смол ассорти')
-  await chooseLot(page, 1, 'Смол А')
+  await choosePositionProduct(page, 1, 'Смол А')
   await page.getByLabel('Пакетов в наборе 1', { exact: true }).fill('2')
   await expect(page.getByRole('status').filter({ hasText: 'В наборе' })).toContainText('В наборе 5 из 6 пакетов')
   await expect(saveButton).toBeDisabled()
 
   await page.getByLabel('Формат состава 2', { exact: true }).selectOption('smol60')
-  await chooseLot(page, 2, 'Смол Б')
+  await choosePositionProduct(page, 2, 'Смол Б')
   await page.getByLabel('Пакетов в наборе 2', { exact: true }).fill('4')
   await expect(page.getByRole('status').filter({ hasText: 'В наборе' })).toHaveText('В наборе 6 из 6 пакетов')
   await expect(saveButton).toBeEnabled()
 
   // Пустая добавленная строка и сумма 7 блокируют кнопку, удаление строки возвращает сумму 6.
   await page.getByRole('button', { name: 'Добавить позицию' }).click()
-  await expect(page.getByRole('combobox', { name: 'Лот состава 3', exact: true })).toHaveAttribute('placeholder', 'Название или страна')
+  await expect(page.getByRole('combobox', { name: 'Товар Моего склада для позиции 3, поиск', exact: true })).toHaveAttribute('placeholder', 'Название или артикул')
   await expect(saveButton).toBeDisabled()
-  await chooseLot(page, 3, 'Смол Б')
+  await choosePositionProduct(page, 3, 'Смол Б')
   await expect(saveButton).toBeDisabled()
   await page.getByRole('button', { name: 'Удалить позицию 3' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'В наборе' })).toHaveText('В наборе 6 из 6 пакетов')

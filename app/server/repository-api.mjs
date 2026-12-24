@@ -73,7 +73,6 @@ export function createRepositoryApi({ pool, repository, store, origin, passwordl
     addManualComposition: [3, true],
     updateManualComposition: [3, true],
     updateImportedComposition: [2, true],
-    saveAlias: [3, true],
     saveImportedCompositions: [4, true],
     saveCsvCompositions: [3, true],
     toggleComposition: [2, true],
