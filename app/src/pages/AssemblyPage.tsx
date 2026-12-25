@@ -77,14 +77,14 @@ export default function AssemblyPage() {
   }
   const allCompositions: Composition[] = [...data.importedCompositions, ...data.manualCompositions]
   const compositions = allCompositions.filter((item) => item.enabled)
-  const availableGroups = groupCompositions(compositions)
+  const availableGroups = groupCompositions(compositions, data.settings.purposes)
   const planEntries = plan.map((entry) => ({ ...entry, quantity: Number(quantities[entry.composition.id] ?? 1) }))
   const canSavePlan = planEntries.length > 0 && planEntries.every(({ quantity }) => isPlanQuantity(quantity))
   // Черновики плана (pending/draft) живут во вкладке «План», а «Задания» —
   // только подтверждённые и завершённые работы. Отменённые видит только админ.
   const visibleTasks = data.assemblyTasks.filter(({ status }) => !['pending', 'draft'].includes(status) && (unlocked || status !== 'cancelled'))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-  const groupedTasks = groupAssemblyTasks(visibleTasks, { compositions: allCompositions })
+  const groupedTasks = groupAssemblyTasks(visibleTasks, { compositions: allCompositions, purposes: data.settings.purposes })
 
   async function submit(action: () => Promise<void>) {
     if (busy) return
@@ -355,7 +355,7 @@ export default function AssemblyPage() {
         if (!pendingTasks.length) return null
         const demands = taskDemands(pendingTasks)
         const preview = previewAssemblyReservation(pendingTasks, { ...data, inventory }, item.date, today)
-        const groupedPlan = groupAssemblyTasks(planTasks, { compositions: allCompositions })
+        const groupedPlan = groupAssemblyTasks(planTasks, { compositions: allCompositions, purposes: data.settings.purposes })
         const renderDraftTask = (task: AssemblyTask) => {
           const remaining = task.plannedQuantity - task.completedQuantity
           const cancelled = task.status === 'cancelled'

@@ -79,7 +79,7 @@ describe('groupAssemblyTasks: единая группировка заданий
 
     expect(grouped.groups.map(({ kind }) => kind)).toEqual(COMPOSITION_GROUP_ORDER)
     expect(grouped.groups.map(({ label }) => label)).toEqual([
-      '×6', '×6 МЕГА', '×16', '×30', 'Подписка', 'Лимита', 'Смол ×6', 'Смол ассорти ×6', 'Другое',
+      '×6', '×6 МЕГА', '×16', '×30', 'Подписка', 'Лимитка', 'Смол ×6', 'Смол ассорти ×6', 'Другое',
     ])
     expect(grouped.groups.at(-1)?.tasks.map(({ id }) => id)).toEqual(['other'])
   })

@@ -16,7 +16,7 @@ const STANDARD_PURPOSES: Array<{ key: string; name: string; legacy: string[] }> 
   { key: 'stm', name: 'СТМ', legacy: ['СТМ', 'стм'] },
   { key: 'mega', name: 'Мега', legacy: ['Мега', 'мега'] },
   { key: 'subscription', name: 'Подписка', legacy: ['Подписка', 'подписка'] },
-  { key: 'limit', name: 'Лимита', legacy: ['Лимита', 'лимита'] },
+  { key: 'limit', name: 'Лимитка', legacy: ['Лимита', 'Лимитка'] },
   { key: 'smol30', name: '30 г', legacy: ['30 г', '30г'] },
   { key: 'smol60', name: '60 г', legacy: ['60 г', '60г'] },
 ]
@@ -44,7 +44,9 @@ export function resolvePurposeKey(purposes: readonly PurposeDefinition[], value:
   if (purposes.some((item) => item.key === trimmed)) return trimmed
   if (trimmed === 'МойСклад' || trimmed === EXTERNAL_STOCK_PURPOSE) return EXTERNAL_STOCK_PURPOSE
   const normalized = normalizeLegacyName(trimmed)
-  return purposes.find((item) => normalizeLegacyName(item.name) === normalized)?.key
+  const match = purposes.find((item) => normalizeLegacyName(item.name) === normalized)
+  if (match) return match.key
+  if (normalized === 'лимита' || normalized === 'лимитка') return purposes.find(item => item.key === 'limit')?.key
 }
 
 export function validatePurposeName(purposes: readonly PurposeDefinition[], currentKey: string | undefined, rawName: string): string | null {

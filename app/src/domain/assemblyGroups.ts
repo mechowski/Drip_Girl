@@ -2,6 +2,7 @@
 // Закрытия смены больше нет: отчёт доступен по дате задания и активным
 // сотрудникам, без проверок productionDays.
 
+import type { PurposeDefinition } from './types'
 import { COMPOSITION_GROUP_ORDER, compositionGroupKey, compositionGroupLabel, type CompositionGroupKey } from './compositionGroups'
 
 export const CANCELLED_ASSEMBLY_STATUS = 'cancelled'
@@ -50,7 +51,7 @@ export function assemblyTaskGroupKey<T extends Pick<AssemblyGroupable, 'composit
 // отменённые выносятся в отдельный список внизу и не входят в счётчики.
 export function groupAssemblyTasks<T extends AssemblyGroupable>(
   tasks: readonly T[],
-  options: { compositions?: readonly AssemblyCompositionRef[] } = {},
+  options: { compositions?: readonly AssemblyCompositionRef[]; purposes?: readonly PurposeDefinition[] } = {},
 ): GroupedAssemblyTasks<T> {
   const buckets = new Map<CompositionGroupKey, T[]>()
   const cancelled: T[] = []
@@ -66,7 +67,7 @@ export function groupAssemblyTasks<T extends AssemblyGroupable>(
   }
   const groups = COMPOSITION_GROUP_ORDER.flatMap((kind) => {
     const groupTasks = buckets.get(kind)
-    return groupTasks?.length ? [{ kind, label: compositionGroupLabel(kind), tasks: groupTasks }] : []
+    return groupTasks?.length ? [{ kind, label: compositionGroupLabel(kind, options.purposes), tasks: groupTasks }] : []
   })
   return {
     groups,

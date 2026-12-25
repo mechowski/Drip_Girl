@@ -453,7 +453,7 @@ export const DEFAULT_PURPOSES: PurposeDefinition[] = [
   { key: 'stm', name: 'СТМ' },
   { key: 'mega', name: 'Мега' },
   { key: 'subscription', name: 'Подписка' },
-  { key: 'limit', name: 'Лимита' },
+  { key: 'limit', name: 'Лимитка' },
   { key: 'smol30', name: '30 г' },
   { key: 'smol60', name: '60 г' },
 ]

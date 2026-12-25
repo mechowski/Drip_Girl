@@ -3,7 +3,7 @@
 // попадают в «Другое», чтобы не смешиваться с ×6 и ×6 МЕГА.
 
 import { normalizeCoffeeName } from './calculations'
-import type { CompositionItem } from './types'
+import type { CompositionItem, PurposeDefinition } from './types'
 
 export const COMPOSITION_KIND_ORDER = ['x6', 'mega6', 'x16', 'x30', 'subscription', 'limit', 'smol6', 'smolAssorti6'] as const
 
@@ -18,7 +18,7 @@ const GROUP_LABELS: Record<CompositionGroupKey, string> = {
   x16: '×16',
   x30: '×30',
   subscription: 'Подписка',
-  limit: 'Лимита',
+  limit: 'Лимитка',
   smol6: 'Смол ×6',
   smolAssorti6: 'Смол ассорти ×6',
   other: 'Другое',
@@ -34,11 +34,12 @@ export function compositionGroupKey(kind: unknown): CompositionGroupKey {
   return isKnownCompositionKind(kind) ? kind : 'other'
 }
 
-// Заголовок группы: короткий постоянный тип, не зависящий от переименований
-// назначений в настройках. Подпись вида для строки/карточки берётся из
-// compositionKindLabel с учётом справочника админки.
-export function compositionGroupLabel(kind: unknown): string {
-  return GROUP_LABELS[compositionGroupKey(kind)]
+export function compositionGroupLabel(kind: unknown, purposes: readonly PurposeDefinition[] = []): string {
+  const key = compositionGroupKey(kind)
+  if (key === 'x6' || key === 'x16' || key === 'x30' || key === 'limit' || key === 'subscription') {
+    return purposes.find(item => item.key === key)?.name ?? GROUP_LABELS[key]
+  }
+  return GROUP_LABELS[key]
 }
 
 export interface CompositionGroup<T> {
@@ -50,7 +51,7 @@ export interface CompositionGroup<T> {
 // Каждый состав попадает ровно в одну группу своего вида: ассорти с
 // несколькими лотами не размножается по лотам и не меняет счётчики.
 // Пустые группы не возвращаются; порядок групп всегда фиксированный.
-export function groupCompositions<T extends { kind?: unknown }>(compositions: readonly T[]): CompositionGroup<T>[] {
+export function groupCompositions<T extends { kind?: unknown }>(compositions: readonly T[], purposes?: readonly PurposeDefinition[]): CompositionGroup<T>[] {
   const buckets = new Map<CompositionGroupKey, T[]>()
   for (const composition of compositions) {
     const key = compositionGroupKey(composition.kind)
@@ -60,7 +61,7 @@ export function groupCompositions<T extends { kind?: unknown }>(compositions: re
   }
   return COMPOSITION_GROUP_ORDER.flatMap((kind) => {
     const items = buckets.get(kind)
-    return items?.length ? [{ kind, label: GROUP_LABELS[kind], items }] : []
+    return items?.length ? [{ kind, label: compositionGroupLabel(kind, purposes), items }] : []
   })
 }
 

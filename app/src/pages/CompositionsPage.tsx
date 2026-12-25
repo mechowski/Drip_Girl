@@ -312,12 +312,13 @@ function CompositionGroupSection({ group, data, source, onOpen }: {
 }) {
   const [query, setQuery] = useState('')
   const visible = filterCompositionGroup(group, query)
+  const showFormat = group.items.some(item => compositionKindLabel(item.kind, data.settings) !== group.label)
   const headingId = `composition-group-${group.kind}`
   return <section className="grid gap-3" aria-labelledby={headingId}>
     <div className="flex flex-wrap items-end justify-between gap-3">
       <h2 id={headingId} className="m-0 text-xl font-bold leading-tight tracking-tight">{group.label} · {group.items.length}</h2>
       <label className="flex w-full max-w-sm flex-wrap items-center gap-2 text-sm text-muted sm:flex-nowrap">
-        <span className="shrink-0">Поиск в «{group.label}»</span>
+        <span className="shrink-0">Поиск<span className="sr-only"> в «{group.label}»</span></span>
         <Input type="search" placeholder="Название или лот" value={query} onChange={(event) => setQuery(event.target.value)} />
       </label>
     </div>
@@ -325,13 +326,13 @@ function CompositionGroupSection({ group, data, source, onOpen }: {
     {visible.items.length === 0
       ? <p className="text-sm text-muted">В группе «{group.label}» ничего не найдено по запросу «{query.trim()}».</p>
       : <Card className="stock-journal"><table className="stock-table compositions-table" aria-label={`Составы: ${group.label}`}>
-          <thead><tr><th scope="col">Набор</th><th scope="col">Формат</th><th scope="col">Источник</th><th scope="col">Состояние</th><th scope="col"><span className="sr-only">Действие</span></th></tr></thead>
+          <thead><tr><th scope="col">Набор</th>{showFormat && <th scope="col">Формат</th>}<th scope="col">Источник</th><th scope="col">Состояние</th><th scope="col"><span className="sr-only">Действие</span></th></tr></thead>
           <tbody>{visible.items.map((item) => <tr className="inventory-row" key={item.id}>
             <th scope="row">
               <span className="block">{item.name}</span>
               {item.items.length > 0 && <span className="block text-sm font-normal text-muted">{compositionLots(item)}</span>}
             </th>
-            <td className="stock-date"><span className="lot-cell-label">Формат</span>{compositionKindLabel(item.kind, data.settings)}</td>
+            {showFormat && <td className="stock-date"><span className="lot-cell-label">Формат</span>{compositionKindLabel(item.kind, data.settings)}</td>}
             <td className="stock-destinations"><span className="lot-cell-label">Источник</span>{source(item)}</td>
             <td className="stock-status"><span className="lot-cell-label">Состояние</span><Badge tone={item.enabled ? 'success' : 'neutral'}>{item.enabled ? 'Активен' : 'Отключён'}</Badge></td>
             <td className="stock-action"><Button size="sm" variant="secondary" onClick={() => onOpen(item.id)} aria-label={`Открыть состав ${item.name}`}>Открыть</Button></td>
@@ -362,7 +363,7 @@ export default function CompositionsPage() {
   const selectedId = params.get('composition')
   const setSelectedId = (id?: string) => setParams(id ? { composition: id } : {}, { replace: true })
   const compositions = [...data.importedCompositions, ...data.manualCompositions].sort((left, right) => left.name.localeCompare(right.name, 'ru'))
-  const groups = groupCompositions(compositions)
+  const groups = groupCompositions(compositions, data.settings.purposes)
   const selected = compositions.find((item) => item.id === selectedId)
   const capacity = selected && compositionCapacity(selected.items, assemblyStock(data), [], selected.kind)
   const connection = currentSheetConnection(data.sheetConnections)

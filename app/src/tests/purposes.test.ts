@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminSessionKey } from '@/domain/adminSession'
 import { isPrivateLabel, purposesForFormat, taskDemands } from '@/domain/calculations'
 import { DEFAULT_PURPOSES, DEFAULT_SETTINGS, SCHEMA_VERSION, type AppSettings, type AssemblyTask } from '@/domain/types'
-import { migrateLegacyPurposes, purposeName, purposeUsage } from '@/domain/purposes'
+import { migrateLegacyPurposes, purposeName, purposeUsage, resolvePurposeKey } from '@/domain/purposes'
 import { db, exportBackup, importBackup } from '@/persistence/db'
 import { migrateStoredData } from '@/persistence/migrations'
 import { addEmployee, addPurpose, produce, renamePurpose } from '@/persistence/repository'
@@ -181,4 +181,11 @@ describe('назначения: ключи, переименование и ми
     expect((await db.productionTasks.get('task'))?.purpose).toBe('x16')
     expect((await db.inventory.get('stock'))?.purpose).toBe('x16')
   })
+})
+
+it('связывает старое и новое название лимитки с одним ключом', () => {
+  expect(resolvePurposeKey(DEFAULT_PURPOSES, 'Лимита')).toBe('limit')
+  expect(resolvePurposeKey(DEFAULT_PURPOSES, 'Лимитка')).toBe('limit')
+  expect(migrateLegacyPurposes({ settings: { purposes: ['Лимита'] } }).settings.purposes)
+    .toContainEqual({ key: 'limit', name: 'Лимитка' })
 })

@@ -625,6 +625,11 @@ button.shift-overview-link { border: 0; background: none; text-align: left; }
 
 /* Горизонтальные вкладки: прокрутка вместо «лесенки» на узком экране. */
 .tabs { scroll-padding-inline: 4px; }
+@media (max-width: 767px) {
+  .admin-tabs .tabs { flex: 1; scroll-snap-type: x mandatory; }
+  .admin-tabs .tabs button { flex-basis: 100%; scroll-snap-align: center; white-space: normal; }
+}
+.compositions-table .stock-destinations:first-of-type { grid-column: 1 / -1; }
 
 /* DateField: дата в русском формате, одинаковом на всех страницах. */
 .date-field { font-variant-numeric: tabular-nums; }

@@ -116,7 +116,7 @@ export function Modal({ title, children, onClose, wide = false }: { title: strin
 }
 
 export function PageHeader({ title, description, action }: { title: string; description: ReactNode; action?: ReactNode }) {
-  return <div className="page-header"><div><h1>{title}</h1><p>{description}</p></div>{action}</div>
+  return <div className="page-header"><div><h1>{title}</h1>{description && <p>{description}</p>}</div>{action}</div>
 }
 
 export function Loading() {

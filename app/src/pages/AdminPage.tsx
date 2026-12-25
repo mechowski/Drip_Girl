@@ -434,7 +434,7 @@ export default function AdminPage() {
   const visibleSections = [...sections, ...(serverMode() ? [{ id: 'posting', label: 'Отметки МС' }, { id: 'moysklad', label: 'МойСклад' }] : [])]
   return <>
     <PageHeader title="Админка" description="Настройки производства, резервные копии и журнал событий" />
-    <Tabs className="mb-5" label="Раздел админки">
+    <Tabs className="admin-tabs mb-5" label="Раздел админки">
       {visibleSections.map(({ id, label }) => <button type="button" key={id} aria-pressed={section === id} onClick={() => setParams(id === 'settings' ? {} : { section: id })}>{label}</button>)}
     </Tabs>
     {section === 'warnings' && <div className="grid gap-5">{warningCards()}</div>}

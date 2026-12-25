@@ -51,21 +51,21 @@ describe('ручные составы СМОЛ: правила и единые �
     expect(() => validateManualComposition('Ассорти', 'smolAssorti6', [item('a', 'smol30', 1)])).toThrow('равна 6')
     expect(() => validateManualComposition('Ассорти', 'smolAssorti6', [item('a', 'smol30', 4), item('b', 'smol60', 4)])).toThrow('равна 6')
     expect(() => validateManualComposition('Ассорти', 'smolAssorti6', [item('a', 'smol30', 5), item('b', 'mega', 1)])).toThrow('СМОЛ 30 г и СМОЛ 60 г')
-    expect(() => validateManualComposition('Лимита', 'limit', [item('a', 'smol30', 6)])).toThrow('обычные дрипы и Мега')
+    expect(() => validateManualComposition('Лимитка', 'limit', [item('a', 'smol30', 6)])).toThrow('обычные дрипы и Мега')
   })
 
   it('подписи видов составов следуют за переименованием назначений и форматов в админке', async () => {
     const defaults = DEFAULT_SETTINGS
-    expect(compositionKindLabel('limit', defaults)).toBe('Лимита')
+    expect(compositionKindLabel('limit', defaults)).toBe('Лимитка')
     expect(compositionKindLabel('smol6', defaults)).toBe('Смол ×6')
     expect(compositionKindLabel('smolAssorti6', defaults)).toBe('Смол ассорти ×6')
 
-    await renamePurpose('limit', 'Лимитка')
+    await renamePurpose('limit', 'Сезонный')
     await renamePurpose('x16', 'Коллекция')
     await renamePurpose('x6', 'Набор 6')
     await updateSettings({ formats: DEFAULT_SETTINGS.formats.map((format) => format.id === 'drip' ? { ...format, name: 'Классика' } : format) })
     const settings = (await db.settings.get('settings'))!
-    expect(compositionKindLabel('limit', settings)).toBe('Лимитка')
+    expect(compositionKindLabel('limit', settings)).toBe('Сезонный')
     expect(compositionKindLabel('x16', settings)).toBe('Коллекция')
     expect(compositionKindLabel('x6', settings)).toBe('Классика Набор 6')
   })

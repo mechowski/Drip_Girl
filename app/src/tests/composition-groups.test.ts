@@ -34,7 +34,7 @@ describe('groupCompositions: виды наборов и единый поряд�
 
     expect(groups.map(({ kind }) => kind)).toEqual(COMPOSITION_GROUP_ORDER.filter((kind) => kind !== 'other'))
     expect(groups.map(({ label }) => label)).toEqual([
-      '×6', '×6 МЕГА', '×16', '×30', 'Подписка', 'Лимита', 'Смол ×6', 'Смол ассорти ×6',
+      '×6', '×6 МЕГА', '×16', '×30', 'Подписка', 'Лимитка', 'Смол ×6', 'Смол ассорти ×6',
     ])
     expect(groups.map(({ items }) => items.length)).toEqual([3, 2, 1, 1, 1, 1, 1, 1])
     const byKind = Object.fromEntries(groups.map(({ kind, items }) => [kind, items.map(({ id }) => id)]))

@@ -356,6 +356,13 @@ test('01 · вкладки: один ряд с прокруткой, катег�
   const adminInfo = await expectTabsOneRow(adminTabs, { label: 'Раздел админки', minButtons: 4, expectScroll: true })
   expect(adminInfo.buttons.map((button) => button.text)).toEqual(['Настройки производства', 'Предупреждения', 'Резервные копии', 'Журнал', 'Отметки МС', 'МойСклад'])
   await expect.poll(async () => adminTabs.evaluate((element) => element.scrollLeft), { message: 'Активная вкладка «МойСклад» должна быть подкручена' }).toBeGreaterThan(0)
+  await expect.poll(() => adminTabs.evaluate(node => {
+    const bounds = node.getBoundingClientRect()
+    return Array.from(node.querySelectorAll('button')).filter(button => {
+      const rect = button.getBoundingClientRect()
+      return rect.right > bounds.left + 5 && rect.left < bounds.right - 5
+    }).map(button => button.innerText)
+  })).toEqual(['МойСклад'])
   await expectNoOverflow(page, 375, 'Админка · МойСклад')
 
   await page.goto('/compositions')
@@ -509,7 +516,8 @@ test('04 · даты локально: дд.мм.гггг, диапазон «·
   await expect(reportDate).toHaveAttribute('placeholder', 'дд.мм.гггг')
   expect(await reportDate.getAttribute('type')).not.toBe('date')
   await expect(productivity.locator('input[type="date"]')).toHaveCount(0)
-  await expect(productivity).toContainText('25.11.2026 · МСК')
+  await expect(productivity).toContainText('Московское время (МСК)')
+  await expect(productivity).not.toContainText('25.11.2026 · МСК')
   let reportText = normalize(await productivity.innerText())
   expect(reportText, 'В «Выработке» не должно быть Europe/Moscow').not.toContain('Europe/Moscow')
   expect(reportText, 'В «Выработке» не должно быть ISO-дат').not.toMatch(/\d{4}-\d{2}-\d{2}/)
@@ -520,17 +528,20 @@ test('04 · даты локально: дд.мм.гггг, диапазон «·
   expect(reportText).not.toContain('Europe/Moscow')
   expect(reportText).not.toMatch(/\d{4}-\d{2}-\d{2}/)
   await productivity.getByRole('combobox', { name: 'Период', exact: true }).selectOption('day')
-  await expect(productivity).toContainText('25.11.2026 · МСК')
+  await expect(productivity).toContainText('Московское время (МСК)')
+  await expect(productivity).not.toContainText('25.11.2026 · МСК')
 
   // Набор с клавиатуры и вставка ISO.
   await reportDate.click()
   await reportDate.fill('')
   await reportDate.pressSequentially('24.11.2026')
   await expect(reportDate).toHaveValue('24.11.2026')
-  await expect(productivity).toContainText('24.11.2026 · МСК')
+  await expect(productivity).toContainText('Московское время (МСК)')
+  await expect(productivity).not.toContainText('24.11.2026 · МСК')
   await reportDate.fill('2026-11-25')
   await expect(reportDate).toHaveValue('25.11.2026')
-  await expect(productivity).toContainText('25.11.2026 · МСК')
+  await expect(productivity).toContainText('Московское время (МСК)')
+  await expect(productivity).not.toContainText('25.11.2026 · МСК')
 
   // Модалка «Нерабочие и рабочие дни».
   // Без `initialDay`: иначе календарь дополнительно открывает «План на день».
@@ -1215,7 +1226,7 @@ test('09+10 · на 375 состав подписан и статус после
   // 1440: подписи скрыты, таблица как раньше.
   await expect.poll(labelVisibleCount, { message: 'На 1440 подписи .lot-cell-label должны быть скрыты' }).toBe(0)
   await expect(table.locator('thead')).toBeVisible()
-  await expect(table.getByRole('columnheader', { name: 'Формат', exact: true })).toBeVisible()
+  await expect(table.getByRole('columnheader', { name: 'Формат', exact: true })).toHaveCount(0)
   const row1440 = normalize(await row.innerText())
   expect(row1440, 'На 1440 таблица должна остаться таблицей без мобильных подписей').not.toMatch(/Формат|Источник|Состояние/)
   const cellTops1440 = await row.locator('th, td').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top))
@@ -1224,7 +1235,7 @@ test('09+10 · на 375 состав подписан и статус после
   // 375: карточка состава с подписями в порядке DOM.
   await page.setViewportSize({ width: 375, height: 812 })
   await expectNoOverflow(page, 375, 'Составы на 375')
-  await expect.poll(labelVisibleCount, { message: 'На 375 подписи .lot-cell-label должны быть видимы' }).toBeGreaterThanOrEqual(3)
+  await expect.poll(labelVisibleCount, { message: 'На 375 видны источник и состояние' }).toBe(2)
   const cells = await row.evaluate((element) => Array.from(element.children).map((child) => {
     const rect = child.getBoundingClientRect()
     const labels = Array.from(child.querySelectorAll<HTMLElement>('.lot-cell-label')).map((label) => {
@@ -1233,21 +1244,18 @@ test('09+10 · на 375 состав подписан и статус после
     })
     return { tag: child.tagName, className: child.className, text: (child as HTMLElement).innerText.replace(/\s+/g, ' ').trim(), labels, top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, scrollWidth: child.scrollWidth, clientWidth: child.clientWidth }
   }))
-  expect(cells.map((cell) => cell.tag)).toEqual(['TH', 'TD', 'TD', 'TD', 'TD'])
-  expect(cells.map((cell) => cell.className)).toEqual(['', 'stock-date', 'stock-destinations', 'stock-status', 'stock-action'])
+  expect(cells.map((cell) => cell.tag)).toEqual(['TH', 'TD', 'TD', 'TD'])
+  expect(cells.map((cell) => cell.className)).toEqual(['', 'stock-destinations', 'stock-status', 'stock-action'])
   expect(cells[0].text).toBe('Восточная коллекция ×16 Эфиопия / Гуджи · Колумбия / Уила · Бразилия / Серрадо · Кения / Ньери')
-  expect(cells[1].text, 'После названия идёт «Формат · ×16»').toMatch(/^Формат\s*(?:·\s*)?×16$/)
-  expect(cells[2].text, 'Затем «Источник · Демо»').toMatch(/^Источник\s*(?:·\s*)?Демо$/)
-  expect(cells[3].text, 'Затем «Состояние · Активен»').toMatch(/^Состояние\s*(?:·\s*)?Активен$/)
-  expect(cells[4].text).toBe('Открыть')
-  for (const [index, expected] of [[1, 'Формат'], [2, 'Источник'], [3, 'Состояние']] as const) {
+  expect(cells[1].text, 'Затем «Источник · Демо»').toMatch(/^Источник\s*(?:·\s*)?Демо$/)
+  expect(cells[2].text, 'Затем «Состояние · Активен»').toMatch(/^Состояние\s*(?:·\s*)?Активен$/)
+  expect(cells[3].text).toBe('Открыть')
+  for (const [index, expected] of [[1, 'Источник'], [2, 'Состояние']] as const) {
     expect(cells[index].labels, `В ячейке ${expected} должна быть видимая подпись`).toEqual([expect.objectContaining({ text: expected, visible: true })])
     expect(cells[index].text, `Подпись «${expected}» должна идти перед значением`).toMatch(new RegExp(`^${expected}(?:\\s|$)`))
     expect(cells[index].scrollWidth, `Ячейка «${expected}» переполнена`).toBeLessThanOrEqual(cells[index].clientWidth + 1)
   }
-  expect(cells[3].top, 'Статус должен быть ниже формата').toBeGreaterThanOrEqual(cells[1].bottom - 1)
-  expect(cells[3].top, 'Статус должен быть ниже источника').toBeGreaterThanOrEqual(cells[2].bottom - 1)
-  expect(cells[3].top, 'Статус не может быть выше формата/источника').toBeGreaterThan(cells[1].top)
+  expect(cells[2].top, 'Статус должен быть ниже источника').toBeGreaterThanOrEqual(cells[1].bottom - 1)
   await expect(row.locator('.compositions-table, .stock-status').first()).toBeVisible()
   await expect.poll(async () => table.evaluate((element) => element.scrollWidth <= element.clientWidth + 1), { message: 'Таблица составов шире карточки на 375' }).toBe(true)
   await row.getByRole('button', { name: 'Открыть состав Восточная коллекция ×16', exact: true }).click()

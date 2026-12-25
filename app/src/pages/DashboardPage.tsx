@@ -159,7 +159,7 @@ export default function DashboardPage() {
         <Card className="shift-overview-panel shift-overview-queue">
           <OverviewHeading title="Производство дрипов" onOpen={openProduction} />
           <OverviewCount count={productionCount} />
-          {productionCount === 0 && <p className="text-sm text-muted">На сегодня выпусков нет. Будущие задачи видны в календаре.</p>}
+          {productionCount === 0 && <p className="text-sm text-muted">На сегодня выпусков нет.</p>}
           {Array.from(productionToday, ([lotId, items]) => {
             const sharedFormat = items.length === 1 ? items[0].format : ''
             return <div className="shift-preview-lot" key={lotId}>
@@ -182,6 +182,7 @@ export default function DashboardPage() {
           })}
         </Card>
         <ShiftOverview title="Сборка наборов" entries={assemblyToday} to="/assembly" />
+        {(productionCount === 0 || assemblyToday.length === 0) && <p className="text-sm text-muted">Будущие задания видны в календаре.</p>}
       </div>
       <ShiftCalendar now={now} entries={calendarEntries} onOpenCalendar={() => openCalendar()} onOpenDay={(date) => openCalendar(date)} />
     </div>
@@ -213,7 +214,7 @@ function ShiftOverview({ title, entries, to }: { title: string; entries: Assembl
   return <Card className="shift-overview-panel shift-overview-queue">
     <OverviewHeading title={title} to={to} />
     <OverviewCount count={entries.length} />
-    {entries.length === 0 && <p className="text-sm text-muted">На сегодня сборок нет. Будущие задания видны в календаре.</p>}
+    {entries.length === 0 && <p className="text-sm text-muted">На сегодня сборок нет.</p>}
     {entries.length > 0 && <ul className="shift-preview-lot">
       {entries.map((entry) => <li className="shift-preview-row" key={entry.id}>
         <div><strong>{entry.title}</strong><p>{entry.detail}</p></div>

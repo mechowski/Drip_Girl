@@ -55,7 +55,6 @@ test('переименованные в админке теги одинаков
   await seedCatalog(page, ['Лимит дрип'], ['Набор тег'])
   await unlock(page)
   await addEmployee(page, 'Иванова', 'Анна')
-  await renamePurpose(page, 'Лимита', 'Лимитка')
   await renamePurpose(page, '×16', 'Коллекция')
 
   await openProduction(page)
@@ -92,7 +91,8 @@ test('переименованные в админке теги одинаков
   await expect(page.getByText('Состав сохранён').last()).toBeVisible()
 
   const row = page.getByRole('row').filter({ hasText: 'Набор тег' })
-  await expect(row.locator('.stock-date')).toContainText('Лимитка')
+  await expect(page.getByRole('table', { name: 'Составы: Лимитка' })).toContainText('Набор тег')
+  await expect(row.locator('.stock-date')).toHaveCount(0)
   await row.getByRole('button', { name: /Открыть состав/ }).click()
   await expect(page.getByText('Лимитка / Ручной')).toBeVisible()
   await page.getByRole('dialog', { name: 'Набор тег' }).getByRole('button', { name: 'Закрыть', exact: true }).click()
@@ -169,7 +169,7 @@ test('Смол ×6 и Смол ассорти ×6 создаются, привя
   await chooseCatalogProduct(page, 'Готовый набор в МоёмСкладе', 'Набор Смол 6')
   await page.getByRole('button', { name: 'Сохранить состав' }).click()
   await expect(page.getByText('Состав сохранён').last()).toBeVisible()
-  await expect(page.getByRole('row').filter({ hasText: 'Набор Смол 6' }).locator('.stock-date')).toContainText('Смол ×6')
+  await expect(page.getByRole('table', { name: 'Составы: Смол ×6' })).toContainText('Набор Смол 6')
 
   // Смол ассорти ×6: несколько позиций СМОЛ, сумма строго 6, счётчик и пустая строка блокируют сохранение.
   await page.getByRole('button', { name: 'Новый состав', exact: true }).click()
@@ -212,7 +212,7 @@ test('Смол ×6 и Смол ассорти ×6 создаются, привя
 
   await saveButton.click()
   await expect(page.getByText('Состав сохранён').last()).toBeVisible()
-  await expect(page.getByRole('row').filter({ hasText: 'Набор Смол ассорти' }).locator('.stock-date')).toContainText('Смол ассорти ×6')
+  await expect(page.getByRole('table', { name: 'Составы: Смол ассорти ×6' })).toContainText('Набор Смол ассорти')
 
   // Тёмная тема и ширина 375 px для окна состава.
   await page.setViewportSize({ width: 375, height: 812 })

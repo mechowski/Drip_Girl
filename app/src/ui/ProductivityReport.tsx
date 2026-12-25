@@ -71,7 +71,7 @@ export function ProductivityReport({ data }: { data: AppData }) {
     {loading && <p role="status" className="text-sm text-muted">Загружаем выработку…</p>}
     {summary && <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">{productivityPeriodLabel(summary)}</p>
+        <p className="text-sm text-muted">{period === 'day' ? 'Московское время (МСК)' : productivityPeriodLabel(summary)}</p>
         {!loading && !summary.employees.length && <p id="export-reason" className="text-sm text-muted">За этот период нет выработки — выгрузка в Excel недоступна.</p>}
         <Button aria-describedby={!loading && !summary.employees.length ? 'export-reason' : undefined} disabled={loading || !summary.employees.length} onClick={() => downloadWorkbook(summary)}>
           <Download size={17} aria-hidden="true" />Скачать Excel (.xlsx)

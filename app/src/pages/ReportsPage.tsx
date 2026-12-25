@@ -38,7 +38,7 @@ export default function ReportsPage() {
   }
 
   return <>
-    <PageHeader title="Отчёты" description={displayDate(appliedDate)} />
+    <PageHeader title="Отчёты" description={null} />
     {unlocked && <section className="mb-8" aria-label="Выработка сотрудников">
       <div className="section-title"><h2>Выработка сотрудников</h2></div>
       <Card><ProductivityReport data={data} /></Card>
