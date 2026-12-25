@@ -79,6 +79,15 @@ test('новый дашборд открывается и адаптируетс
   for (const title of ['Производство дрипов', 'Сборка наборов', 'Календарь', 'Итоги смены']) {
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
   }
+  const queues = page.locator('.shift-work .surface')
+  await expect(queues).toHaveCount(2)
+  const [productionBox, assemblyBox] = await queues.evaluateAll(cards => cards.map(card => card.getBoundingClientRect().toJSON()))
+  expect(assemblyBox.top).toBe(productionBox.top)
+  expect(assemblyBox.left).toBeGreaterThan(productionBox.right)
+  const summary = await page.locator('.shift-summary').boundingBox()
+  const calendar = await page.locator('.shift-overview-panel:has(.shift-calendar-grid)').boundingBox()
+  expect(summary!.x).toBe(calendar!.x)
+  expect(summary!.y + summary!.height).toBeLessThan(calendar!.y)
   const today = page.locator('button[aria-current="date"]')
   await today.click()
   const plan = page.getByRole('dialog', { name: /^План на / })

@@ -1,3 +1,4 @@
+import { displayLot } from '@/ui/lotLabel'
 import { productOptionLabel } from '@/domain/catalog'
 import { moySkladItemCategory } from '@/domain/moySkladMatching'
 import type { CsvImportChoice } from '@/domain/compositions'
@@ -98,7 +99,7 @@ export function SheetImportPreview({ title, preview, products, saving, onSelect,
           <div className="grid gap-3">
             {release.items.map((item, index) => {
               const candidates = release.itemCandidates?.[item.id] ?? []
-              const label = `${item.country} / ${item.coffeeName} · ${item.quantityPerSet} шт.`
+              const label = `${displayLot(item.country, item.coffeeName)} · ${item.quantityPerSet} шт.`
               return <div key={item.id} className="grid gap-2">
                 <p className="font-medium">{label}</p>
                 <p role="status" className={`text-sm ${item.moySkladProductId ? 'text-muted' : 'text-danger'}`}>{matchStatus(item.moySkladProductId, candidates)}</p>

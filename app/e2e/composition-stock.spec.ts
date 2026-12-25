@@ -19,7 +19,7 @@ test('ручной состав выбирает товар МС, собирае
   await lotForm.getByLabel('Назначение 1').selectOption({ label: '×6' })
   await lotForm.getByRole('button', { name: 'Создать лот и задачи' }).click()
   await expect(lotForm).toHaveCount(0)
-  const lotLabel = 'МойСклад / Перископ Мармелада'
+  const lotLabel = 'Перископ Мармелада'
   const production = page.getByRole('dialog', { name: 'Производство дрипов' })
   await production.locator('.lot-panel').filter({ has: page.getByRole('heading', { name: lotLabel }) })
     .getByRole('button', { name: 'Внести выпуск' }).click()

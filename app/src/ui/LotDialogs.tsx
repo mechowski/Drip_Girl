@@ -1,3 +1,4 @@
+import { displayLot } from '@/ui/lotLabel'
 import { LotHistory } from '@/ui/LotHistory'
 import { useId, useState, type FormEvent } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
@@ -251,7 +252,7 @@ export function LotDetailsDialog({ lotId, onClose }: { lotId: string; onClose: (
   if (editing) return <LotFormDialog key={selectedLot.id} lotId={selectedLot.id} onClose={() => setEditing(false)} />
 
   return <>
-    {!deleteOpen && <Modal title={`${selectedLot.country} / ${selectedLot.name}`} onClose={onClose}>
+    {!deleteOpen && <Modal title={displayLot(selectedLot.country, selectedLot.name)} onClose={onClose}>
       <div className="grid gap-4">
         <div className="detail-line"><span>Дата обжарки</span><time dateTime={selectedLot.roastDate}>{formatDateRu(selectedLot.roastDate)}</time></div>
         <div className="detail-line"><span>Срок дегазации лота</span><strong>{selectedLot.degassingDays} дн.</strong></div>
@@ -289,7 +290,7 @@ export function LotDetailsDialog({ lotId, onClose }: { lotId: string; onClose: (
       </div>
     </Modal>}
     {unlocked && deleteOpen && <Modal title="Удалить лот?" onClose={() => { if (!busy) setDeleteOpen(false) }}>
-      <p className="mb-4">Будут удалены лот «{selectedLot.country} / {selectedLot.name}», его назначения и задачи производства.</p>
+      <p className="mb-4">Будут удалены лот «{displayLot(selectedLot.country, selectedLot.name)}», его назначения и задачи производства.</p>
       <div className="modal-actions"><Button variant="ghost" disabled={busy} onClick={() => setDeleteOpen(false)}>Отмена</Button>
         <Button variant="danger" disabled={busy} onClick={remove}>Удалить лот</Button></div>
     </Modal>}

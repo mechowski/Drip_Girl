@@ -133,45 +133,7 @@ function MoySkladPanel({ saved, catalog, units, excludedDrips, snapshot }: {
         <Button size="sm" variant="secondary" disabled={checking} onClick={() => void check()}>{checking ? 'Загружаем…' : 'Загрузить группы и склады'}</Button>
       </div>
       {error && <p role="alert">{error}</p>}
-      <div className="grid gap-2 text-sm sm:grid-cols-2 xl:grid-cols-4" role="group" aria-label="Сохранённые склады">
-        {MOYSKLAD_SOURCE_KINDS.map(kind => <div key={kind} className="moysklad-summary-card rounded-md border p-3">
-          <strong>{MOYSKLAD_SOURCE_LABELS[kind]}</strong>
-          <p>Группы · {savedSources[kind].groups.length || 'не выбраны'}</p>
-          <p>Склады · {savedSources[kind].storeIds.length || 'не выбраны'}</p>
-        </div>)}
-      </div>
-      <div className="grid gap-4 md:grid-cols-2" aria-label="Назначения складов Моего склада">
-        {([['parts', 'Полуфабрикаты для сборки', ['drips', 'smols']], ['ready', 'Готовая продукция', ['sets', 'smolProducts']]] as const).map(([groupId, heading, kinds]) => <section key={groupId} className="grid min-w-0 content-start gap-2 rounded-md border p-3 [overflow-wrap:anywhere]" aria-labelledby={`store-group-${groupId}`}>
-          <div>
-            <h3 id={`store-group-${groupId}`} className="font-semibold">{heading}</h3>
-          </div>
-          {kinds.map(kind => <div key={kind} className="grid gap-2 min-w-0">
-            <h4 className="text-sm font-semibold">{MOYSKLAD_SOURCE_LABELS[kind]} · складов: {savedSources[kind].storeIds.length}</h4>
-            {!savedSources[kind].storeIds.length && <p className="text-sm text-muted">Склады для этого назначения пока не выбраны.</p>}
-            <ul className="grid gap-2">
-              {savedSources[kind].storeIds.map(id => {
-                const name = result?.stores.find(store => store.id === id)?.name ?? warehouseNames.get(id) ?? id
-                const key = `${kind}:${id}`
-                const open = openStore === key
-                return <li key={key} className="rounded-md border p-2 text-sm">
-                  <button type="button" className="flex w-full flex-wrap items-center justify-between gap-2 text-left" aria-expanded={open}
-                    onClick={() => setOpenStore(open ? undefined : key)}>
-                    <strong className="break-words">{name}</strong>
-                    <span className="text-muted">{open ? 'Свернуть' : 'Подробнее'}</span>
-                  </button>
-                  {open && <dl className="mt-2 grid gap-1 border-t border-border pt-2">
-                    <div><dt className="inline text-muted">Группы товаров: </dt><dd className="inline">{savedSources[kind].groups.length ? savedSources[kind].groups.map(group => group.id).join(', ') : 'не выбраны'}</dd></div>
-                    <div><dt className="inline text-muted">Обновление словаря: </dt><dd className="inline">{catalog ? new Date(catalog.updatedAt).toLocaleString('ru-RU') : 'словарь ещё не загружен'}</dd></div>
-                    <div><dt className="inline text-muted">Обновление остатков: </dt><dd className="inline">{snapshotAt ? new Date(snapshotAt).toLocaleString('ru-RU') : 'снимок ещё не загружен'}</dd></div>
-                  </dl>}
-                </li>
-              })}
-            </ul>
-          </div>)}
-        </section>)}
-      </div>
-      {!result && <p className="text-sm text-muted">Нажмите «Загрузить группы и склады», чтобы выбрать склады и группы.</p>}
-      <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-4">
+      <div className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4" role="group" aria-label="Сохранённые склады">
         {MOYSKLAD_SOURCE_KINDS.map(kind => {
           const source = sources[kind]
           const title = MOYSKLAD_SOURCE_LABELS[kind]
@@ -179,15 +141,39 @@ function MoySkladPanel({ saved, catalog, units, excludedDrips, snapshot }: {
             .map(group => ({ id: group.id, name: `Недоступная группа · ${group.id}`, path: `Недоступная группа · ${group.id}` }))] : []
           const stores = result ? [...result.stores, ...source.storeIds.filter(id => !result.stores.some(row => row.id === id))
             .map(id => ({ id, name: `Недоступный склад · ${id}`, path: `Недоступный склад · ${id}` }))] : []
-          return <fieldset key={kind} className="grid min-w-0 content-start gap-3 rounded-md border p-3">
-            <legend className="px-1 font-semibold" title={title}>{MOYSKLAD_SOURCE_SHORT_LABELS[kind]}</legend>
-            <MoySkladSourceTree key={checking ? 'checking' : 'ready'} title={title} source={source} groups={groups} stores={stores}
-              disabled={!result || checking} onChange={next => editSource(kind, () => next)} />
-            <div><Button className="moysklad-preview-button" variant="secondary" title={title}
-              aria-label={`Предпросмотр: ${title.toLowerCase()}`}
-              disabled={!result || previewing || checking || !source.groups.length || !source.storeIds.length}
-              onClick={() => void previewSource(kind, title)}>{previewing ? 'Загружаем…' : `Предпросмотр: ${MOYSKLAD_SOURCE_SHORT_LABELS[kind].toLowerCase()}`}</Button></div>
-          </fieldset>
+          return <div key={kind} className="moysklad-summary-card min-w-0 rounded-md border p-3">
+            <strong>{title}</strong>
+            <p>Группы · {savedSources[kind].groups.length || 'не выбраны'}</p>
+            <p>Склады · {savedSources[kind].storeIds.length || 'не выбраны'}</p>
+            <ul className="grid gap-2">
+              {savedSources[kind].storeIds.map(id => {
+                const name = result?.stores.find(store => store.id === id)?.name ?? warehouseNames.get(id) ?? id
+                const key = `${kind}:${id}`
+                const open = openStore === key
+                return <li key={key} className="min-w-0 border-t border-border text-sm [overflow-wrap:anywhere]">
+                  <button type="button" className="flex min-h-11 w-full flex-wrap items-center justify-between gap-1 py-2 text-left" aria-expanded={open}
+                    onClick={() => setOpenStore(open ? undefined : key)}>
+                    <span className="font-medium">{name}</span>
+                    <span className="text-muted">{open ? 'Свернуть' : 'Подробнее'}</span>
+                  </button>
+                  {open && <dl className="mt-2 grid gap-1 border-t border-border pt-2">
+                    <div><dt className="inline text-muted">Группы товаров: </dt><dd className="inline">{savedSources[kind].groups.length ? savedSources[kind].groups.map(group => result?.groups.find(entry => entry.id === group.id)?.path ?? group.id).join(', ') : 'не выбраны'}</dd></div>
+                    <div><dt className="inline text-muted">Обновление словаря: </dt><dd className="inline">{catalog ? new Date(catalog.updatedAt).toLocaleString('ru-RU') : 'словарь ещё не загружен'}</dd></div>
+                    <div><dt className="inline text-muted">Обновление остатков: </dt><dd className="inline">{snapshotAt ? new Date(snapshotAt).toLocaleString('ru-RU') : 'снимок ещё не загружен'}</dd></div>
+                  </dl>}
+                </li>
+              })}
+            </ul>
+            {result && <fieldset className="mt-auto grid min-w-0 gap-2 pt-3">
+              <legend className="sr-only" title={title}>{MOYSKLAD_SOURCE_SHORT_LABELS[kind]}</legend>
+              <MoySkladSourceTree key={checking ? 'checking' : 'ready'} title={title} source={source} groups={groups} stores={stores}
+                disabled={!result || checking} onChange={next => editSource(kind, () => next)} />
+              <div><Button className="moysklad-preview-button" variant="secondary" title={title}
+                aria-label={`Предпросмотр: ${title.toLowerCase()}`}
+                disabled={!result || previewing || checking || !source.groups.length || !source.storeIds.length}
+                onClick={() => void previewSource(kind, title)}>{previewing ? 'Загружаем…' : 'Предпросмотр'}</Button></div>
+            </fieldset>}
+          </div>
         })}
       </div>
       {result && <div><Button onClick={openSourceConfirm} disabled={checking || saving}>Сохранить выбор</Button></div>}

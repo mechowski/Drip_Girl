@@ -1,3 +1,4 @@
+import { displayLot } from '@/ui/lotLabel'
 import { useState } from 'react'
 import { Check, PackageCheck, Plus } from 'lucide-react'
 import { toast } from 'sonner'
@@ -168,7 +169,7 @@ export function ProductionContent({ onNewLot }: { onNewLot: () => void }) {
           matchesTaskAllocation(task, item) ? Math.min(earliest, item.position ?? earliest) : earliest, Number.MAX_SAFE_INTEGER)
         items.sort((a, b) => a.plannedDate.localeCompare(b.plannedDate) || position(a) - position(b))
         return <LotCard key={lotId} lotId={lot?.id} openAriaLabel={lot ? `Открыть лот ${lot.country} ${lot.name}` : 'Открыть лот'}
-          title={lot ? `${lot.country} / ${lot.name}` : 'Производственная задача'}
+          title={lot ? displayLot(lot.country, lot.name) : 'Производственная задача'}
           subtitle={lot ? `Обжарка ${format(parseISO(lot.roastDate), 'dd.MM.yyyy')} · ${formatNumber(lot.weightKg)} кг · дегазация ${lot.degassingDays} дн.` : undefined}
           meta={lot ? <>
             <div className="lot-purpose-list">{purposes.length ? purposes.map((item) => <Badge key={item}>{purposeName(data.settings.purposes, item)}</Badge>) : <span className="text-sm text-muted">Без назначений</span>}</div>

@@ -104,6 +104,8 @@ test('в админке выбирает склады и группы смоло
   expect(new Set(summaryBoxes.map(box => Math.round(box.top))).size).toBe(1)
   expect(Math.max(...summaryBoxes.map(box => box.counterTop)) - Math.min(...summaryBoxes.map(box => box.counterTop))).toBeLessThanOrEqual(1)
 
+  await expect(saved.locator('fieldset')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Загрузить группы и склады' }).click()
   // В легендах и на кнопках предпросмотра — короткие подписи, полные имена
   // остаются в title и aria-label (по ним же работают доступные имена).
   const smolsLegend = page.locator('fieldset', { has: page.locator('legend', { hasText: 'Смолы · полуфабрикат' }) }).locator('legend')
@@ -113,18 +115,16 @@ test('в админке выбирает склады и группы смоло
   await expect(smolProductsLegend).toHaveText('Смолы · готовая продукция')
   await expect(smolProductsLegend).toHaveAttribute('title', 'Смолы — готовая продукция')
   const smolsPreview = page.getByRole('button', { name: 'Предпросмотр: смолы — полуфабрикат для сборки', exact: true })
-  await expect(smolsPreview).toHaveText('Предпросмотр: смолы · полуфабрикат')
+  await expect(smolsPreview).toHaveText('Предпросмотр')
   await expect(smolsPreview).toHaveAttribute('title', 'Смолы — полуфабрикат для сборки')
   await expect(smolsPreview).toBeDisabled()
   const smolProductsPreview = page.getByRole('button', { name: 'Предпросмотр: смолы — готовая продукция', exact: true })
-  await expect(smolProductsPreview).toHaveText('Предпросмотр: смолы · готовая продукция')
+  await expect(smolProductsPreview).toHaveText('Предпросмотр')
   await expect(smolProductsPreview).toHaveAttribute('title', 'Смолы — готовая продукция')
 
   const emptySmolsTrigger = page.getByRole('button', { name: /^Смолы — полуфабрикат для сборки: склады 0, группы 0\./ })
   const emptySmolProductsTrigger = page.getByRole('button', { name: /^Смолы — готовая продукция: склады 0, группы 0\./ })
-  await expect(emptySmolsTrigger).toBeDisabled()
-  await expect(emptySmolProductsTrigger).toBeDisabled()
-  await page.getByRole('button', { name: 'Загрузить группы и склады' }).click()
+
   await expect(emptySmolsTrigger).toBeEnabled()
   await expect(emptySmolProductsTrigger).toBeEnabled()
   await emptySmolsTrigger.click()
@@ -351,6 +351,7 @@ test('на ширине 375 px нижние пункты выпадающего 
 
   await page.goto('/admin?section=moysklad')
   await expect(page.getByRole('heading', { name: 'Группы и склады для остатков' })).toBeVisible()
+  await page.getByRole('button', { name: 'Загрузить группы и склады' }).click()
   // На 375 легенды и кнопки предпросмотра остаются в одну строку.
   for (const short of ['Смолы · полуфабрикат', 'Смолы · готовая продукция']) {
     const legend = page.locator('legend', { hasText: short })
@@ -362,7 +363,7 @@ test('на ширине 375 px нижние пункты выпадающего 
   for (const button of await previewButtons.all()) {
     expect((await button.boundingBox())!.height).toBeLessThanOrEqual(48)
   }
-  await page.getByRole('button', { name: 'Загрузить группы и склады' }).click()
+
   const trigger = page.getByRole('button', { name: /^Смолы — полуфабрикат для сборки: склады 0, группы 0\./ })
   await expect(trigger).toBeEnabled()
   const smolsFieldset = page.locator('fieldset', { has: page.locator('legend', { hasText: 'Смолы · полуфабрикат' }) })

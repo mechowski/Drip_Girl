@@ -307,7 +307,7 @@ export function StockFactTable({ data }: { data: AppData }) {
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div>
         <h2 className="font-semibold">Факт по товарам</h2>
-        <p className="text-sm text-muted">Факт в цеху вводится вручную; дальний склад считается как остаток МоегоСклада и добавка Дриповщицы минус факт в цеху.</p>
+        <p className="text-sm text-muted">Дальний склад = МойСклад + добавка Дриповщицы − факт в цеху.</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {serverMode() && <Button size="sm" variant="secondary" disabled={refreshing} onClick={() => void refresh()}>
@@ -320,7 +320,10 @@ export function StockFactTable({ data }: { data: AppData }) {
       <Link to="/admin?section=moysklad" className="underline">Настройки МоегоСклада</Link>
     </p>}
     {!report.snapshotAt && <p className="text-sm text-muted">Снимок остатков ещё не загружен.</p>}
-    <div className="flex flex-wrap items-end gap-3">
+    <div className="stock-product-filters">
+      <label className="grid min-w-0 gap-1 text-sm font-medium">Поиск по товарам
+        <Input type="search" placeholder="Название или артикул" value={search} onChange={event => setSearch(event.target.value)} />
+      </label>
       <label className="grid gap-1 text-sm font-medium">Категория
         <select className="field-control compact" value={category} onChange={event => setCategory(event.target.value as 'all' | ReadyCategory)}>
           <option value="all">Все готовые товары</option>
@@ -332,10 +335,6 @@ export function StockFactTable({ data }: { data: AppData }) {
           <option value="">Все типы</option>
           {types.map(type => <option key={type}>{type}</option>)}
         </select>
-      </label>
-      <label className="grid min-w-0 flex-1 basis-56 gap-1 text-sm font-medium">Поиск по товарам
-        <Input type="search" placeholder="Название или артикул" aria-describedby="stock-search-help" value={search} onChange={event => setSearch(event.target.value)} />
-        <span id="stock-search-help" className="text-sm font-normal text-muted">Название или артикул</span>
       </label>
       {filtersActive && <Button type="button" variant="secondary" onClick={resetFilters}>Сбросить фильтры</Button>}
     </div>

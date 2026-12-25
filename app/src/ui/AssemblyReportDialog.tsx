@@ -1,3 +1,4 @@
+import { displayLot } from '@/ui/lotLabel'
 import { useRef, useState, type FormEvent } from 'react'
 import { CheckCircle2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -57,7 +58,7 @@ export function AssemblyReportDialog({ task, onClose }: { task: AssemblyTask; on
         <h3 className="font-semibold">Состав на {units} наб. (из снимка задания)</h3>
         <ul className="grid gap-1 text-sm">
           {task.compositionSnapshot.map((item) => <li key={item.id} className="flex flex-wrap justify-between gap-2">
-            <span>{item.country} / {item.coffeeName}</span>
+            <span>{displayLot(item.country, item.coffeeName)}</span>
             <span className="tabular-nums text-muted">{item.quantityPerSet} × {units} = {item.quantityPerSet * units} шт.</span>
           </li>)}
         </ul>

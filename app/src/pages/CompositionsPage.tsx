@@ -1,3 +1,4 @@
+import { displayLot } from '@/ui/lotLabel'
 import { SheetImportPreview, type SheetImportPreviewData } from '@/ui/SheetImportPreview'
 import { serverMode } from '@/persistence/remote'
 import { refreshPublicSheets } from '@/persistence/actions'
@@ -24,7 +25,7 @@ import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Tabs, Text
 
 type Composition = ManualComposition | ImportedComposition
 const errorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback
-const compositionLots = (composition: Pick<Composition, 'items'>) => composition.items.map((item) => `${item.country} / ${item.coffeeName}`).join(' · ')
+const compositionLots = (composition: Pick<Composition, 'items'>) => composition.items.map((item) => displayLot(item.country, item.coffeeName)).join(' · ')
 
 type SheetPreview = { sheet: PublicSheet; data: SheetImportPreviewData; connection: SheetConnection; expected: SheetConnection | null }
 type ImportPreview = SheetPreview & (
@@ -310,34 +311,29 @@ function CompositionGroupSection({ group, data, source, onOpen }: {
   source: (composition: Composition) => string
   onOpen: (id: string) => void
 }) {
-  const [query, setQuery] = useState('')
-  const visible = filterCompositionGroup(group, query)
-  const showFormat = group.items.some(item => compositionKindLabel(item.kind, data.settings) !== group.label)
   const headingId = `composition-group-${group.kind}`
-  return <section className="grid gap-3" aria-labelledby={headingId}>
-    <div className="flex flex-wrap items-end justify-between gap-3">
-      <h2 id={headingId} className="m-0 text-xl font-bold leading-tight tracking-tight">{group.label} · {group.items.length}</h2>
-      <label className="flex w-full max-w-sm flex-wrap items-center gap-2 text-sm text-muted sm:flex-nowrap">
-        <span className="shrink-0">Поиск<span className="sr-only"> в «{group.label}»</span></span>
-        <Input type="search" placeholder="Название или лот" value={query} onChange={(event) => setQuery(event.target.value)} />
-      </label>
-    </div>
-    {query.trim() !== '' && <p className="text-sm text-muted" role="status">Найдено: {visible.items.length} из {group.items.length}</p>}
-    {visible.items.length === 0
-      ? <p className="text-sm text-muted">В группе «{group.label}» ничего не найдено по запросу «{query.trim()}».</p>
-      : <Card className="stock-journal"><table className="stock-table compositions-table" aria-label={`Составы: ${group.label}`}>
-          <thead><tr><th scope="col">Набор</th>{showFormat && <th scope="col">Формат</th>}<th scope="col">Источник</th><th scope="col">Состояние</th><th scope="col"><span className="sr-only">Действие</span></th></tr></thead>
-          <tbody>{visible.items.map((item) => <tr className="inventory-row" key={item.id}>
-            <th scope="row">
-              <span className="block">{item.name}</span>
-              {item.items.length > 0 && <span className="block text-sm font-normal text-muted">{compositionLots(item)}</span>}
-            </th>
-            {showFormat && <td className="stock-date"><span className="lot-cell-label">Формат</span>{compositionKindLabel(item.kind, data.settings)}</td>}
-            <td className="stock-destinations"><span className="lot-cell-label">Источник</span>{source(item)}</td>
-            <td className="stock-status"><span className="lot-cell-label">Состояние</span><Badge tone={item.enabled ? 'success' : 'neutral'}>{item.enabled ? 'Активен' : 'Отключён'}</Badge></td>
-            <td className="stock-action"><Button size="sm" variant="secondary" onClick={() => onOpen(item.id)} aria-label={`Открыть состав ${item.name}`}>Открыть</Button></td>
-          </tr>)}</tbody>
-        </table></Card>}
+  function manualFormat(item: Composition) {
+    const kind = compositionKindLabel(item.kind, data.settings)
+    const formats = item.items.map(({ formatId }) => data.settings.formats.find(format => format.id === formatId)?.name ?? formatId)
+    return [kind, ...new Set(formats.filter(name => !kind.includes(name)))].join(' · ')
+  }
+  return <section className="grid min-w-0 gap-3" aria-labelledby={headingId}>
+    <h2 id={headingId} className="m-0 text-xl font-bold leading-tight tracking-tight">{group.label} · {group.items.length}</h2>
+    <Card className="stock-journal"><table className="stock-table compositions-table" aria-label={`Составы: ${group.label}`}>
+      <thead><tr><th scope="col">Набор</th><th scope="col">Источник</th><th scope="col">Состояние</th><th scope="col"><span className="sr-only">Действие</span></th></tr></thead>
+      <tbody>{group.items.map((item) => <tr className="inventory-row" key={item.id}>
+        <th scope="row">
+          <span className="block">{item.name}</span>
+          {!('sheetConnectionId' in item) && <span className="block text-sm font-normal">
+            {manualFormat(item)}
+          </span>}
+          {item.items.length > 0 && <span className="block text-xs font-normal text-muted">{compositionLots(item)}</span>}
+        </th>
+        <td className="stock-destinations"><span className="lot-cell-label">Источник</span>{source(item)}</td>
+        <td className="stock-status"><span className="lot-cell-label">Состояние</span><Badge tone={item.enabled ? 'success' : 'neutral'}>{item.enabled ? 'Активен' : 'Отключён'}</Badge></td>
+        <td className="stock-action"><Button size="sm" variant="secondary" onClick={() => onOpen(item.id)} aria-label={`Открыть состав ${item.name}`}>Открыть</Button></td>
+      </tr>)}</tbody>
+    </table></Card>
   </section>
 }
 
@@ -363,7 +359,9 @@ export default function CompositionsPage() {
   const selectedId = params.get('composition')
   const setSelectedId = (id?: string) => setParams(id ? { composition: id } : {}, { replace: true })
   const compositions = [...data.importedCompositions, ...data.manualCompositions].sort((left, right) => left.name.localeCompare(right.name, 'ru'))
+  const [query, setQuery] = useState('')
   const groups = groupCompositions(compositions, data.settings.purposes)
+    .map(group => filterCompositionGroup(group, query)).filter(group => group.items.length)
   const selected = compositions.find((item) => item.id === selectedId)
   const capacity = selected && compositionCapacity(selected.items, assemblyStock(data), [], selected.kind)
   const connection = currentSheetConnection(data.sheetConnections)
@@ -425,7 +423,12 @@ export default function CompositionsPage() {
       {unlocked && <button type="button" aria-pressed={tab === 'google'} onClick={() => setTab('google')}>Google Sheets</button>}
     </Tabs>
     {tab === 'all' && (!compositions.length ? <Empty title="Нет составов" text={unlocked ? "Подключите Google Sheets или создайте ручной набор." : "Добавленные составы появятся здесь."} action={unlocked && <Button onClick={() => setTab('google')}>Подключить таблицу</Button>} /> :
-      <div className="grid gap-8">{groups.map((group) => <CompositionGroupSection key={group.kind} group={group} data={data}
+      <div className="grid gap-6">
+        <label className="grid max-w-xl gap-1 text-sm font-medium">Поиск по всем составам
+          <Input type="search" placeholder="Название или лот" value={query} onChange={event => setQuery(event.target.value)} />
+        </label>
+        {!groups.length && <p role="status">Ничего не найдено. Измените запрос.</p>}
+        {groups.map((group) => <CompositionGroupSection key={group.kind} group={group} data={data}
         source={source} onOpen={setSelectedId} />)}</div>)}
     {selected && capacity && !compositionEdit && !deleteOpen && <Modal title={selected.name} onClose={() => setSelectedId(undefined)} wide>
       <div className="grid gap-4">
@@ -450,7 +453,7 @@ export default function CompositionsPage() {
             const itemMatch = !item.moySkladProductId && catalog ? matchMoySkladItem(item, catalog, excludedProducts) : undefined
             return <li className="composition-ingredient" key={item.id}>
               <div>
-                <h4>{item.country}</h4>
+                {item.country !== 'МойСклад' && <h4>{item.country}</h4>}
                 <p className="composition-ingredient-name">{item.coffeeName}</p>
                 <div className="mt-2 text-sm text-muted">
                   <p>{item.quantityPerSet} пак. на набор · {match.available} доступно</p>

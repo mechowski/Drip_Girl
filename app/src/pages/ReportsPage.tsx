@@ -1,3 +1,4 @@
+import { displayLot } from '@/ui/lotLabel'
 import { ProductivityReport } from '@/ui/ProductivityReport'
 import { useSearchParams } from 'react-router'
 import { ShiftCorrectionDialog, type ShiftCorrection } from '@/ui/ShiftCorrectionDialog'
@@ -61,7 +62,7 @@ export default function ReportsPage() {
           {dayEntries.map((entry) => {
             const lot = data.lots.find(({ id }) => id === entry.lotId)
             return <div className="detail-line" key={entry.id}>
-              <span>{lot ? `${lot.country} / ${lot.name}` : 'Лот'} · сборка/выпуск {displayDate(productionEntryDay(entry))} · {formatNumber(entry.quantity)} шт.</span>
+              <span>{lot ? displayLot(lot.country, lot.name) : 'Лот'} · сборка/выпуск {displayDate(productionEntryDay(entry))} · {formatNumber(entry.quantity)} шт.</span>
               <Button size="sm" variant="secondary" onClick={() => setCorrection({ type: 'production', entry })}>Исправить выпуск</Button>
             </div>
           })}
@@ -113,7 +114,7 @@ function ShiftDetails({ data, shift }: { data: AppData; shift: Pick<ShiftDayRepo
           if (name) formats.set(name, (formats.get(name) ?? 0) + quantity)
         }
         return <div className="history-line" key={row.lotId}>
-          <div><strong>{lot ? `${lot.country} / ${lot.name}` : 'Лот'}</strong>
+          <div><strong>{lot ? displayLot(lot.country, lot.name) : 'Лот'}</strong>
             {lot && <p>Обжарка {displayDate(lot.roastDate)}</p>}
             {formats.size > 1 && <p>{[...formats].map(([name, quantity]) => `${name} · ${formatNumber(quantity)} шт.`).join(', ')}</p>}
           </div>
@@ -126,7 +127,7 @@ function ShiftDetails({ data, shift }: { data: AppData; shift: Pick<ShiftDayRepo
       {!assembled.length && <p className="text-muted">Заданий и отчётов нет.</p>}
       <div className="divide-y divide-border">{assembled.map((item) => <div className="history-line" key={item.id}>
         <div><strong>{item.name}</strong>
-          {duplicateNames.has(item.name) && item.items && <p>{item.items.map(({ country, coffeeName, quantityPerSet }) => `${country} / ${coffeeName} · ${quantityPerSet} шт.`).join(', ')}</p>}
+          {duplicateNames.has(item.name) && item.items && <p>{item.items.map(({ country, coffeeName, quantityPerSet }) => `${displayLot(country, coffeeName)} · ${quantityPerSet} шт.`).join(', ')}</p>}
           {item.comments.map((comment, index) => <p key={index}>{comment}</p>)}
         </div>
         <div><strong>Собрано {formatNumber(item.fact)} из {formatNumber(item.plan)}</strong>{item.remaining > 0 && <p>Осталось {formatNumber(item.remaining)} наб.</p>}</div>

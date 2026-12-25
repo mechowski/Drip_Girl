@@ -1,3 +1,4 @@
+import { displayLot } from '@/ui/lotLabel'
 import { useState } from 'react'
 import { format, parseISO } from 'date-fns'
 import { ru } from 'date-fns/locale'
@@ -78,7 +79,7 @@ export default function DashboardPage() {
   const today = workshopToday(now)
   const decisions: QueueRow[] = []
   const productionToday = new Map<string, ProductionPreview[]>()
-  const lotNames = new Map(data.lots.map(lot => [lot.id, `${lot.country} / ${lot.name}`]))
+  const lotNames = new Map(data.lots.map(lot => [lot.id, displayLot(lot.country, lot.name)]))
   let productionCount = 0
   // Открытая работа не копируется в полночь: выборка каждый раз считается от
   // текущей даты цеха. Будущие и ожидающие решения задачи остаются в календаре
@@ -144,15 +145,6 @@ export default function DashboardPage() {
       {unlocked && canOfferNewLot && <QuickViewLink className="button button-primary" to="/today?production=1&new=1"><Plus size={17} aria-hidden="true" />Новый лот</QuickViewLink>}
     </div>} />
     {unlocked && !canOfferNewLot && <p className="notice mb-4" role="status">В локальном режиме словарь МоегоСклада не загружается. Новый лот здесь создать нельзя. Используйте серверный режим.</p>}
-    <section className="shift-summary mb-4" aria-labelledby="shift-summary-title">
-      <h2 id="shift-summary-title">Итоги смены</h2>
-      <div className={`stats-strip${unlocked ? '' : ' shift-totals-operator'}`}>
-        <div><span>Выпущено дрипов</span><strong>{formatNumber(produced)} шт.</strong></div>
-        <div><span>Собрано наборов</span><strong>{formatNumber(assembled)} наб.</strong></div>
-        {unlocked && <div><span>В резерве</span><strong>{formatNumber(reserved)} шт.</strong></div>}
-        {unlocked && <div><span>Предупреждения</span><strong>{unread}</strong></div>}
-      </div>
-    </section>
     {decisions.length > 0 && <div className="mb-4"><ShiftQueue title="Требует решения" rows={decisions} /></div>}
     <div className="shift-overview">
       <div className="shift-work">
@@ -184,7 +176,18 @@ export default function DashboardPage() {
         <ShiftOverview title="Сборка наборов" entries={assemblyToday} to="/assembly" />
         {(productionCount === 0 || assemblyToday.length === 0) && <p className="text-sm text-muted">Будущие задания видны в календаре.</p>}
       </div>
-      <ShiftCalendar now={now} entries={calendarEntries} onOpenCalendar={() => openCalendar()} onOpenDay={(date) => openCalendar(date)} />
+      <div className="grid min-w-0 gap-4">
+        <section className="surface shift-summary" aria-labelledby="shift-summary-title">
+          <h2 id="shift-summary-title">Итоги смены</h2>
+          <div className={`stats-strip${unlocked ? '' : ' shift-totals-operator'}`}>
+            <div><span>Выпущено дрипов</span><strong>{formatNumber(produced)} шт.</strong></div>
+            <div><span>Собрано наборов</span><strong>{formatNumber(assembled)} наб.</strong></div>
+            {unlocked && <div><span>В резерве</span><strong>{formatNumber(reserved)} шт.</strong></div>}
+            {unlocked && <div><span>Предупреждения</span><strong>{unread}</strong></div>}
+          </div>
+        </section>
+        <ShiftCalendar now={now} entries={calendarEntries} onOpenCalendar={() => openCalendar()} onOpenDay={(date) => openCalendar(date)} />
+      </div>
     </div>
     {productionOpen && <Modal title="Производство дрипов" onClose={closeProduction} wide>
       {taskReceipt && <ProductionReceiptNotice receipt={taskReceipt} />}

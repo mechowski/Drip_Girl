@@ -21,7 +21,7 @@ const employees = [
   { last: 'Иванова', first: 'Анна' },
   { last: 'Петров', first: 'Максим' },
 ]
-const lotLabel = ({ name }: (typeof lots)[number]) => `МойСклад / ${name}`
+const lotLabel = ({ name }: (typeof lots)[number]) => name
 const employeeLabel = ({ last, first }: (typeof employees)[number]) => `${last} ${first}`
 const productionDialog = (page: Page) => page.getByRole('dialog', { name: 'Производство дрипов' })
 
@@ -145,9 +145,10 @@ test('производственный цикл с нуля: выпуск, FIFO,
   await test.step('Импортировать состав ×16 из CSV, сопоставить псевдоним и подтвердить план', async () => {
     await goTo(page, 'Составы')
     await page.getByRole('button', { name: 'Google Sheets', exact: true }).click()
-    const importedLots = ['Эфиопия / Гуджи (экспорт)', ...lots.slice(1).map(lotLabel)]
+    const csvLot = ({ name }: (typeof lots)[number]) => `МойСклад / ${name}`
+    const importedLots = ['Эфиопия / Гуджи (экспорт)', ...lots.slice(1).map(csvLot)]
     const sourceSetName = 'Заголовок из CSV'
-    const csv = [`Набор,${sourceSetName},${secondSetName},${thirdSetName}`, ...importedLots.map((name, index) => `Страна ${index + 1} / локация ${index + 1},${name},${lotLabel(lots[index])},${lotLabel(lots[index])}`)].join('\n')
+    const csv = [`Набор,${sourceSetName},${secondSetName},${thirdSetName}`, ...importedLots.map((name, index) => `Страна ${index + 1} / локация ${index + 1},${name},${csvLot(lots[index])},${csvLot(lots[index])}`)].join('\n')
     await page.getByLabel('CSV-данные').fill(csv)
     await page.getByRole('button', { name: 'Предпросмотр CSV' }).click()
     await page.getByRole('button', { name: 'Подтвердить импорт' }).click()
@@ -434,7 +435,7 @@ test('согласует выпуск для резерва и закрывае�
   await expect(page.getByText(/не хватает 8 шт\./)).toBeVisible()
   await page.getByRole('button', { name: 'Согласовать резерв под выпуск' }).click()
   const consent = page.getByRole('dialog', { name: 'Согласовать резерв под ожидаемый выпуск' })
-  await expect(consent.getByRole('link', { name: /МойСклад \/ Гуджи/ })).toBeVisible()
+  await expect(consent.getByRole('link', { name: /Гуджи/ })).toBeVisible()
   await consent.getByRole('button', { name: 'Закрыть', exact: true }).click()
   await goTo(page, 'Сток')
   await expectStock(page, 4, 0)

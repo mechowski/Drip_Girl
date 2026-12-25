@@ -1,3 +1,4 @@
+import { displayLot } from '@/ui/lotLabel'
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { format, parseISO } from 'date-fns'
@@ -51,7 +52,7 @@ function QuickViewDialog({ view, onClose, onReceipt }: { view: QuickView; onClos
           <div><dt>Собрано</dt><dd>{formatNumber(task.completedQuantity)} наб.</dd></div>
           <div><dt>Осталось</dt><dd>{formatNumber(task.plannedQuantity - task.completedQuantity)} наб.</dd></div>
         </dl></div>
-        <ul className="shift-day-plan">{task.compositionSnapshot.map((item) => <li key={item.id}>{item.country} / {item.coffeeName} · {item.quantityPerSet} шт. в наборе</li>)}</ul>
+        <ul className="shift-day-plan">{task.compositionSnapshot.map((item) => <li key={item.id}>{displayLot(item.country, item.coffeeName)} · {item.quantityPerSet} шт. в наборе</li>)}</ul>
         {task.comment && <p className="mt-3 text-sm">{task.comment}</p>}
         <div className="modal-actions">
           <Link className="button button-secondary" to={`/assembly#task-${task.id}`} onClick={onClose}>Перейти в сборку</Link>
@@ -73,7 +74,7 @@ function QuickViewDialog({ view, onClose, onReceipt }: { view: QuickView; onClos
   if (view.kind === 'composition') {
     const composition = [...data.manualCompositions, ...data.importedCompositions].find(({ id }) => id === view.id)
     if (composition) return <Modal title={composition.name} onClose={onClose}>
-      <ul className="shift-day-plan">{composition.items.map((item) => <li key={item.id}>{item.country} / {item.coffeeName} · {item.quantityPerSet} шт. в наборе</li>)}</ul>
+      <ul className="shift-day-plan">{composition.items.map((item) => <li key={item.id}>{displayLot(item.country, item.coffeeName)} · {item.quantityPerSet} шт. в наборе</li>)}</ul>
       <div className="modal-actions"><Link className="button button-secondary" to={`/compositions?composition=${encodeURIComponent(composition.id)}`} onClick={onClose}>Перейти к составу</Link></div>
     </Modal>
   }

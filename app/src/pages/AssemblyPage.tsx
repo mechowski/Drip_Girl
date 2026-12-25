@@ -1,3 +1,4 @@
+import { displayLot } from '@/ui/lotLabel'
 import { assemblyParticipantNames } from '@/domain/assemblyReports'
 import { canReportAssembly } from '@/ui/assemblyReportAvailability'
 import { useEffect, useState, type FormEvent } from 'react'
@@ -33,7 +34,7 @@ const reportable = ['confirmed', 'partial', 'transferred']
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Ошибка операции'
 const isPlanQuantity = (quantity: number) => Number.isSafeInteger(quantity) && quantity > 0
 const shortageLabel = (available: number, requested: number) => `Доступно ${formatNumber(available)} из ${formatNumber(requested)} наборов`
-const lotNames = (task: AssemblyTask) => task.compositionSnapshot.map((item) => `${item.country} / ${item.coffeeName}`).join(' · ')
+const lotNames = (task: AssemblyTask) => task.compositionSnapshot.map((item) => displayLot(item.country, item.coffeeName)).join(' · ')
 
 export default function AssemblyPage() {
   const data = useAppData()
@@ -240,7 +241,7 @@ export default function AssemblyPage() {
         </div>
       </div>
       <div className="my-4 grid gap-2">
-        {task.compositionSnapshot.map((item) => <div className="composition-item" key={item.id}><span>{item.country} / {item.coffeeName} <small className="text-muted">· {item.quantityPerSet} шт. в наборе</small></span><strong>{formatNumber(item.quantityPerSet * task.plannedQuantity)} шт.</strong></div>)}
+        {task.compositionSnapshot.map((item) => <div className="composition-item" key={item.id}><span>{displayLot(item.country, item.coffeeName)} <small className="text-muted">· {item.quantityPerSet} шт. в наборе</small></span><strong>{formatNumber(item.quantityPerSet * task.plannedQuantity)} шт.</strong></div>)}
         <div className="composition-item"><span>Всего пакетов по плану</span><strong>{formatNumber(task.compositionSnapshot.reduce((sum, item) => sum + item.quantityPerSet * task.plannedQuantity, 0))} шт.</strong></div>
       </div>
       {expected.length > 0 && <p className="mb-3 text-sm text-muted">Ожидается поступление {formatNumber(expected.reduce((sum, row) => sum + row.quantity, 0))} шт.</p>}
@@ -302,10 +303,10 @@ export default function AssemblyPage() {
 
                 </div>
                 <ul className="mb-3 grid gap-1 text-sm">{capacity.matches.map((match) =>
-                  <li key={match.item.id} className={match.matched && match.available > 0 ? 'text-muted' : 'text-danger'}>{match.item.country} / {match.item.coffeeName} · {describeStockMatch(match)}</li>)}</ul>
+                  <li key={match.item.id} className={match.matched && match.available > 0 ? 'text-muted' : 'text-danger'}>{displayLot(match.item.country, match.item.coffeeName)} · {describeStockMatch(match)}</li>)}</ul>
                 {requested?.moves.length && !requested.shortages.length ? <p className="mb-2 text-sm text-muted">Понадобится подтверждение использования другого назначения.</p> : null}
                 <div className="mt-auto grid gap-2">
-                  {capacity.limiting && <Badge>Ограничивает {capacity.limiting.item.country} / {capacity.limiting.item.coffeeName}</Badge>}
+                  {capacity.limiting && <Badge>Ограничивает {displayLot(capacity.limiting.item.country, capacity.limiting.item.coffeeName)}</Badge>}
                   {needsProduct && <Link className="inline-block text-sm underline" to={`/compositions?composition=${encodeURIComponent(composition.id)}`}>Привязать готовый набор в МоёмСкладе</Link>}
                   <div className="flex flex-wrap items-end gap-2">
                     <div className="min-w-0 flex-1">
@@ -405,7 +406,7 @@ export default function AssemblyPage() {
       {approval.preview.expected.length > 0 && <ExpectedCoverage preview={approval.preview} purposes={data.settings.purposes} />}
       {approval.preview.physical.moves.length > 0 && <>
         <h3 className="mb-2 font-semibold">Переназначение фактического стока</h3>
-        <ul className="mb-4 grid gap-2">{approval.preview.physical.moves.map(({ demand, lot, quantity }, index) => <li className="detail-line" key={index}><span>{lot.country} / {lot.coffeeName}<br /><small>{purposeName(data.settings.purposes, lot.purpose)} → {demand.purpose ? purposeName(data.settings.purposes, demand.purpose) : ''}</small></span><strong>{formatNumber(quantity)} шт.</strong></li>)}</ul>
+        <ul className="mb-4 grid gap-2">{approval.preview.physical.moves.map(({ demand, lot, quantity }, index) => <li className="detail-line" key={index}><span>{displayLot(lot.country, lot.coffeeName)}<br /><small>{purposeName(data.settings.purposes, lot.purpose)} → {demand.purpose ? purposeName(data.settings.purposes, demand.purpose) : ''}</small></span><strong>{formatNumber(quantity)} шт.</strong></li>)}</ul>
       </>}
       <Button disabled={busy} onClick={() => reserve(approval.planId, approval.preview.physical.approvalKey, approval.preview.approvalKey)}>
         {approval.preview.expected.length
@@ -454,7 +455,7 @@ export default function AssemblyPage() {
       {editApproval.preview.expected.length > 0 && <ExpectedCoverage preview={editApproval.preview} purposes={data.settings.purposes} />}
       {editApproval.preview.physical.moves.length > 0 && <>
         <h3 className="mb-2 font-semibold">Переназначение фактического стока</h3>
-        <ul className="mb-4 grid gap-2">{editApproval.preview.physical.moves.map(({ demand, lot, quantity }, index) => <li className="detail-line" key={index}><span>{lot.country} / {lot.coffeeName}<br /><small>{purposeName(data.settings.purposes, lot.purpose)} → {demand.purpose ? purposeName(data.settings.purposes, demand.purpose) : ''}</small></span><strong>{formatNumber(quantity)} шт.</strong></li>)}</ul>
+        <ul className="mb-4 grid gap-2">{editApproval.preview.physical.moves.map(({ demand, lot, quantity }, index) => <li className="detail-line" key={index}><span>{displayLot(lot.country, lot.coffeeName)}<br /><small>{purposeName(data.settings.purposes, lot.purpose)} → {demand.purpose ? purposeName(data.settings.purposes, demand.purpose) : ''}</small></span><strong>{formatNumber(quantity)} шт.</strong></li>)}</ul>
       </>}
       {editError && <p className="text-sm text-danger" role="alert">{editError}</p>}
       <div className="modal-actions">
@@ -473,7 +474,7 @@ function ExpectedCoverage({ preview, purposes }: { preview: ReturnType<typeof pr
       {preview.expected.map(({ demand, lot, quantity }) => <li className="detail-line" key={JSON.stringify([demand.taskId, demand.item.id, lot.id])}>
         <div>
           <p>{demand.name} · не хватает {formatNumber(quantity)} шт.</p>
-          <QuickViewLink className="underline" to={`/today?production=1&task=${encodeURIComponent(lot.productionTaskId)}`}>{lot.country} / {lot.coffeeName} · {purposeName(purposes, lot.purpose)}</QuickViewLink>
+          <QuickViewLink className="underline" to={`/today?production=1&task=${encodeURIComponent(lot.productionTaskId)}`}>{displayLot(lot.country, lot.coffeeName)} · {purposeName(purposes, lot.purpose)}</QuickViewLink>
         </div>
       </li>)}
     </ul>

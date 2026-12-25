@@ -1,3 +1,4 @@
+import { displayLot } from '@/ui/lotLabel'
 import { useState, type FormEvent } from 'react'
 import { format, parseISO } from 'date-fns'
 import { toast } from 'sonner'
@@ -34,7 +35,7 @@ export function ShiftCloseDialog({ date, data, onClose }: { date: string; data: 
     const preview = allocateStock(taskDemands(pending), inventory)
     return [
       ...preview.shortages.map(describeShortage),
-      ...preview.moves.map(({ lot, demand, quantity }) => `${lot.country} / ${lot.coffeeName} · ${purposeName(data.settings.purposes, lot.purpose)} → ${demand.purpose ? purposeName(data.settings.purposes, demand.purpose) : ''} · ${formatNumber(quantity)} шт.`),
+      ...preview.moves.map(({ lot, demand, quantity }) => `${displayLot(lot.country, lot.coffeeName)} · ${purposeName(data.settings.purposes, lot.purpose)} → ${demand.purpose ? purposeName(data.settings.purposes, demand.purpose) : ''} · ${formatNumber(quantity)} шт.`),
     ]
   })
   let nextDate = ''

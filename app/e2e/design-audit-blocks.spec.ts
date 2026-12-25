@@ -862,7 +862,7 @@ test('05+12 · карточка задачи на 375 без одиноких е
   await expect(production).toBeVisible()
   await expect(production.getByRole('heading', { name: 'Все лоты', exact: true })).toBeVisible()
   await expect(panels).toHaveCount(5)
-  const alpha = panels.filter({ has: page.getByRole('heading', { name: 'МойСклад / Дрип Альфа', exact: true }) })
+  const alpha = panels.filter({ has: page.getByRole('heading', { name: 'Дрип Альфа', exact: true }) })
   await expect(alpha).toBeVisible()
   await assertLotCard(alpha, 'Новый лот', ['×16', 'Комментарий к лоту в шапке'])
   await expect(alpha.locator('.lot-panel-header').getByText('Комментарий к лоту в шапке', { exact: true })).toBeVisible()
@@ -874,7 +874,7 @@ test('05+12 · карточка задачи на 375 без одиноких е
   for (let index = 0; index < 5; index++) {
     const panel = panels.nth(index)
     const title = normalize(await panel.locator('.lot-panel-header h3').innerText())
-    const metaTexts = title === 'МойСклад / Дрип Альфа' ? ['×16', 'Комментарий к лоту в шапке'] : ['×16']
+    const metaTexts = title === 'Дрип Альфа' ? ['×16', 'Комментарий к лоту в шапке'] : ['×16']
     await assertLotCard(panel, `Карточка ${index + 1} на 375`, metaTexts)
     const open = panel.locator('.lot-panel-header a')
     await expect(open).toBeVisible()
@@ -1080,10 +1080,10 @@ test('08+13 · сервер: доска наборов единая сетка �
     await route.fulfill({ json: [{ id: adminProducts[2].id, name: 'СМОЛ 30 г', article: 'S30', unit: 'шт.', quantity: 7, complete: true }] })
   })
   const kinds = [
-    { full: 'Дрипы', short: 'Дрипы', visiblePreview: 'Предпросмотр: дрипы', accessiblePreview: 'Предпросмотр: дрипы' },
-    { full: 'Готовые наборы', short: 'Готовые наборы', visiblePreview: 'Предпросмотр: готовые наборы', accessiblePreview: 'Предпросмотр: готовые наборы' },
-    { full: 'Смолы — полуфабрикат для сборки', short: 'Смолы · полуфабрикат', visiblePreview: 'Предпросмотр: смолы · полуфабрикат', accessiblePreview: 'Предпросмотр: смолы — полуфабрикат для сборки' },
-    { full: 'Смолы — готовая продукция', short: 'Смолы · готовая продукция', visiblePreview: 'Предпросмотр: смолы · готовая продукция', accessiblePreview: 'Предпросмотр: смолы — готовая продукция' },
+    { full: 'Дрипы', short: 'Дрипы', visiblePreview: 'Предпросмотр', accessiblePreview: 'Предпросмотр: дрипы' },
+    { full: 'Готовые наборы', short: 'Готовые наборы', visiblePreview: 'Предпросмотр', accessiblePreview: 'Предпросмотр: готовые наборы' },
+    { full: 'Смолы — полуфабрикат для сборки', short: 'Смолы · полуфабрикат', visiblePreview: 'Предпросмотр', accessiblePreview: 'Предпросмотр: смолы — полуфабрикат для сборки' },
+    { full: 'Смолы — готовая продукция', short: 'Смолы · готовая продукция', visiblePreview: 'Предпросмотр', accessiblePreview: 'Предпросмотр: смолы — готовая продукция' },
   ]
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto('/admin?section=moysklad')
@@ -1093,10 +1093,9 @@ test('08+13 · сервер: доска наборов единая сетка �
   await expect(cards).toHaveCount(4)
   await expect(saved).toContainText('Смолы — полуфабрикат для сборки')
   await expect(saved).toContainText('Смолы — готовая продукция')
-  const parts = page.getByRole('region', { name: 'Полуфабрикаты для сборки', exact: true })
-  const ready = page.getByRole('region', { name: 'Готовая продукция', exact: true })
-  await expect(parts.getByRole('heading', { level: 4 })).toHaveText(['Дрипы · складов: 1', 'Смолы — полуфабрикат для сборки · складов: 1'])
-  await expect(ready.getByRole('heading', { level: 4 })).toHaveText(['Готовые наборы · складов: 1', 'Смолы — готовая продукция · складов: 1'])
+  const parts = cards.nth(0)
+  const ready = cards.nth(1)
+  await expect(saved.locator('fieldset')).toHaveCount(0)
   await parts.getByRole('button').first().click()
   await expect(parts.locator('[aria-expanded=true]')).toHaveCount(1)
   await ready.getByRole('button').first().click()
@@ -1123,6 +1122,7 @@ test('08+13 · сервер: доска наборов единая сетка �
   }
   for (let index = 1; index < summaryLayout.length; index++) expect(summaryLayout[index].card.left, '4 карточки сводки должны идти в ряд').toBeGreaterThan(summaryLayout[index - 1].card.right - 1)
   for (const item of summaryLayout) expect(Math.abs(item.card.width - summaryLayout[0].card.width), 'Карточки сводки должны быть одной ширины').toBeLessThanOrEqual(3)
+  await page.getByRole('button', { name: 'Загрузить группы и склады', exact: true }).click()
   const legends = page.locator('fieldset legend')
   await expect(legends).toHaveCount(4)
   expect((await legends.allInnerTexts()).map(normalize)).toEqual(kinds.map((kind) => kind.short))
@@ -1131,12 +1131,10 @@ test('08+13 · сервер: доска наборов единая сетка �
   const previews = kinds.map((kind) => page.getByRole('button', { name: kind.accessiblePreview, exact: true }))
   for (let index = 0; index < 4; index++) {
     await expect(triggers[index], `Дерево «${kinds[index].full}» должно иметь полное доступное имя`).toHaveCount(1)
-    await expect(triggers[index]).toBeDisabled()
-    await expect(previews[index]).toBeDisabled()
     await expect(previews[index]).toHaveText(kinds[index].visiblePreview)
     await expect(previews[index]).toHaveAttribute('title', kinds[index].full)
   }
-  await page.getByRole('button', { name: 'Загрузить группы и склады', exact: true }).click()
+
   for (let index = 0; index < 4; index++) {
     await expect(triggers[index]).toBeEnabled()
     await expect(previews[index]).toBeEnabled()

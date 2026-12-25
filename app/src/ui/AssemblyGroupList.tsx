@@ -30,11 +30,11 @@ export function AssemblyGroupList<T>({ groups, cancelled = [], renderItem, itemK
         </div>
       </section>
     })}
-    {cancelled.length > 0 && <section aria-labelledby={`${baseId}-cancelled`} className="grid gap-3">
-      <h3 id={`${baseId}-cancelled`} className="m-0 text-base font-semibold leading-tight text-muted">{cancelledLabel} · {cancelled.length}</h3>
-      <div className="grid gap-4">
+    {cancelled.length > 0 && <details className="border-t border-border">
+      <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-muted">{cancelledLabel} · {cancelled.length}</summary>
+      <div className="grid gap-2">
         {cancelled.map((item) => <Fragment key={itemKey(item)}>{renderItem(item)}</Fragment>)}
       </div>
-    </section>}
+    </details>}
   </div>
 }

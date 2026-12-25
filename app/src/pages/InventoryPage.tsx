@@ -1,3 +1,4 @@
+import { displayLot } from '@/ui/lotLabel'
 import { StockFilters } from '@/ui/StockFilters'
 import { MoySkladSkuStock, MoySkladAvailabilityBreakdown } from '@/ui/MoySkladSkuStock'
 import { StockFactTable } from '@/ui/StockFactTable'
@@ -29,7 +30,7 @@ import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Tabs, Text
 import { LotCard } from '@/ui/LotCard'
 
 const editLabels = { adjust: 'Ручная корректировка', writeoff: 'Списание продукции', reassign: 'Переназначение продукции' }
-const coffeeLabel = (lot: InventoryLot) => `${lot.country} / ${lot.coffeeName}`
+const coffeeLabel = (lot: InventoryLot) => displayLot(lot.country, lot.coffeeName)
 const stockKey = (lot: InventoryLot) => JSON.stringify([lot.sourceLotId, lot.formatId, isPrivateLabel(lot.purpose)])
 const poolLabel = (lot: InventoryLot, purposes: readonly PurposeDefinition[]) => isPrivateLabel(lot.purpose) ? purposeName(purposes, lot.purpose) : 'Общая тара'
 const stockTotal = (lots: InventoryLot[]) => lots.reduce((sum, lot) => sum + lot.quantity, 0)
@@ -154,7 +155,7 @@ function StockSemifinishedTable({ data }: { data: AppData }) {
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div>
         <h2 className="font-semibold">Полуфабрикаты по товарам</h2>
-        <p className="text-sm text-muted">Россыпь дрипов и полуфабрикаты СМОЛ из одного снимка МойСклад.</p>
+        <p className="text-sm text-muted">Дрипы россыпью и полуфабрикаты СМОЛ.</p>
       </div>
       {report.snapshotAt && <p className="text-sm text-muted">Снимок МойСклад: <time dateTime={report.snapshotAt}>{dateLabel(report.snapshotAt)}</time>{report.staleSnapshot && ' · настройки изменились'}</p>}
     </div>
@@ -187,8 +188,8 @@ function StockSemifinishedTable({ data }: { data: AppData }) {
         </select>
       </label>
     </StockFilters>
-    {sorted.length ? <div className="min-w-0 overflow-x-auto">
-      <table className="w-full min-w-[52rem] border-collapse text-left text-sm" aria-label="Полуфабрикаты по товарам">
+    {sorted.length ? <div className="stock-fact-scroll">
+      <table className="semi-table w-full border-collapse text-left text-sm" aria-label="Полуфабрикаты по товарам">
         <thead><tr>
           {sortHeader('kind', 'Вид')}
           {sortHeader('format', 'Формат')}
@@ -204,24 +205,24 @@ function StockSemifinishedTable({ data }: { data: AppData }) {
             const unit = row.unit || 'шт.'
             const detailsId = `semifinished-details-${row.id}`
             return <Fragment key={row.id}>
-              <tr>
-                <td className="border-b border-border px-2 py-3 align-top">{kind}</td>
-                <td className="border-b border-border px-2 py-3 align-top">{format}</td>
-                <td className="min-w-0 border-b border-border px-2 py-3 align-top [overflow-wrap:anywhere]">
+              <tr className="semi-row">
+                <td data-label="Вид" className="border-b border-border px-2 py-3 align-top">{kind}</td>
+                <td data-label="Формат" className="border-b border-border px-2 py-3 align-top">{format}</td>
+                <td data-label="Товар" className="min-w-0 border-b border-border px-2 py-3 align-top [overflow-wrap:anywhere]">
                   <strong>{row.name}</strong>
                   {row.article && <span className="block text-sm text-muted">{row.article}</span>}
                 </td>
-                <td className="border-b border-border px-2 py-3 text-right align-top tabular-nums">
+                <td data-label="Дриповщица" className="border-b border-border px-2 py-3 text-right align-top tabular-nums">
                   <span className="font-semibold">{formatNumberOrNull(total, unit)}</span>
                   {availability?.incomplete && <span className="block text-xs text-danger">Неполные данные</span>}
                 </td>
-                <td className="border-b border-border px-2 py-3 text-right align-top tabular-nums">
+                <td data-label="МойСклад" className="border-b border-border px-2 py-3 text-right align-top tabular-nums">
                   {formatNumberOrNull(ms, unit)}
                   {total !== null && availability?.selectedTotal !== null && availability && <span className="block text-xs text-muted">
                     {formatNumber(availability.selectedTotal ?? 0)} + {formatNumber(availability.localAddition)}
                   </span>}
                 </td>
-                <td className="border-b border-border px-2 py-3 text-right align-top">
+                <td data-label="" className="border-b border-border px-2 py-3 text-right align-top">
                   <Button type="button" variant="secondary" size="sm" className="min-h-9"
                     aria-expanded={expanded} aria-controls={detailsId}
                     onClick={() => setExpandedId(expanded ? undefined : row.id)}>Подробнее</Button>

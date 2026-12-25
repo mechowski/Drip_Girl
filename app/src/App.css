@@ -362,7 +362,28 @@
 .shift-queues .card-title, .dashboard-section-head h2 { font-size: 20px; font-weight: 700; line-height: 1.2; }
 
 .stock-pool { border-top: 1px solid hsl(var(--border)); padding: 12px 16px; }
-.stock-fact-scroll { min-width: 0; overflow-x: auto; }
+.stock-product-filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(14rem, 1fr) minmax(10rem, 1fr) auto; align-items: end; gap: 12px; }
+.stock-product-filters .field-control, .stock-filters .field-control { min-height: 44px; }
+.stock-fact-scroll { min-width: 0; overflow-x: auto; border-radius: var(--radius); }
+@media (max-width: 1100px) {
+  .stock-product-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stock-product-filters > label:first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
+  .stock-product-filters { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 900px) {
+  .semi-table, .semi-table tbody { display: block; }
+  .semi-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 12px; }
+  .semi-table thead { display: block; background: hsl(var(--secondary)); }
+  .semi-table thead tr { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 0; }
+  .semi-table thead th:last-child { display: none; }
+  .semi-table thead button { min-height: 44px; justify-content: start; }
+  .semi-table .semi-row { border-top: 1px solid hsl(var(--border)); }
+  .semi-table td { min-width: 0; padding: 0; text-align: left; border: 0; overflow-wrap: anywhere; }
+  .semi-table td:is(:nth-child(3), :last-child) { grid-column: 1 / -1; }
+  .semi-table td[data-label]::before { content: attr(data-label); display: block; color: hsl(var(--muted-foreground)); font-size: 12px; }
+}
 .stock-fact-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .stock-fact-table th, .stock-fact-table td { padding: 10px 8px; border-bottom: 1px solid hsl(var(--border)); text-align: left; vertical-align: middle; }
 .stock-fact-table thead th { background: hsl(var(--secondary)); font-size: 13px; font-weight: 650; }
@@ -669,6 +690,12 @@ button.shift-overview-link { border: 0; background: none; text-align: left; }
 
 /* Карточка состава на узком экране: подписи полей и статус после формата/источника. */
 .compositions-table .lot-cell-label { display: none; }
+@media (min-width: 861px) {
+  .compositions-table { table-layout: fixed; }
+  .compositions-table thead th:nth-last-child(3) { width: 10rem; }
+  .compositions-table thead th:nth-last-child(2) { width: 9rem; }
+  .compositions-table thead th:last-child { width: 8rem; }
+}
 @media (max-width: 860px) {
   .compositions-table .inventory-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
   .compositions-table .stock-date, .compositions-table .stock-destinations, .compositions-table .stock-status, .compositions-table .stock-action { grid-column: auto; grid-row: auto; }
@@ -734,18 +761,25 @@ button.shift-overview-link { border: 0; background: none; text-align: left; }
 /* Очередь смены */
 .shift-empty { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .shift-empty .button { min-height: 44px; text-decoration: underline; }
-.shift-work { display: flex; flex-direction: column; min-width: 0; gap: 16px; }
+.shift-work { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; min-width: 0; gap: 16px; }
 .shift-lot-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
 .shift-lot-title a { display: inline-flex; min-height: 44px; align-items: center; font-size: 14px; text-decoration: underline; }
-.shift-overview-queue, .shift-queue { padding: 0 0 12px; border: 0; border-bottom: 1px solid hsl(var(--border)); border-radius: 0; box-shadow: none; background: transparent; }
+.shift-queue { padding: 0 0 12px; border: 0; border-bottom: 1px solid hsl(var(--border)); border-radius: 0; box-shadow: none; background: transparent; }
 .shift-overview-queue h2, .shift-queue h2 { font-size: 17px; font-weight: 600; }
 .shift-overview-count { display: flex; gap: 8px; margin: 0 0 8px; font-size: 14px; color: hsl(var(--muted-foreground)); }
 .shift-overview-count strong { font-size: 14px; }
 .shift-preview-row { background: transparent; padding: 8px 0; }
 .shift-preview-row .button { min-height: 44px; }
 .shift-preview-lot h3 { font-size: 17px; font-weight: 600; }
-.shift-summary { margin-top: 8px; }
-.shift-summary .stats-strip, .inventory-summary { gap: 8px 16px; border-block: 1px solid hsl(var(--border)); padding-block: 12px; }
+.shift-work > p { grid-column: 1 / -1; }
+@media (max-width: 720px) {
+  .shift-work { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 861px) {
+  .stock-filters[aria-label="Фильтры полуфабрикатов"] { grid-template-columns: 2fr 1fr 1fr; margin-bottom: 0; }
+}
+.shift-summary .stats-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; gap: 12px; }
+.inventory-summary { gap: 8px 16px; border-block: 1px solid hsl(var(--border)); padding-block: 12px; }
 .shift-summary .stats-strip > div, .stats-strip.inventory-summary > div,
 .shift-summary .stats-strip:not(.three) > div:first-child, .stats-strip.inventory-summary > div:first-child {
   gap: 4px; padding: 0; background: transparent; box-shadow: none; border: 0;

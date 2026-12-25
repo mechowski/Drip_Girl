@@ -34,7 +34,7 @@ async function renamePurpose(page: Page, from: string, to: string) {
 async function produce(page: Page, lotName: string, quantity: number, purposeLabel: string) {
   await openProduction(page)
   const production = page.getByRole('dialog', { name: 'Производство дрипов' })
-  const panel = production.locator('.lot-panel').filter({ has: page.getByRole('heading', { name: `МойСклад / ${lotName}`, exact: true }) })
+  const panel = production.locator('.lot-panel').filter({ has: page.getByRole('heading', { name: lotName, exact: true }) })
   const task = panel.locator('.production-task').filter({ has: page.getByRole('heading', { name: `Назначение: ${purposeLabel}`, exact: true, level: 4 }) })
   await task.getByRole('button', { name: 'Внести выпуск' }).click()
   const dialog = page.getByRole('dialog', { name: 'Внести выпуск' })

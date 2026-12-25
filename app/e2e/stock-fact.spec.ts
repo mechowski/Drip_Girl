@@ -113,4 +113,10 @@ test('вводит факт в цеху, считает дальний скла�
   await page.setViewportSize({ width: 375, height: 812 })
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
   await expect(semiTable).toBeVisible()
+  await semiTable.getByRole('button', { name: 'Подробнее' }).click()
+  for (const width of [360, 375, 390]) {
+    await page.setViewportSize({ width, height: 812 })
+    expect(await semiTable.evaluate(node => node.scrollWidth <= node.parentElement!.clientWidth)).toBe(true)
+    await expect(semiTable.locator('td[colspan]')).toBeVisible()
+  }
 })

@@ -66,7 +66,7 @@ test('два профиля видят выпуск, а последний ос�
     await dialog.getByRole('button', { name: 'Создать лот и задачи' }).click()
     await expect(dialog).toHaveCount(0)
     const production = second.getByRole('dialog', { name: 'Производство дрипов' })
-    await expect(production.getByRole('heading', { name: 'МойСклад / ' + employeeName })).toBeVisible({ timeout: 12000 })
+    await expect(production.getByRole('heading', { name: employeeName })).toBeVisible({ timeout: 12000 })
 
     const snapshot = await (await admin.request.get('/api/repository/snapshot')).json()
     const lot = snapshot.lots.find((row: { name: string }) => row.name === employeeName)

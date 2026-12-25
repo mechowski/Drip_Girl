@@ -1,3 +1,4 @@
+import { displayLot } from '@/ui/lotLabel'
 import { MoySkladEntry } from './MoySkladEntry'
 import { useRef, useState, type FormEvent } from 'react'
 import { format, parseISO } from 'date-fns'
@@ -43,7 +44,7 @@ export function ProductionTaskDialog({ taskId, initialMode, onClose, onReceipt }
   const entries = data.productionEntries.filter((entry) => entry.taskId === taskId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const purposeKeys = task.purpose ? [task.purpose] : [...new Set(data.allocations.filter((item) => item.lotId === task.lotId && matchesTaskAllocation(task, item)).map(({ purpose }) => purpose))]
   const purposes = purposeKeys.map((key) => purposeName(data.settings.purposes, key)).join(' / ')
-  const lotLabel = lot ? `${lot.country} / ${lot.name}` : 'Лот'
+  const lotLabel = lot ? displayLot(lot.country, lot.name) : 'Лот'
   const designation = [formatDef?.name, purposes].filter(Boolean).join(' · ')
   const remaining = Math.max(0, task.plannedQuantity - task.producedQuantity)
   const remainingWeight = formatDef ? remainingCoffee(task, formatDef, entries) : 0

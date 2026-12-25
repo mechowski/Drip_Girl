@@ -71,3 +71,36 @@ test('план поясняет, что снимок остатков МС ус�
   await expect(page.getByText('Эфиопия / Гуджи · нет остатка по товару Моего склада', { exact: true })).toBeVisible()
   await expect(page.getByText('лот не сопоставлен', { exact: true })).toHaveCount(0)
 })
+
+test('общий поиск по группам составов и выравнивание длинной лимитки', async ({ page }) => {
+  const snapshot = {
+    role: 'admin', settings: DEFAULT_SETTINGS, lots: [], productionEntries: [], assemblyTasks: [], assemblyReports: [], inventory: [],
+    importedCompositions: [], assemblyPlans: [], manualCompositions: [composition, {
+      ...composition, id: 'limited', kind: 'limit', name: 'Праздничная серия',
+      items: composition.items.map(item => ({ ...item, country: 'МойСклад', coffeeName: 'Дрип пакет специальной серии ' + item.coffeeName })),
+    }],
+  }
+  await page.route(url => url.pathname === '/compositions', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: (await response.text()).replace('<head>', '<head><meta name="drip-girl-storage" content="server">') })
+  })
+  await page.route('**/api/repository/snapshot', route => route.fulfill({ json: snapshot }))
+  await page.goto('/compositions')
+  const search = page.getByRole('searchbox')
+  await expect(search).toHaveCount(1)
+  await search.fill('Гуджи')
+  const tables = page.locator('.compositions-table')
+  await expect(tables).toHaveCount(2)
+  await expect(tables.last()).not.toContainText('МойСклад /')
+  await expect(tables.last()).toContainText('Обычный дрип')
+  for (const selector of ['.stock-status', '.stock-destinations']) {
+    const positions = await tables.locator(selector).evaluateAll(cells => cells.map(cell => cell.getBoundingClientRect().left))
+    expect(positions[0]).toBe(positions[1])
+  }
+  await search.fill('праздничная')
+  await expect(tables).toHaveCount(1)
+  await search.fill('нет такого набора')
+  await expect(page.getByText('Ничего не найдено. Измените запрос.')).toBeVisible()
+  await search.clear()
+  await expect(tables).toHaveCount(2)
+})

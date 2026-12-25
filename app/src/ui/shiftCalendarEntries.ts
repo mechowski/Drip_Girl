@@ -1,3 +1,4 @@
+import { displayLot } from '@/ui/lotLabel'
 import { formatNumber } from '@/domain/calculations'
 import { purposeName } from '@/domain/purposes'
 import { workshopToday } from '@/domain/workshopDay'
@@ -21,7 +22,7 @@ export type ShiftCalendarEntry = {
 export function buildShiftCalendarEntries(data: AppData, unlocked: boolean, includeMilestones = false, now: Date = new Date()) {
   const today = workshopToday(now)
   const days = new Map<string, ShiftCalendarEntry[]>()
-  const lotNames = new Map(data.lots.map((lot) => [lot.id, `${lot.country} / ${lot.name}`]))
+  const lotNames = new Map(data.lots.map((lot) => [lot.id, displayLot(lot.country, lot.name)]))
   const formats = new Map(data.settings.formats.map(({ id, name }) => [id, name]))
 
   function add(date: string, entry: ShiftCalendarEntry) {
