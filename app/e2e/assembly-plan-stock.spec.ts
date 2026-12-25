@@ -56,9 +56,9 @@ async function openPlan(page: import('@playwright/test').Page, view: AppSettings
 test('план подписывает позиции по товару МС и показывает остаток, отсутствие остатка и отсутствие товара', async ({ page }) => {
   const valid = settings(moySkladStockScope(settings('probe')))
   await openPlan(page, valid)
-  await expect(page.getByText('Эфиопия / Гуджи · 12 шт. доступно', { exact: true })).toBeVisible()
-  await expect(page.getByText('Колумбия / Уила · нет остатка по товару Моего склада', { exact: true })).toBeVisible()
-  await expect(page.getByText('Кения / Ньери · товар Моего склада не выбран', { exact: true })).toBeVisible()
+  await expect(page.locator('.plan-card li').filter({ hasText: 'Эфиопия / Гуджи' }).getByText('5 шт. в наборе · 12 шт. доступно', { exact: true })).toBeVisible()
+  await expect(page.locator('.plan-card li').filter({ hasText: 'Колумбия / Уила' }).getByText('5 шт. в наборе · нет остатка по товару Моего склада', { exact: true })).toBeVisible()
+  await expect(page.locator('.plan-card li').filter({ hasText: 'Кения / Ньери' }).getByText('5 шт. в наборе · товар Моего склада не выбран', { exact: true })).toBeVisible()
   await expect(page.getByText('лот не сопоставлен', { exact: true })).toHaveCount(0)
   await expect(page.getByText('требуется сопоставление', { exact: true })).toHaveCount(0)
 })
@@ -68,7 +68,7 @@ test('план поясняет, что снимок остатков МС ус�
   await openPlan(page, stale)
   await expect(page.getByRole('status').filter({ hasText: 'Остатки Моего склада не обновлены' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Открыть МойСклад', exact: true })).toHaveAttribute('href', '/admin?section=moysklad')
-  await expect(page.getByText('Эфиопия / Гуджи · нет остатка по товару Моего склада', { exact: true })).toBeVisible()
+  await expect(page.locator('.plan-card li').filter({ hasText: 'Эфиопия / Гуджи' }).getByText('5 шт. в наборе · нет остатка по товару Моего склада', { exact: true })).toBeVisible()
   await expect(page.getByText('лот не сопоставлен', { exact: true })).toHaveCount(0)
 })
 

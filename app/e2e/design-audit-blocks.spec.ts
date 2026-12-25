@@ -369,7 +369,7 @@ test('01 · вкладки: один ряд с прокруткой, катег�
   await expect(page.getByRole('heading', { name: 'Составы наборов', exact: true })).toBeVisible()
   const compositionTabs = page.getByRole('group', { name: 'Разделы составов' })
   const compositionInfo = await expectTabsOneRow(compositionTabs, { label: 'Разделы составов', minButtons: 2 })
-  expect(compositionInfo.buttons.map((button) => button.text)).toEqual(['Все составы 0', 'Google Sheets'])
+  expect(compositionInfo.buttons.map((button) => button.text)).toEqual(['Все составы 0', 'Для х6/мега х6', 'Google Sheets'])
   await expectNoOverflow(page, 375, 'Составы')
   demoErrorText(errors, '01')
 })

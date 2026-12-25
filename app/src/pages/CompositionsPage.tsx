@@ -1,3 +1,4 @@
+import { SixSets } from '@/ui/SixSets'
 import { displayLot } from '@/ui/lotLabel'
 import { SheetImportPreview, type SheetImportPreviewData } from '@/ui/SheetImportPreview'
 import { serverMode } from '@/persistence/remote'
@@ -342,8 +343,8 @@ export default function CompositionsPage() {
   const { unlocked } = useAdmin()
   const [params, setParams] = useSearchParams()
   const rawTab = params.get('tab')
-  const tab = unlocked && rawTab === 'google' ? 'google' : 'all'
-  const setTab = (value: 'all' | 'google') => setParams(value === 'all' ? {} : { tab: value }, { replace: true })
+  const tab = unlocked && (rawTab === 'google' || rawTab === 'six') ? rawTab : 'all'
+  const setTab = (value: 'all' | 'google' | 'six') => setParams(value === 'all' ? {} : { tab: value }, { replace: true })
   // Старые ссылки вида ?tab=editor (а также ?tab=manual) ведут в список;
   // параметр composition сохраняется, чтобы сразу открыть нужную карточку.
   useEffect(() => {
@@ -420,6 +421,7 @@ export default function CompositionsPage() {
     <PageHeader title="Составы наборов" description="Google Sheets, ручные наборы и сопоставление со стоком" action={unlocked && <Button onClick={createManual}><Plus size={18} aria-hidden="true" />Новый состав</Button>} />
     <Tabs className="mb-5" label="Разделы составов">
       <button type="button" aria-pressed={tab === 'all'} onClick={() => setTab('all')}>Все составы <span>{compositions.length}</span></button>
+      {unlocked && <button type="button" aria-pressed={tab === 'six'} onClick={() => setTab('six')}>Для х6/мега х6</button>}
       {unlocked && <button type="button" aria-pressed={tab === 'google'} onClick={() => setTab('google')}>Google Sheets</button>}
     </Tabs>
     {tab === 'all' && (!compositions.length ? <Empty title="Нет составов" text={unlocked ? "Подключите Google Sheets или создайте ручной набор." : "Добавленные составы появятся здесь."} action={unlocked && <Button onClick={() => setTab('google')}>Подключить таблицу</Button>} /> :
@@ -485,6 +487,7 @@ export default function CompositionsPage() {
         </div>}
       </div>
     </Modal>}
+    {tab === 'six' && <SixSets data={data} />}
     {tab === 'google' && <SheetImporter connection={connection} csvConnection={csvConnection} />}
     {unlocked && compositionEdit && <CompositionEditorDialog composition={compositionEdit === 'new' ? undefined : compositionEdit} data={data} onClose={(saved) => {
       setCompositionEdit(undefined)

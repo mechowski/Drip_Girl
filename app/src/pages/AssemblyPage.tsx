@@ -8,7 +8,9 @@ import { toast } from 'sonner'
 import { useAppData } from '@/hooks/useAppData'
 import { formatDateRu, formatDateTimeRu, isIsoDate } from '@/domain/dateFormat'
 import { groupAssemblyTasks } from '@/domain/assemblyGroups'
-import { groupCompositions } from '@/domain/compositionGroups'
+import * as Popover from '@radix-ui/react-popover'
+import { serverMode } from '@/persistence/remote'
+import { groupCompositions, matchesCompositionSearch } from '@/domain/compositionGroups'
 import { workshopToday } from '@/domain/workshopDay'
 import { cancelAssemblyTask, confirmAssemblyPlan, createAssemblyPlan, updateAssemblyTask, warnAdmin } from '@/persistence/actions'
 import { allocateStock, compositionCapacity, describeShortage, describeStockMatch, formatNumber, matchDemands, taskDemands } from '@/domain/calculations'
@@ -28,13 +30,22 @@ import { ShiftCorrectionDialog, type ShiftCorrection } from '@/ui/ShiftCorrectio
 
 type Composition = ImportedComposition | ManualComposition
 type EditInput = { compositionId: string; quantity: number; jointAssembly: boolean; comment: string; date: string }
-interface DraftItem { composition: Composition; comment?: string; jointAssembly?: boolean }
+const draftKey = 'assembly-cart-v1-' + (serverMode() ? 'server' : 'local')
+interface DraftItem { id: string; comment?: string; jointAssembly?: boolean }
 const statusLabels = { draft: 'Черновик', pending: 'Ожидает подтверждения', confirmed: 'Подтверждено', partial: 'Выполнено частично', completed: 'Выполнено', transferred: 'Перенесено', cancelled: 'Отменено' }
 const reportable = ['confirmed', 'partial', 'transferred']
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Ошибка операции'
 const isPlanQuantity = (quantity: number) => Number.isSafeInteger(quantity) && quantity > 0
 const shortageLabel = (available: number, requested: number) => `Доступно ${formatNumber(available)} из ${formatNumber(requested)} наборов`
 const lotNames = (task: AssemblyTask) => task.compositionSnapshot.map((item) => displayLot(item.country, item.coffeeName)).join(' · ')
+
+function readCart(): { items: DraftItem[]; quantities: Record<string, string> } {
+  try {
+    const cart = JSON.parse(localStorage.getItem(draftKey) ?? 'null')
+    if (Array.isArray(cart?.items) && cart.items.every((item: DraftItem) => typeof item?.id === 'string') && cart.quantities) return cart
+  } catch { /* Хранилище может быть недоступно. */ }
+  return { items: [], quantities: {} }
+}
 
 export default function AssemblyPage() {
   const data = useAppData()
@@ -43,9 +54,20 @@ export default function AssemblyPage() {
   const navigate = useNavigate()
   const [tab, setTab] = useState<'tasks' | 'plan'>('tasks')
   const activeTab = !unlocked || hash.startsWith('#task-') ? 'tasks' : hash.startsWith('#plan-') ? 'plan' : tab
-  const [plan, setPlan] = useState<DraftItem[]>([])
+  const [cart] = useState(readCart)
+  const [query, setQuery] = useState('')
+  const [items, setItems] = useState(cart.items)
   const [editingPlanId, setEditingPlanId] = useState<string>()
-  const [quantities, setQuantities] = useState<Record<string, string>>({})
+  const [quantities, setQuantities] = useState(cart.quantities)
+  useEffect(() => {
+    if (!unlocked || editingPlanId) return
+    try {
+      if (!items.length) localStorage.removeItem(draftKey)
+      else localStorage.setItem(draftKey, JSON.stringify({
+        items, quantities: Object.fromEntries(items.map(({ id }) => [id, quantities[id] ?? '1'])),
+      }))
+    } catch { toast.error('Не удалось сохранить черновик в браузере') }
+  }, [items, quantities, editingPlanId, unlocked])
   const [approval, setApproval] = useState<{ planId: string; preview: ReturnType<typeof previewAssemblyReservation> }>()
   const [busy, setBusy] = useState(false)
   const [reportTask, setReportTask] = useState<AssemblyTask>()
@@ -78,8 +100,17 @@ export default function AssemblyPage() {
   }
   const allCompositions: Composition[] = [...data.importedCompositions, ...data.manualCompositions]
   const compositions = allCompositions.filter((item) => item.enabled)
-  const availableGroups = groupCompositions(compositions, data.settings.purposes)
-  const planEntries = plan.map((entry) => ({ ...entry, quantity: Number(quantities[entry.composition.id] ?? 1) }))
+  const visible = compositions.filter(item => matchesCompositionSearch({
+    ...item, name: item.name + ' ' + compositionKindLabel(item.kind, data.settings),
+  }, query))
+  const availableGroups = groupCompositions(visible, data.settings.purposes)
+  const plan = items.flatMap(item => {
+    const composition = compositions.find(entry => entry.id === item.id)
+    return composition ? [{ ...item, composition }] : []
+  })
+  const planEntries = plan.map(({ composition, comment, jointAssembly }) => ({
+    composition, comment, jointAssembly, quantity: Number(quantities[composition.id] ?? 1),
+  }))
   const canSavePlan = planEntries.length > 0 && planEntries.every(({ quantity }) => isPlanQuantity(quantity))
   // Черновики плана (pending/draft) живут во вкладке «План», а «Задания» —
   // только подтверждённые и завершённые работы. Отменённые видит только админ.
@@ -103,8 +134,9 @@ export default function AssemblyPage() {
   }
 
   function resetEditor() {
-    setPlan([])
-    setQuantities({})
+    const restored = editingPlanId ? readCart() : { items: [], quantities: {} }
+    setItems(restored.items)
+    setQuantities(restored.quantities)
     setEditingPlanId(undefined)
   }
 
@@ -114,7 +146,7 @@ export default function AssemblyPage() {
       if (!composition) return []
       return [{ composition, quantity: task.plannedQuantity, comment: task.comment, jointAssembly: task.jointAssembly }]
     })
-    setPlan(entries.map(({ composition, comment, jointAssembly }) => ({ composition, comment, jointAssembly })))
+    setItems(entries.map(({ composition, comment, jointAssembly }) => ({ id: composition.id, comment, jointAssembly })))
     setQuantities(Object.fromEntries(entries.map(({ composition, quantity }) => [composition.id, String(quantity)])))
     setEditingPlanId(planId)
     if (entries.length !== pendingTasks.length) toast.info('Устаревшие составы исключены. Добавьте актуальные составы в план.')
@@ -277,7 +309,27 @@ export default function AssemblyPage() {
     </Tabs>}
     {activeTab === 'plan' && unlocked && <>
       <section>
-        <div className="section-title"><h2>Доступные составы</h2><span>{compositions.length}</span></div>
+        <div className="section-title"><h2>Доступные составы</h2><span>{visible.length}</span></div>
+        <div className="mb-3 flex flex-wrap gap-2">
+          <div className="min-w-0 flex-auto">
+            <Input type="search" aria-label="Поиск по всем составам" placeholder="Набор, вид или лот" value={query} onChange={event => setQuery(event.target.value)} />
+          </div>
+          <Popover.Root>
+            <Popover.Trigger asChild><Button variant="secondary">Корзина ({plan.length})</Button></Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Content align="end" sideOffset={8} collisionPadding={12} aria-label="Корзина плана" className="surface z-50 max-h-[min(60vh,var(--radix-popover-content-available-height))] w-80 max-w-[calc(100vw-24px)] overflow-auto">
+                <h3 className="card-title">В плане · {plan.length}</h3>
+                {!plan.length && <p className="mt-2 text-sm text-muted">Добавьте наборы из списка</p>}
+                {planEntries.map(({ composition, quantity }) => <div key={composition.id} className="detail-line">
+                  <span>{composition.name} · {isPlanQuantity(quantity) ? formatNumber(quantity) + ' наб.' : 'Укажите количество'}</span>
+                  <Button size="sm" variant="ghost" aria-label={`Убрать ${composition.name}`} onClick={() => setItems(current => current.filter(item => item.id !== composition.id))}><Minus aria-hidden="true" size={17} /></Button>
+                </div>)}
+                {!!plan.length && <Popover.Close asChild><Button className="mt-2" onClick={() => requestAnimationFrame(() => document.getElementById('daily-plan')?.focus())}>К оформлению</Button></Popover.Close>}
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
+        </div>
+        {!!compositions.length && !visible.length && <Empty title="Ничего не найдено" text="Измените запрос." />}
         {stockNotice && <p className="notice my-3" role="status">{stockNotice}{' '}<Link to="/admin?section=moysklad" className="underline">Открыть МойСклад</Link></p>}
         {!compositions.length ? <Empty title="Нет активных составов" text="Создайте или включите состав в одноимённом разделе." /> :
           <div className="grid gap-6">{availableGroups.map((group) => <section key={group.kind} className="grid gap-3" aria-labelledby={`available-group-${group.kind}`}>
@@ -294,37 +346,37 @@ export default function AssemblyPage() {
               const validQuantity = isPlanQuantity(quantity)
               const short = validQuantity && quantity > capacity.maximum
               const requested = validQuantity && !short ? allocateStock([...otherDemands, ...matchDemands(composition.items, quantity, composition.kind)], inventory) : undefined
-              return <Card key={composition.id} className="flex flex-col">
+              return <Card key={composition.id} className="plan-card flex flex-col">
                 <p className="eyebrow">{compositionKindLabel(composition.kind, data.settings)}</p>
                 <h4 className="card-title">{composition.name}</h4>
-                <div className="my-4 flex flex-wrap items-end justify-between gap-2">
-                  <div><strong className="text-3xl">{formatNumber(capacity.maximum)}</strong>{' '}<span className="text-sm text-muted">наборов доступно</span>
+                <div className="my-2 flex flex-wrap items-end justify-between gap-2">
+                  <div><strong className="text-xl">{formatNumber(capacity.maximum)}</strong>{' '}<span className="text-sm text-muted">наборов доступно</span>
                     <p className="text-sm text-muted">{capacity.maximum === physical.maximum ? 'По физическому остатку' : `По физическому остатку ${formatNumber(physical.maximum)}`}</p></div>
 
                 </div>
-                <ul className="mb-3 grid gap-1 text-sm">{capacity.matches.map((match) =>
-                  <li key={match.item.id} className={match.matched && match.available > 0 ? 'text-muted' : 'text-danger'}>{displayLot(match.item.country, match.item.coffeeName)} · {describeStockMatch(match)}</li>)}</ul>
+                <ul className="mb-2 grid gap-1 text-sm">{capacity.matches.map((match) =>
+                  <li key={match.item.id} className={match.matched && match.available > 0 ? 'text-muted' : 'text-danger'}>{displayLot(match.item.country, match.item.coffeeName)}<small className="block text-xs">{match.item.quantityPerSet} шт. в наборе · {describeStockMatch(match)}</small></li>)}</ul>
                 {requested?.moves.length && !requested.shortages.length ? <p className="mb-2 text-sm text-muted">Понадобится подтверждение использования другого назначения.</p> : null}
                 <div className="mt-auto grid gap-2">
-                  {capacity.limiting && <Badge>Ограничивает {displayLot(capacity.limiting.item.country, capacity.limiting.item.coffeeName)}</Badge>}
+                  {capacity.limiting && <div className="rounded-md bg-muted px-2 py-1 text-xs"><strong className="block">Ограничивает</strong>{displayLot(capacity.limiting.item.country, capacity.limiting.item.coffeeName)}</div>}
                   {needsProduct && <Link className="inline-block text-sm underline" to={`/compositions?composition=${encodeURIComponent(composition.id)}`}>Привязать готовый набор в МоёмСкладе</Link>}
-                  <div className="flex flex-wrap items-end gap-2">
+                  <div className="grid grid-cols-2 items-end gap-2">
                     <div className="min-w-0 flex-1">
-                      <Field label="Количество наборов">
+                      <Field label="Наборов">
                         <Input aria-label={`Количество ${composition.name}`} aria-invalid={!validQuantity} type="number" min="1" step="1" value={rawQuantity} onChange={(event) => {
                           const value = event.target.value
                           setQuantities((current) => ({ ...current, [composition.id]: value }))
                         }} />
                       </Field>
                     </div>
-                    <Button variant="secondary" disabled={!selected && (!validQuantity || needsProduct)} onClick={() => setPlan((current) => selected
-                      ? current.filter((entry) => entry.composition.id !== composition.id)
-                      : [...current, { composition }])}>
+                    <Button aria-label={selected ? 'Убрать' : 'В план'} variant="secondary" disabled={!selected && (!validQuantity || needsProduct)} onClick={() => setItems((current) => selected
+                      ? current.filter((entry) => entry.id !== composition.id)
+                      : [...current, { id: composition.id }])}>
                       {selected ? <Minus size={17} aria-hidden="true" /> : <Plus size={17} aria-hidden="true" />}
-                      {selected ? 'Убрать из плана' : 'В план'}
+                      {selected ? 'Убрать' : 'В план'}
                     </Button>
                   </div>
-                  <div className="min-h-10 text-sm text-danger">
+                  <div className="min-h-5 text-xs text-danger">
                     <div role="status" className="empty:hidden">
                       {!validQuantity ? 'Введите целое положительное количество' : short ? shortageLabel(capacity.maximum, quantity) : null}
                     </div>
@@ -335,17 +387,17 @@ export default function AssemblyPage() {
           </section>)}</div>}
       </section>
       {(plan.length > 0 || editingPlanId) && <Card className="my-5">
-        <h2 className="card-title">{editingPlanId ? 'Пересчёт дневного плана' : 'Дневной план'}</h2>
+        <h2 id="daily-plan" tabIndex={-1} className="card-title">{editingPlanId ? 'Пересчёт дневного плана' : 'Дневной план'}</h2>
         {planEntries.map(({ composition, quantity, comment: text, jointAssembly }) => <div className="my-3 grid gap-2" key={composition.id}>
-          <div className="detail-line"><strong>{composition.name} · {isPlanQuantity(quantity) ? `${formatNumber(quantity)} наб.` : 'Укажите количество'}</strong><Button variant="ghost" size="sm" onClick={() => setPlan((current) => current.filter((entry) => entry.composition.id !== composition.id))}>Убрать</Button></div>
+          <div className="detail-line"><strong>{composition.name} · {isPlanQuantity(quantity) ? `${formatNumber(quantity)} наб.` : 'Укажите количество'}</strong><Button variant="ghost" size="sm" onClick={() => setItems((current) => current.filter((entry) => entry.id !== composition.id))}>Убрать</Button></div>
           <label className="check-filter min-h-9">
             <input type="checkbox" checked={Boolean(jointAssembly)} onChange={(event) => {
               const checked = event.target.checked
-              setPlan((current) => current.map((entry) => entry.composition.id === composition.id ? { ...entry, jointAssembly: checked } : entry))
+              setItems((current) => current.map((entry) => entry.id === composition.id ? { ...entry, jointAssembly: checked } : entry))
             }} />
             Совместная сборка
           </label>
-          <Field label={`Комментарий к заданию «${composition.name}»`}><Input value={text ?? ''} onChange={(event) => setPlan((current) => current.map((entry) => entry.composition.id === composition.id ? { ...entry, comment: event.target.value } : entry))} /></Field>
+          <Field label={`Комментарий к заданию «${composition.name}»`}><Input value={text ?? ''} onChange={(event) => setItems((current) => current.map((entry) => entry.id === composition.id ? { ...entry, comment: event.target.value } : entry))} /></Field>
         </div>)}
         <div className="flex flex-wrap gap-2"><Button variant="ghost" onClick={resetEditor}>{editingPlanId ? 'Отменить изменения' : 'Очистить'}</Button><Button disabled={busy || !canSavePlan} onClick={savePlan}>{editingPlanId ? 'Сохранить пересчёт' : 'Сформировать план'}</Button></div>
       </Card>}

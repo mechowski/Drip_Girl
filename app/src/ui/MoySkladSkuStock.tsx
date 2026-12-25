@@ -1,3 +1,4 @@
+import { setSubgroup, setSubgroups } from '@/domain/sixSets'
 import { StockFilters } from './StockFilters'
 import { ChevronRight } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -51,17 +52,7 @@ const stockFilters = {
   all: 'Все товары', depleted: 'Закончились', soon: 'До 7 дней', stocked: 'Больше 7 дней', unknown: 'Без оценки',
 }
 type StockFilter = keyof typeof stockFilters
-const setSubgroups = ['Другое', 'x16', 'x30', 'x6', 'x6 МЕГА']
 const stockGrid = 'md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_8.5rem]'
-
-function setSubgroup(path: string) {
-  const parts = path.split('/').map(part => part.trim())
-  const root = parts.findIndex(part => part.toLocaleLowerCase('ru') === 'наборы дрипов')
-  if (root < 0) return null
-  const name = parts[root + 1] || 'Другое'
-  const normalize = (label: string) => label.toLocaleLowerCase('ru').replace(/^(?:х|×)(?=\d)/, 'x')
-  return setSubgroups.find(label => normalize(label) === normalize(name)) ?? name
-}
 
 const display = (value: number | null, unit: string) => value === null ? 'Нет данных' : `${formatNumber(value)} ${unit}`.trim()
 const moment = (value: string) => new Date(value).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })
