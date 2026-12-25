@@ -2,7 +2,7 @@ import { displayLot } from '@/ui/lotLabel'
 import { assemblyParticipantNames } from '@/domain/assemblyReports'
 import { canReportAssembly } from '@/ui/assemblyReportAvailability'
 import { useEffect, useState, type FormEvent } from 'react'
-import { AlertTriangle, ClipboardCheck, Minus, Plus } from 'lucide-react'
+import { AlertTriangle, ClipboardCheck, Minus, Plus, X } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useAppData } from '@/hooks/useAppData'
@@ -12,7 +12,7 @@ import * as Popover from '@radix-ui/react-popover'
 import { serverMode } from '@/persistence/remote'
 import { groupCompositions, matchesCompositionSearch } from '@/domain/compositionGroups'
 import { workshopToday } from '@/domain/workshopDay'
-import { cancelAssemblyTask, confirmAssemblyPlan, createAssemblyPlan, updateAssemblyTask, warnAdmin } from '@/persistence/actions'
+import { deleteComposition, cancelAssemblyTask, confirmAssemblyPlan, createAssemblyPlan, updateAssemblyTask, warnAdmin } from '@/persistence/actions'
 import { allocateStock, compositionCapacity, describeShortage, describeStockMatch, formatNumber, matchDemands, taskDemands } from '@/domain/calculations'
 import { assemblyStock, moySkladStockSnapshotState } from '@/domain/moySkladAssemblyStock'
 import { compositionKindLabel, moySkladSetName } from '@/domain/compositions'
@@ -35,6 +35,7 @@ interface DraftItem { id: string; comment?: string; jointAssembly?: boolean }
 const statusLabels = { draft: 'Черновик', pending: 'Ожидает подтверждения', confirmed: 'Подтверждено', partial: 'Выполнено частично', completed: 'Выполнено', transferred: 'Перенесено', cancelled: 'Отменено' }
 const reportable = ['confirmed', 'partial', 'transferred']
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Ошибка операции'
+const isSix = (kind: string) => kind === 'x6' || kind === 'mega6'
 const isPlanQuantity = (quantity: number) => Number.isSafeInteger(quantity) && quantity > 0
 const shortageLabel = (available: number, requested: number) => `Доступно ${formatNumber(available)} из ${formatNumber(requested)} наборов`
 const lotNames = (task: AssemblyTask) => task.compositionSnapshot.map((item) => displayLot(item.country, item.coffeeName)).join(' · ')
@@ -69,6 +70,7 @@ export default function AssemblyPage() {
     } catch { toast.error('Не удалось сохранить черновик в браузере') }
   }, [items, quantities, editingPlanId, unlocked])
   const [approval, setApproval] = useState<{ planId: string; preview: ReturnType<typeof previewAssemblyReservation> }>()
+  const [toDelete, setToDelete] = useState<Composition>()
   const [busy, setBusy] = useState(false)
   const [reportTask, setReportTask] = useState<AssemblyTask>()
   const [warningTask, setWarningTask] = useState<AssemblyTask>()
@@ -334,12 +336,13 @@ export default function AssemblyPage() {
         {!compositions.length ? <Empty title="Нет активных составов" text="Создайте или включите состав в одноимённом разделе." /> :
           <div className="grid gap-6">{availableGroups.map((group) => <section key={group.kind} className="grid gap-3" aria-labelledby={`available-group-${group.kind}`}>
             <h3 id={`available-group-${group.kind}`} className="m-0 text-lg font-bold leading-tight tracking-tight">{group.label} · {group.items.length}</h3>
-            <div className="card-grid">{group.items.map((composition) => {
+            <div className={isSix(group.kind) ? 'card-grid six-grid' : 'card-grid'}>{group.items.map((composition) => {
               const selected = plan.some((entry) => entry.composition.id === composition.id)
               const needsProduct = !composition.isDemo && !moySkladSetName(composition, data.settings.moySkladCatalog)
               const otherDemands = planEntries.filter((entry) => entry.composition.id !== composition.id && isPlanQuantity(entry.quantity))
                 .flatMap((entry) => matchDemands(entry.composition.items, entry.quantity, entry.composition.kind))
-              const physical = compositionCapacity(composition.items, inventory.map((lot) => ({ ...lot, reserved: 0 })))
+              const six = isSix(composition.kind)
+              const physical = six ? undefined : compositionCapacity(composition.items, inventory.map((lot) => ({ ...lot, reserved: 0 })))
               const capacity = compositionCapacity(composition.items, inventory, otherDemands, composition.kind)
               const rawQuantity = quantities[composition.id] ?? '1'
               const quantity = Number(rawQuantity)
@@ -347,18 +350,23 @@ export default function AssemblyPage() {
               const short = validQuantity && quantity > capacity.maximum
               const requested = validQuantity && !short ? allocateStock([...otherDemands, ...matchDemands(composition.items, quantity, composition.kind)], inventory) : undefined
               return <Card key={composition.id} className="plan-card flex flex-col">
-                <p className="eyebrow">{compositionKindLabel(composition.kind, data.settings)}</p>
-                <h4 className="card-title">{composition.name}</h4>
-                <div className="my-2 flex flex-wrap items-end justify-between gap-2">
-                  <div><strong className="text-xl">{formatNumber(capacity.maximum)}</strong>{' '}<span className="text-sm text-muted">наборов доступно</span>
-                    <p className="text-sm text-muted">{capacity.maximum === physical.maximum ? 'По физическому остатку' : `По физическому остатку ${formatNumber(physical.maximum)}`}</p></div>
-
-                </div>
-                <ul className="mb-2 grid gap-1 text-sm">{capacity.matches.map((match) =>
-                  <li key={match.item.id} className={match.matched && match.available > 0 ? 'text-muted' : 'text-danger'}>{displayLot(match.item.country, match.item.coffeeName)}<small className="block text-xs">{match.item.quantityPerSet} шт. в наборе · {describeStockMatch(match)}</small></li>)}</ul>
+                {six ? <>
+                  <button className="icon-button absolute right-0 top-0" aria-label={`Удалить состав ${composition.name}`} onClick={() => setToDelete(composition)}><X size={16} /></button>
+                  <h4 className="card-title pr-9">{composition.name}</h4>
+                  <p className="my-1 text-sm text-muted">Доступно наборов · <strong>{formatNumber(capacity.maximum)}</strong></p>
+                </> : physical && <>
+                  <p className="eyebrow">{compositionKindLabel(composition.kind, data.settings)}</p>
+                  <h4 className="card-title">{composition.name}</h4>
+                  <div className="my-2 flex flex-wrap items-end justify-between gap-2">
+                    <div><strong className="text-xl">{formatNumber(capacity.maximum)}</strong>{' '}<span className="text-sm text-muted">наборов доступно</span>
+                      <p className="text-sm text-muted">{capacity.maximum === physical.maximum ? 'По физическому остатку' : `По физическому остатку ${formatNumber(physical.maximum)}`}</p></div>
+                  </div>
+                  <ul className="mb-2 grid gap-1 text-sm">{capacity.matches.map((match) =>
+                    <li key={match.item.id} className={match.matched && match.available > 0 ? 'text-muted' : 'text-danger'}>{displayLot(match.item.country, match.item.coffeeName)}<small className="block text-xs">{match.item.quantityPerSet} шт. в наборе · {describeStockMatch(match)}</small></li>)}</ul>
+                </>}
                 {requested?.moves.length && !requested.shortages.length ? <p className="mb-2 text-sm text-muted">Понадобится подтверждение использования другого назначения.</p> : null}
                 <div className="mt-auto grid gap-2">
-                  {capacity.limiting && <div className="rounded-md bg-muted px-2 py-1 text-xs"><strong className="block">Ограничивает</strong>{displayLot(capacity.limiting.item.country, capacity.limiting.item.coffeeName)}</div>}
+                  {!six && capacity.limiting && <div className="rounded-md bg-muted px-2 py-1 text-xs"><strong className="block">Ограничивает</strong>{displayLot(capacity.limiting.item.country, capacity.limiting.item.coffeeName)}</div>}
                   {needsProduct && <Link className="inline-block text-sm underline" to={`/compositions?composition=${encodeURIComponent(composition.id)}`}>Привязать готовый набор в МоёмСкладе</Link>}
                   <div className="grid grid-cols-2 items-end gap-2">
                     <div className="min-w-0 flex-1">
@@ -376,9 +384,9 @@ export default function AssemblyPage() {
                       {selected ? 'Убрать' : 'В план'}
                     </Button>
                   </div>
-                  <div className="min-h-5 text-xs text-danger">
+                  <div className={six ? 'text-xs text-danger' : 'min-h-5 text-xs text-danger'}>
                     <div role="status" className="empty:hidden">
-                      {!validQuantity ? 'Введите целое положительное количество' : short ? shortageLabel(capacity.maximum, quantity) : null}
+                      {!validQuantity ? 'Введите целое положительное количество' : short && six ? 'Не хватает дрипов для сборки' : short ? shortageLabel(capacity.maximum, quantity) : null}
                     </div>
                   </div>
                 </div>
@@ -454,6 +462,18 @@ export default function AssemblyPage() {
       {!visibleTasks.length ? <Empty title="Заданий пока нет" text="Подтверждённый план сборки появится здесь." /> :
         <AssemblyGroupList groups={groupedTasks.groups} cancelled={groupedTasks.cancelled} itemKey={(task) => task.id} renderItem={renderTask} />}
     </section>}
+    {toDelete && unlocked && <Modal title="Удалить состав?" onClose={() => { if (!busy) setToDelete(undefined) }}>
+      <p>«{toDelete.name}» исчезнет из составов и корзины. Остатки на складе, подтверждённые задания и история сохранятся.</p>
+      <div className="modal-actions mt-4">
+        <Button variant="secondary" disabled={busy} onClick={() => setToDelete(undefined)}>Отмена</Button>
+        <Button variant="danger" disabled={busy} onClick={() => submit(async () => {
+          await deleteComposition(toDelete.id, 'sheetConnectionId' in toDelete)
+          setItems(current => current.filter(entry => entry.id !== toDelete.id))
+          setToDelete(undefined)
+          toast.success('Состав удалён')
+        })}>Удалить состав</Button>
+      </div>
+    </Modal>}
     {approval && unlocked && <Modal title={approval.preview.expected.length ? 'Согласовать резерв под ожидаемый выпуск' : 'Согласовать переназначение'} onClose={() => setApproval(undefined)}>
       {approval.preview.expected.length > 0 && <ExpectedCoverage preview={approval.preview} purposes={data.settings.purposes} />}
       {approval.preview.physical.moves.length > 0 && <>

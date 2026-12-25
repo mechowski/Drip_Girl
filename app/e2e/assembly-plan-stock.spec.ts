@@ -40,7 +40,7 @@ const settings = (scope: string): AppSettings => {
 async function openPlan(page: import('@playwright/test').Page, view: AppSettings) {
   const snapshot = {
     role: 'admin', settings: view, lots: [], productionEntries: [], assemblyTasks: [], assemblyReports: [], inventory: [],
-    importedCompositions: [], manualCompositions: [composition], assemblyPlans: [],
+    importedCompositions: [], manualCompositions: [{ ...composition, kind: 'limit' }], assemblyPlans: [],
   }
   await page.route(url => url.pathname === '/assembly', async route => {
     const response = await route.fetch()
