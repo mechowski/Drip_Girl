@@ -795,3 +795,18 @@ button.shift-overview-link { border: 0; background: none; text-align: left; }
   .role-suffix { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
   .shift-overview-panel:has(.shift-calendar-grid) > :is(h2, .shift-calendar-month) { margin-inline: var(--gutter); }
 }
+
+/* План выбранного дня: два самостоятельных участка рядом на широком экране. */
+.shift-day-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.shift-day-section { min-width: 0; display: grid; gap: 10px; align-content: start; }
+.shift-day-section > h3 { font-size: 16px; font-weight: 650; line-height: 1.25; }
+.shift-day-section h4 { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.shift-day-section .shift-preview-row { grid-template-columns: minmax(0, 1fr) auto; }
+.shift-day-section .shift-preview-row > .button { grid-column: 1 / -1; justify-self: start; }
+@media (max-width: 720px) {
+  .shift-day-columns { grid-template-columns: minmax(0, 1fr); }
+  .shift-day-section + .shift-day-section { border-top: 1px solid hsl(var(--border)); padding-top: 14px; }
+}
+.report-date-panel { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 20px; margin-bottom: 16px; }
+.report-date-panel > * { min-width: 0; }
+.report-date-panel [role="status"] { flex: 1 1 16rem; }

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { chooseCatalogProduct, seedCatalog } from './catalog-fixture'
-import { closeDialogs, openProduction } from './navigation'
+import { closeDialogs, openProduction, loginAsAdmin } from './navigation'
 import { seedDemoData } from './seed'
 
 for (const width of [1440, 390]) {
@@ -25,7 +25,7 @@ for (const width of [1440, 390]) {
         await page.getByRole('button', { name: 'Включить тёмную тему' }).click()
         await expect(page.locator('html')).toHaveClass('dark')
       }
-      await page.getByRole('button', { name: 'Войти как администратор' }).click()
+      await loginAsAdmin(page)
 
       const bell = page.getByRole('button', { name: /Предупреждения:/ })
       await bell.click()
@@ -89,7 +89,11 @@ for (const width of [1440, 390]) {
       await expect(batch.getByText('Приход', { exact: true })).toBeVisible()
       await expect(batch.getByText('+20', { exact: true })).toBeVisible()
       await page.keyboard.press('Shift+Tab')
+      await expect(batch.getByRole('link', { name: 'Отчёт смены' })).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
       await expect(batch.getByRole('link', { name: 'Задание', exact: true })).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(batch.getByRole('link', { name: 'Отчёт смены' })).toBeFocused()
       await page.keyboard.press('Tab')
       await expect(batch.getByRole('button', { name: 'Закрыть' })).toBeFocused()
       await page.keyboard.press('Escape')

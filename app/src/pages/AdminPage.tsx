@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { useAppData } from '@/hooks/useAppData'
 import { db, exportBackup, importBackup, tableNames, validateBackup } from '@/persistence/db'
 import { addPurpose, renamePurpose, setMoySkladDripExcluded, updateSettings } from '@/persistence/actions'
-import type { BackupData, MoySkladCatalog, MoySkladSources, Warning } from '@/domain/types'
+import type { AppSettings, BackupData, MoySkladCatalog, MoySkladSources, Warning } from '@/domain/types'
 import { formatNumber } from '@/domain/calculations'
 import { purposeUsage, validatePurposeName } from '@/domain/purposes'
 import { MOYSKLAD_SOURCE_KINDS, MOYSKLAD_SOURCE_LABELS, MOYSKLAD_SOURCE_SHORT_LABELS, completeMoySkladSources, moySkladSourceGroupConflicts, type MoySkladDirectoryEntry } from '@/domain/moySkladSources'
@@ -15,6 +15,7 @@ import { Badge, Button, Card, Field, Input, Modal, PageHeader, Tabs } from '@/ui
 import { QuickViewLink } from '@/ui/QuickViewLink'
 import { ProductSelector } from '@/ui/ProductSelector'
 import { MoySkladSourceTree } from '@/ui/MoySkladSourceTree'
+import { MoySkladPostingTasks } from '@/ui/MoySkladPostingTasks'
 
 const tableLabels: Partial<Record<(typeof tableNames)[number], string>> = {
   lots: 'Лоты', allocations: 'Распределение лотов', productionTasks: 'Задачи производства',
@@ -28,6 +29,7 @@ const tableLabels: Partial<Record<(typeof tableNames)[number], string>> = {
 
 const sections = [
   { id: 'settings', label: 'Настройки производства' },
+  { id: 'warnings', label: 'Предупреждения' },
   { id: 'backup', label: 'Резервные копии' },
   { id: 'journal', label: 'Журнал' },
 ] as const
@@ -41,11 +43,16 @@ interface MoySkladPreviewRow {
   complete: boolean
 }
 
-function MoySkladPanel({ saved, catalog, units, excludedDrips }: {
-  saved?: MoySkladSources; catalog?: MoySkladCatalog; units?: Record<string, number>; excludedDrips: readonly string[]
+function MoySkladPanel({ saved, catalog, units, excludedDrips, snapshot }: {
+  saved?: MoySkladSources; catalog?: MoySkladCatalog; units?: Record<string, number>; excludedDrips: readonly string[]; snapshot?: AppSettings['moySkladSkuSnapshot']
 }) {
   const [draft, setDraft] = useState<MoySkladSources>()
   const savedSources = completeMoySkladSources(saved)
+  const snapshotAt = snapshot?.fetchedAt
+  const warehouseNames = new Map<string, string>()
+  for (const row of snapshot?.rows ?? []) {
+    for (const store of row.stores ?? []) if (store.name) warehouseNames.set(store.storeId, store.name)
+  }
   const sources = draft ?? savedSources
   const [saving, setSaving] = useState(false)
   const [preview, setPreview] = useState<{ title: string; rows: MoySkladPreviewRow[] }>()
@@ -61,6 +68,7 @@ function MoySkladPanel({ saved, catalog, units, excludedDrips }: {
   const [result, setResult] = useState<{ groups: MoySkladDirectoryEntry[]; stores: MoySkladDirectoryEntry[] }>()
   const [error, setError] = useState('')
   const [checking, setChecking] = useState(false)
+  const [openStore, setOpenStore] = useState<string>()
 
   function editSource(kind: keyof MoySkladSources, change: (source: MoySkladSources[typeof kind]) => MoySkladSources[typeof kind]) {
     setDraft(current => {
@@ -131,6 +139,36 @@ function MoySkladPanel({ saved, catalog, units, excludedDrips }: {
           <p>Группы · {savedSources[kind].groups.length || 'не выбраны'}</p>
           <p>Склады · {savedSources[kind].storeIds.length || 'не выбраны'}</p>
         </div>)}
+      </div>
+      <div className="grid gap-4 md:grid-cols-2" aria-label="Назначения складов Моего склада">
+        {([['parts', 'Полуфабрикаты для сборки', ['drips', 'smols']], ['ready', 'Готовая продукция', ['sets', 'smolProducts']]] as const).map(([groupId, heading, kinds]) => <section key={groupId} className="grid min-w-0 content-start gap-2 rounded-md border p-3 [overflow-wrap:anywhere]" aria-labelledby={`store-group-${groupId}`}>
+          <div>
+            <h3 id={`store-group-${groupId}`} className="font-semibold">{heading}</h3>
+          </div>
+          {kinds.map(kind => <div key={kind} className="grid gap-2 min-w-0">
+            <h4 className="text-sm font-semibold">{MOYSKLAD_SOURCE_LABELS[kind]} · складов: {savedSources[kind].storeIds.length}</h4>
+            {!savedSources[kind].storeIds.length && <p className="text-sm text-muted">Склады для этого назначения пока не выбраны.</p>}
+            <ul className="grid gap-2">
+              {savedSources[kind].storeIds.map(id => {
+                const name = result?.stores.find(store => store.id === id)?.name ?? warehouseNames.get(id) ?? id
+                const key = `${kind}:${id}`
+                const open = openStore === key
+                return <li key={key} className="rounded-md border p-2 text-sm">
+                  <button type="button" className="flex w-full flex-wrap items-center justify-between gap-2 text-left" aria-expanded={open}
+                    onClick={() => setOpenStore(open ? undefined : key)}>
+                    <strong className="break-words">{name}</strong>
+                    <span className="text-muted">{open ? 'Свернуть' : 'Подробнее'}</span>
+                  </button>
+                  {open && <dl className="mt-2 grid gap-1 border-t border-border pt-2">
+                    <div><dt className="inline text-muted">Группы товаров: </dt><dd className="inline">{savedSources[kind].groups.length ? savedSources[kind].groups.map(group => group.id).join(', ') : 'не выбраны'}</dd></div>
+                    <div><dt className="inline text-muted">Обновление словаря: </dt><dd className="inline">{catalog ? new Date(catalog.updatedAt).toLocaleString('ru-RU') : 'словарь ещё не загружен'}</dd></div>
+                    <div><dt className="inline text-muted">Обновление остатков: </dt><dd className="inline">{snapshotAt ? new Date(snapshotAt).toLocaleString('ru-RU') : 'снимок ещё не загружен'}</dd></div>
+                  </dl>}
+                </li>
+              })}
+            </ul>
+          </div>)}
+        </section>)}
       </div>
       {!result && <p className="text-sm text-muted">Нажмите «Загрузить группы и склады», чтобы выбрать склады и группы.</p>}
       <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-4">
@@ -215,7 +253,7 @@ function MoySkladPanel({ saved, catalog, units, excludedDrips }: {
       <ul className="grid gap-2">
         {MOYSKLAD_SOURCE_KINDS.map(kind => <li key={kind} className="break-words">
           <strong>{MOYSKLAD_SOURCE_LABELS[kind]}</strong>{' · '}
-          {sources[kind].storeIds.map(id => result?.stores.find(store => store.id === id)?.name ?? id).join(', ') || 'склады не выбраны'}
+          {sources[kind].storeIds.map(id => result?.stores.find(store => store.id === id)?.name ?? warehouseNames.get(id) ?? id).join(', ') || 'склады не выбраны'}
         </li>)}
       </ul>
       {!MOYSKLAD_SOURCE_KINDS.some(kind => sources[kind].storeIds.length) && <p className="mt-2 text-sm text-muted">Отчёт об остатках станет доступен после сохранения склада.</p>}
@@ -371,11 +409,37 @@ export default function AdminPage() {
     try { if (serverMode()) await serverCommand('markWarning', [warning.id, !warning.read]); else await db.warnings.update(warning.id, { read: !warning.read }) }
     catch { toast.error('Не удалось сохранить статус предупреждения') }
   }
+  const warningCards = (title = 'Предупреждения') => <Card>
+    <div className="mb-3 flex items-center justify-between gap-3">
+      <h2 className="card-title">{title}</h2>
+      <Badge tone="warning">{data.warnings.filter((item) => !item.read).length} новых</Badge>
+    </div>
+    <div className="warning-list">
+      {!warnings.length && <p className="text-muted">{journalFilter ? 'Нет совпадений' : 'Предупреждений нет'}</p>}
+      {newest(warnings).map((warning) => {
+        const link = warningLink(warning, data)
+        return <div key={warning.id} className={`warning-item ${warning.read ? 'read' : ''}`}>
+          <span>
+            <strong>{warning.message}</strong>
+            <small><time dateTime={warning.createdAt}>{new Date(warning.createdAt).toLocaleString('ru-RU')}</time></small>
+            {link && <QuickViewLink className="warning-action-link text-xs underline" to={link.to}>{link.label}</QuickViewLink>}
+          </span>
+          <Button variant="ghost" aria-label={warning.read ? 'Отметить как непрочитанное' : 'Отметить как прочитанное'} onClick={() => changeWarning(warning)}>
+            <Badge>{warning.read ? 'Прочитано' : 'Новое'}</Badge>
+          </Button>
+        </div>
+      })}
+    </div>
+  </Card>
+  const visibleSections = [...sections, ...(serverMode() ? [{ id: 'posting', label: 'Отметки МС' }, { id: 'moysklad', label: 'МойСклад' }] : [])]
   return <>
-    <PageHeader title="Админпанель" description="Настройки производства, резервные копии и журнал событий" />
-    <Tabs className="mb-5" label="Раздел админпанели">
-      {(serverMode() ? [...sections, { id: 'moysklad', label: 'МойСклад' }] : sections).map(({ id, label }) => <button type="button" key={id} aria-pressed={section === id} onClick={() => setParams(id === 'settings' ? {} : { section: id })}>{label}</button>)}
+    <PageHeader title="Админка" description="Настройки производства, резервные копии и журнал событий" />
+    <Tabs className="mb-5" label="Раздел админки">
+      {visibleSections.map(({ id, label }) => <button type="button" key={id} aria-pressed={section === id} onClick={() => setParams(id === 'settings' ? {} : { section: id })}>{label}</button>)}
     </Tabs>
+    {section === 'warnings' && <div className="grid gap-5">{warningCards()}</div>}
+    {section === 'posting' && serverMode() && <MoySkladPostingTasks data={data} history={params.get('status') === 'history'}
+      onHistory={history => setParams(history ? { section: 'posting', status: 'history' } : { section: 'posting' })} />}
     {section === 'settings' && <div className="grid gap-5">
       <Card>
         <h2 className="card-title mb-4">Форматы и коэффициенты</h2>
@@ -424,31 +488,10 @@ export default function AdminPage() {
       {backupError && <p className="mt-3 text-danger" role="alert">{backupError}</p>}
     </Card>}
     {section === 'moysklad' && serverMode() && <MoySkladPanel saved={data.settings.moySkladSources} catalog={data.settings.moySkladCatalog} units={data.settings.moySkladUnitsPerItem}
-      excludedDrips={data.settings.moySkladExcludedProducts ?? []} />}
+      excludedDrips={data.settings.moySkladExcludedProducts ?? []} snapshot={data.settings.moySkladSkuSnapshot} />}
     {section === 'journal' && <div className="grid gap-5">
       <Field label="Поиск по журналу"><Input id="journal-filter" type="search" value={journalQuery} onChange={event => setJournalQuery(event.target.value)} /></Field>
-      <Card>
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="card-title">Предупреждения</h2>
-          <Badge tone="warning">{data.warnings.filter((item) => !item.read).length} новых</Badge>
-        </div>
-        <div className="warning-list">
-          {!warnings.length && <p className="text-muted">{journalFilter ? 'Нет совпадений' : 'Предупреждений нет'}</p>}
-          {newest(warnings).map((warning) => {
-            const link = warningLink(warning, data)
-            return <div key={warning.id} className={`warning-item ${warning.read ? 'read' : ''}`}>
-              <span>
-                <strong>{warning.message}</strong>
-                <small><time dateTime={warning.createdAt}>{new Date(warning.createdAt).toLocaleString('ru-RU')}</time></small>
-                {link && <QuickViewLink className="warning-action-link text-xs underline" to={link.to}>{link.label}</QuickViewLink>}
-              </span>
-              <Button variant="ghost" aria-label={warning.read ? 'Отметить как непрочитанное' : 'Отметить как прочитанное'} onClick={() => changeWarning(warning)}>
-                <Badge>{warning.read ? 'Прочитано' : 'Новое'}</Badge>
-              </Button>
-            </div>
-          })}
-        </div>
-      </Card>
+      {warningCards()}
       <Card>
         <h2 className="card-title">История действий</h2>
         <div className="warning-list mt-3 gap-3">

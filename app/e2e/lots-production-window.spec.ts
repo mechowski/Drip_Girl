@@ -1,14 +1,14 @@
 import { expect, test, type Page } from '@playwright/test'
 import { chooseCatalogProduct, seedCatalog } from './catalog-fixture'
 import { seedDemoData } from './seed'
-import { closeDialogs, openProduction } from './navigation'
+import { closeDialogs, openProduction, loginAsAdmin, loginAsRole } from './navigation'
 
 const productionDialog = (page: Page) => page.getByRole('dialog', { name: 'Производство дрипов' })
 const lotPanel = (page: Page, lotName: string) => productionDialog(page).locator('.lot-panel')
   .filter({ has: page.getByRole('heading', { name: lotName, exact: true }) })
 
 async function unlock(page: Page) {
-  await page.getByRole('button', { name: 'Войти как администратор', exact: true }).click()
+  await loginAsAdmin(page)
   await expect(page.locator('.role-status')).toContainText('Текущая роль: Администратор')
 }
 
@@ -72,7 +72,7 @@ test('«Лоты» убраны из меню, а корень и неизвес
   await expect(more).toBeVisible()
   await expect(more.getByRole('button', { name: 'Лоты', exact: true })).toHaveCount(0)
   await expect(more.getByRole('button', { name: 'Сотрудники', exact: true })).toBeVisible()
-  await expect(more.getByRole('button', { name: 'Админпанель', exact: true })).toBeVisible()
+  await expect(more.getByRole('button', { name: 'Админка', exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
   expect(errors).toEqual([])
 })
@@ -506,7 +506,7 @@ test('окно производства на 375 px в обеих темах, о
   }
   await page.getByRole('button', { name: 'Включить светлую тему' }).click()
   await expect(page.locator('html')).not.toHaveClass('dark')
-  await page.getByRole('button', { name: 'Вернуться к оператору', exact: true }).click()
+  await loginAsRole(page, 'operator')
   await expect(page.locator('.role-status')).toContainText('Текущая роль: Оператор')
   await openProduction(page)
   await expect(production.getByRole('button', { name: 'Новый лот', exact: true })).toHaveCount(0)

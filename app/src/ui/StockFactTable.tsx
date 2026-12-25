@@ -1,24 +1,74 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
+import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
 import { formatNumber } from '@/domain/calculations'
 import { formatDateTimeRu, isIsoDate } from '@/domain/dateFormat'
-import { MOYSKLAD_SOURCE_LABELS, MOYSKLAD_SOURCE_SHORT_LABELS } from '@/domain/moySkladSources'
-import { formatStockFactDate, normalizeStockFact, stockFactAmounts, stockFactType } from '@/domain/stockFacts'
-import type { CatalogCategory, StockFact } from '@/domain/types'
+import { moySkladStockAvailability, type MoySkladStockProductAvailability } from '@/domain/moySkladStockAvailable'
+import { nextStockSort, sortStockRows, type StockSortState } from '@/domain/stockSorting'
+import { formatStockFactDate, normalizeStockFact, stockFactAmounts, stockFactType, type StockFactAmounts } from '@/domain/stockFacts'
+import type { StockFact } from '@/domain/types'
 import type { AppData } from '@/hooks/useAppData'
 import { refreshMoySklad, updateStockFact } from '@/persistence/actions'
 import type { MoySkladSkuReport } from '@/persistence/moySkladSku'
 import { moySkladSkuReport } from '@/persistence/moySkladSku'
 import { serverCommand, serverMode } from '@/persistence/remote'
 import { DateField } from './DateField'
-import { Button, Card, Field, Input, Modal, Tabs } from './components'
+import { MoySkladAvailabilityBreakdown } from './MoySkladSkuStock'
+import { Button, Card, Field, Input, Modal } from './components'
 
 type StockRow = MoySkladSkuReport['rows'][number]
-const categoryLabels: Record<CatalogCategory, string> = MOYSKLAD_SOURCE_LABELS
+type ReadyCategory = 'sets' | 'smolProducts'
+const READY_CATEGORIES: readonly ReadyCategory[] = ['sets', 'smolProducts']
+const READY_CATEGORY_LABELS: Record<ReadyCategory, string> = {
+  sets: 'Наборы дрипов', smolProducts: 'Готовая продукция СМОЛ',
+}
+type FactSortKey = 'type' | 'name' | 'workshop' | 'workshopDate' | 'workshopAddress' | 'warehouse' | 'warehouseDate' | 'warehouseAddress' | 'ms' | 'total'
+type FactSortColumn = { key: FactSortKey; label: string; numeric?: boolean }
+const FACT_SORT_COLUMNS: readonly FactSortColumn[] = [
+  { key: 'type', label: 'Тип' },
+  { key: 'name', label: 'Наименование' },
+  { key: 'workshop', label: 'Сток цех', numeric: true },
+  { key: 'workshopDate', label: 'Дата · цех' },
+  { key: 'workshopAddress', label: 'Адрес · цех' },
+  { key: 'warehouse', label: 'Кол-во дальний', numeric: true },
+  { key: 'warehouseDate', label: 'Дата · дальний' },
+  { key: 'warehouseAddress', label: 'Адрес · дальний' },
+  { key: 'ms', label: 'Кол-во по МС', numeric: true },
+  { key: 'total', label: 'Итого на утро', numeric: true },
+]
+const FACT_SORT_KEYS = FACT_SORT_COLUMNS.map(column => column.key)
+
+type FactRow = {
+  row: StockRow
+  fact: StockFact
+  type: string
+  availability?: MoySkladStockProductAvailability
+  amounts: StockFactAmounts
+}
+
 const moment = (value: string) => { const text = formatDateTimeRu(value); return text ? `${text} МСК` : '' }
 const amountLabel = (value: number | null) => value === null ? 'Нет данных' : `${formatNumber(value)} шт.`
 const dateOrEmpty = (value?: string) => value && isIsoDate(value) ? value : ''
+const factUnit = (row: StockRow) => row.categories.includes('sets') ? 'наб.' : row.unit || 'шт.'
+
+function FactSortHeader({ column, sort, onSort }: {
+  column: FactSortColumn; sort: StockSortState<FactSortKey> | null; onSort: (key: FactSortKey) => void
+}) {
+  const active = sort?.key === column.key
+  const ariaSort = active && sort ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'
+  return <th scope="col" aria-sort={ariaSort} className={column.numeric ? 'num' : undefined}>
+    <button type="button" onClick={() => onSort(column.key)}
+      className={`hidden min-h-9 w-full items-center gap-1 font-semibold min-[901px]:inline-flex ${column.numeric ? 'justify-end' : 'justify-start'}`}>
+      {column.label}
+      {active && sort
+        ? sort.direction === 'asc'
+          ? <ArrowUp size={15} aria-hidden="true" />
+          : <ArrowDown size={15} aria-hidden="true" />
+        : <ArrowUpDown size={15} className="text-muted" aria-hidden="true" />}
+    </button>
+  </th>
+}
 
 function WorkshopQuantityCell({ row, fact }: { row: StockRow; fact: StockFact }) {
   const saved = fact.workshopQuantity
@@ -70,7 +120,9 @@ function WorkshopQuantityCell({ row, fact }: { row: StockRow; fact: StockFact })
     }} />
 }
 
-function StockFactCard({ row, fact, onClose }: { row: StockRow; fact: StockFact; onClose: () => void }) {
+function StockFactCard({ row, fact, amountMs, availability, onClose }: {
+  row: StockRow; fact: StockFact; amountMs: number | null; availability?: MoySkladStockProductAvailability; onClose: () => void
+}) {
   const [quantity, setQuantity] = useState(fact.workshopQuantity === undefined ? '' : String(fact.workshopQuantity))
   const [workshopDate, setWorkshopDate] = useState(() => dateOrEmpty(fact.workshopDate))
   const [workshopAddress, setWorkshopAddress] = useState(fact.workshopAddress ?? '')
@@ -84,7 +136,7 @@ function StockFactCard({ row, fact, onClose }: { row: StockRow; fact: StockFact;
     setQuantity(fact.workshopQuantity === undefined ? '' : String(fact.workshopQuantity))
   }, [fact.workshopQuantity])
   const previewQuantity = /^\d+$/.test(quantity.trim()) ? Number(quantity.trim()) : undefined
-  const preview = stockFactAmounts(row.physical, previewQuantity)
+  const preview = stockFactAmounts(amountMs, previewQuantity)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -121,12 +173,18 @@ function StockFactCard({ row, fact, onClose }: { row: StockRow; fact: StockFact;
         <p className="text-sm text-muted">{stockFactType(row)}{row.article ? ` · ${row.article}` : ''}</p>
       </div>
       <div className="stock-fact-summary">
-        <div><span>Кол-во по МС</span><strong>{amountLabel(row.physical)}</strong></div>
+        <div><span>Кол-во по МС</span><strong>{amountLabel(preview.ms)}</strong></div>
         <div><span>Факт в цеху</span><strong>{amountLabel(preview.workshop)}</strong></div>
         <div><span>Дальний склад</span><strong>{amountLabel(preview.warehouse)}</strong></div>
         <div><span>Итого на утро</span><strong>{amountLabel(preview.total)}</strong></div>
       </div>
       {preview.overMs && <p className="notice">Факт в цеху больше остатка МоегоСклада. Дальний склад рассчитан как 0.</p>}
+      {availability && <details className="text-sm">
+        <summary className="cursor-pointer font-semibold">Как посчитан остаток МойСклад</summary>
+        <div className="mt-2">
+          <MoySkladAvailabilityBreakdown availability={availability} unit={factUnit(row)} />
+        </div>
+      </details>}
       <div className="form-grid">
         <Field label="Фактическое количество в цеху">
           <Input type="number" min={0} step={1} inputMode="numeric" value={quantity}
@@ -153,25 +211,82 @@ function StockFactCard({ row, fact, onClose }: { row: StockRow; fact: StockFact;
 }
 
 export function StockFactTable({ data }: { data: AppData }) {
-  const [category, setCategory] = useState<CatalogCategory>('sets')
+  const [params, setParams] = useSearchParams()
+  const [category, setCategory] = useState<'all' | ReadyCategory>('all')
+  const [typeFilter, setTypeFilter] = useState('')
   const [search, setSearch] = useState('')
   const [selectedId, setSelectedId] = useState<string>()
   const [refreshing, setRefreshing] = useState(false)
   const report = useMemo(() => moySkladSkuReport(data), [data])
-  const source = data.settings.moySkladSources?.[category]
-  const configured = Boolean(source?.groups.length && source?.storeIds.length)
-  const facts = data.settings.stockFacts ?? {}
-  const query = search.trim().toLocaleLowerCase('ru')
-  const rows = report.rows
-    .filter(row => row.categories.includes(category))
+  const availability = useMemo(() => moySkladStockAvailability(data), [data])
+  const facts = useMemo(() => data.settings.stockFacts ?? {}, [data.settings.stockFacts])
+  const rawSort = params.get('sort')
+  const sort: StockSortState<FactSortKey> | null = FACT_SORT_KEYS.includes(rawSort as FactSortKey)
+    ? { key: rawSort as FactSortKey, direction: params.get('dir') === 'desc' ? 'desc' : 'asc' }
+    : null
+  const readyRows: FactRow[] = useMemo(() => report.rows
+    .filter(row => READY_CATEGORIES.some(categoryName => row.categories.includes(categoryName)))
     .map(row => {
       const fact = facts[row.id] ?? {}
-      return { row, fact, type: stockFactType(row), amounts: stockFactAmounts(row.physical, fact.workshopQuantity) }
-    })
-    .filter(({ row, fact, type }) => !query || [row.name, row.article, type, fact.workshopAddress, fact.warehouseAddress]
-      .some(value => value?.toLocaleLowerCase('ru').includes(query)))
-    .sort((left, right) => left.type.localeCompare(right.type, 'ru') || left.row.name.localeCompare(right.row.name, 'ru'))
-  const selectedRow = selectedId ? report.rows.find(row => row.id === selectedId) : undefined
+      const productAvailability = availability.products.get(row.id)
+      return {
+        row, fact, type: stockFactType(row), availability: productAvailability,
+        amounts: stockFactAmounts(productAvailability?.total ?? null, fact.workshopQuantity),
+      }
+    }), [availability, facts, report])
+  const types = [...new Set(readyRows.map(entry => entry.type))].sort((left, right) => left.localeCompare(right, 'ru'))
+  const query = search.trim().toLocaleLowerCase('ru')
+  const filteredRows = readyRows.filter(({ row, type }) =>
+    (category === 'all' || row.categories.includes(category))
+    && (!typeFilter || type === typeFilter)
+    && (!query || [row.name, row.article].some(value => value.toLocaleLowerCase('ru').includes(query))))
+  const sortValue = (entry: FactRow, key: FactSortKey): unknown => {
+    if (key === 'type') return entry.type
+    if (key === 'name') return entry.row.name
+    if (key === 'workshop') return entry.fact.workshopQuantity ?? null
+    if (key === 'workshopDate') return entry.fact.workshopDate ?? null
+    if (key === 'workshopAddress') return entry.fact.workshopAddress ?? null
+    if (key === 'warehouse') return entry.amounts.warehouse
+    if (key === 'warehouseDate') return entry.fact.warehouseDate ?? null
+    if (key === 'warehouseAddress') return entry.fact.warehouseAddress ?? null
+    if (key === 'ms') return entry.amounts.ms
+    return entry.amounts.total
+  }
+  const sortedRows = sort
+    ? sortStockRows(filteredRows, entry => sortValue(entry, sort.key), sort.direction, entry => entry.row.id)
+    : [...filteredRows].sort((left, right) => left.type.localeCompare(right.type, 'ru')
+      || left.row.name.localeCompare(right.row.name, 'ru') || left.row.id.localeCompare(right.row.id, 'ru'))
+  const selectedEntry = selectedId ? readyRows.find(entry => entry.row.id === selectedId) : undefined
+  const configured = READY_CATEGORIES.some(categoryName => {
+    const source = data.settings.moySkladSources?.[categoryName]
+    return Boolean(source?.groups.length && source.storeIds.length)
+  })
+  const filtersActive = Boolean(search || typeFilter || category !== 'all')
+
+  function changeSort(key: FactSortKey) {
+    const next = nextStockSort(sort, key)
+    const nextParams = new URLSearchParams(params)
+    nextParams.set('sort', next.key)
+    nextParams.set('dir', next.direction)
+    setParams(nextParams)
+  }
+  function changeSortFromValue(value: string) {
+    const nextParams = new URLSearchParams(params)
+    if (!value) {
+      nextParams.delete('sort')
+      nextParams.delete('dir')
+    } else {
+      const [key, direction] = value.split(':')
+      nextParams.set('sort', key)
+      nextParams.set('dir', direction === 'desc' ? 'desc' : 'asc')
+    }
+    setParams(nextParams)
+  }
+  function resetFilters() {
+    setCategory('all')
+    setTypeFilter('')
+    setSearch('')
+  }
 
   async function refresh() {
     setRefreshing(true)
@@ -192,51 +307,56 @@ export function StockFactTable({ data }: { data: AppData }) {
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div>
         <h2 className="font-semibold">Факт по товарам</h2>
-        <p className="text-sm text-muted">Факт в цеху вводится вручную; дальний склад считается как остаток МоегоСклада минус факт в цеху.</p>
+        <p className="text-sm text-muted">Факт в цеху вводится вручную; дальний склад считается как остаток МоегоСклада и добавка Дриповщицы минус факт в цеху.</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {serverMode() && <Button size="sm" variant="secondary" disabled={refreshing} onClick={() => void refresh()}>
           {refreshing ? 'Обновляем…' : 'Обновить остатки по товарам'}
         </Button>}
-        {report.snapshotAt && <span className="text-sm text-muted">Обновлено {moment(report.snapshotAt)}</span>}
+        {report.snapshotAt && <span className="text-sm text-muted">Снимок {moment(report.snapshotAt)}{report.staleSnapshot && ' · настройки изменились'}</span>}
       </div>
     </div>
-    {!configured && <p className="text-sm">Выберите группы и склады для этой категории.{' '}
+    {!configured && <p className="text-sm">Выберите группы и склады для готовых наборов и готовой продукции СМОЛ.{' '}
       <Link to="/admin?section=moysklad" className="underline">Настройки МоегоСклада</Link>
     </p>}
     {!report.snapshotAt && <p className="text-sm text-muted">Снимок остатков ещё не загружен.</p>}
     <div className="flex flex-wrap items-end gap-3">
-      <div className="grid gap-1 text-sm">
-        <span className="font-medium">Категория</span>
-        <Tabs label="Категория товаров">
-          {(Object.keys(categoryLabels) as CatalogCategory[]).map(value =>
-            <button key={value} type="button" aria-pressed={category === value} aria-label={categoryLabels[value]} title={categoryLabels[value]}
-              onClick={() => { setCategory(value); setSelectedId(undefined) }}>{MOYSKLAD_SOURCE_SHORT_LABELS[value]}</button>)}
-        </Tabs>
-      </div>
-      <label className="grid min-w-0 flex-1 basis-56 gap-1 text-sm font-medium">Поиск по товарам и адресам
-        <Input type="search" placeholder="Например, Гуджи" aria-describedby="stock-search-help" value={search} onChange={event => setSearch(event.target.value)} />
-        <span id="stock-search-help" aria-hidden="true" className="text-sm text-muted">Название, артикул, тип или адрес</span>
+      <label className="grid gap-1 text-sm font-medium">Категория
+        <select className="field-control compact" value={category} onChange={event => setCategory(event.target.value as 'all' | ReadyCategory)}>
+          <option value="all">Все готовые товары</option>
+          {READY_CATEGORIES.map(value => <option key={value} value={value}>{READY_CATEGORY_LABELS[value]}</option>)}
+        </select>
       </label>
+      <label className="grid gap-1 text-sm font-medium">Тип
+        <select className="field-control compact" value={typeFilter} onChange={event => setTypeFilter(event.target.value)}>
+          <option value="">Все типы</option>
+          {types.map(type => <option key={type}>{type}</option>)}
+        </select>
+      </label>
+      <label className="grid min-w-0 flex-1 basis-56 gap-1 text-sm font-medium">Поиск по товарам
+        <Input type="search" placeholder="Название или артикул" aria-describedby="stock-search-help" value={search} onChange={event => setSearch(event.target.value)} />
+        <span id="stock-search-help" className="text-sm font-normal text-muted">Название или артикул</span>
+      </label>
+      {filtersActive && <Button type="button" variant="secondary" onClick={resetFilters}>Сбросить фильтры</Button>}
     </div>
-    {rows.length ? <div className="stock-fact-scroll">
+    <label className="grid gap-1 text-sm font-medium min-[901px]:hidden">Сортировка
+      <select className="field-control compact" aria-label="Сортировка факта" value={sort ? `${sort.key}:${sort.direction}` : ''} onChange={event => changeSortFromValue(event.target.value)}>
+        <option value="">По умолчанию</option>
+        {FACT_SORT_COLUMNS.flatMap(column => [
+          <option key={`${column.key}:asc`} value={`${column.key}:asc`}>{column.label} · по возрастанию</option>,
+          <option key={`${column.key}:desc`} value={`${column.key}:desc`}>{column.label} · по убыванию</option>,
+        ])}
+      </select>
+    </label>
+    {sortedRows.length ? <div className="stock-fact-scroll">
       <table className="stock-fact-table" aria-label="Факт по товарам">
         <thead>
           <tr>
-            <th scope="col">Тип</th>
-            <th scope="col">Наименование</th>
-            <th scope="col">Сток цех</th>
-            <th scope="col">Дата · цех</th>
-            <th scope="col">Адрес · цех</th>
-            <th scope="col" className="num">Кол-во дальний</th>
-            <th scope="col">Дата · дальний</th>
-            <th scope="col">Адрес · дальний</th>
-            <th scope="col" className="num">Кол-во по МС</th>
-            <th scope="col" className="num">Итого на утро</th>
+            {FACT_SORT_COLUMNS.map(column => <FactSortHeader key={column.key} column={column} sort={sort} onSort={changeSort} />)}
           </tr>
         </thead>
         <tbody>
-          {rows.map(({ row, fact, type, amounts }) => <tr key={row.id}>
+          {sortedRows.map(({ row, fact, type, amounts }) => <tr key={row.id}>
             <td data-label="Тип" className="stock-fact-cell-type">{type}</td>
             <td data-label="Наименование" className="stock-fact-cell-name">
               <button type="button" className="stock-fact-name" aria-label={`Открыть карточку товара: ${row.name}`}
@@ -257,7 +377,8 @@ export function StockFactTable({ data }: { data: AppData }) {
           </tr>)}
         </tbody>
       </table>
-    </div> : <p className="text-sm text-muted">{query ? 'По запросу ничего не найдено.' : 'В этой категории пока нет товаров.'}</p>}
-    {selectedRow && <StockFactCard row={selectedRow} fact={facts[selectedRow.id] ?? {}} onClose={() => setSelectedId(undefined)} />}
+    </div> : <p className="text-sm text-muted">{query || typeFilter || category !== 'all' ? 'По запросу ничего не найдено.' : 'В готовых товарах пока нет позиций.'}</p>}
+    {selectedEntry && <StockFactCard row={selectedEntry.row} fact={selectedEntry.fact} amountMs={selectedEntry.amounts.ms}
+      availability={selectedEntry.availability} onClose={() => setSelectedId(undefined)} />}
   </Card>
 }

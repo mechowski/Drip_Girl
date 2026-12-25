@@ -55,15 +55,14 @@ describe('редактирование задания сборки', () => {
     const { composition } = await prepare()
     const planId = await createAssemblyPlan([{ composition, quantity: 1 }], planDate)
     const task = (await db.assemblyTasks.where('planId').equals(planId).first())!
-    await db.productionDays.put({ id: 'closed-day', date: '2025-10-10', status: 'closed', nextWorkingDate: '2025-10-13' })
     await updateAssemblyTask(task.id, { compositionId: composition.id, quantity: 3, jointAssembly: true, comment: 'Исправлено', date: '2025-10-10' })
     expect(await db.assemblyTasks.get(task.id)).toMatchObject({
-      plannedQuantity: 3, jointAssembly: true, comment: 'Исправлено', productionDate: '2025-10-13', status: 'pending',
+      plannedQuantity: 3, jointAssembly: true, comment: 'Исправлено', productionDate: '2025-10-10', status: 'pending',
     })
-    expect(await db.assemblyPlans.get(planId)).toMatchObject({ date: '2025-10-13', status: 'draft' })
+    expect(await db.assemblyPlans.get(planId)).toMatchObject({ date: '2025-10-10', status: 'draft' })
     expect(await db.reservations.count()).toBe(0)
     await confirmAssemblyPlan(planId)
-    expect(await db.assemblyTasks.get(task.id)).toMatchObject({ status: 'confirmed', plannedQuantity: 3, productionDate: '2025-10-13' })
+    expect(await db.assemblyTasks.get(task.id)).toMatchObject({ status: 'confirmed', plannedQuantity: 3, productionDate: '2025-10-10' })
     expect((await db.inventory.toArray()).reduce((sum, row) => sum + row.reserved, 0)).toBe(18)
   })
 

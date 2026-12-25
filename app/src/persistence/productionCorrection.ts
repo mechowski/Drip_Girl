@@ -29,7 +29,7 @@ export async function correctProductionEntry(entryId: string, newQuantity: numbe
     if (!hasAdminSession()) throw new Error('Исправить выпуск может только администратор')
     const entry = await db.productionEntries.get(entryId)
     const archive = await db.dailyReports.filter((report) => report.produced.some(({ id }) => id === entryId)).first()
-    if (!entry || !archive) throw new Error('Выпуск в закрытой смене не найден')
+    if (!entry) throw new Error('Выпуск не найден')
     if (expectedQuantity !== undefined && entry.quantity !== expectedQuantity) throw new Error('Выпуск уже изменился. Откройте его заново')
     const delta = newQuantity - entry.quantity
     if (!delta) throw new Error('Количество не изменилось')
@@ -117,7 +117,7 @@ export async function correctProductionEntry(entryId: string, newQuantity: numbe
       ? 'completed' : 'open'
     await db.productionEntries.put(updated)
     await db.productionTasks.update(task.id, { producedQuantity, status })
-    await db.dailyReports.update(archive.id, { produced: archive.produced.map((row) => row.id === entry.id ? updated : row) })
+    if (archive) await db.dailyReports.update(archive.id, { produced: archive.produced.map((row) => row.id === entry.id ? updated : row) })
     await db.adjustments.add({ id: uid(), entityType: 'production', entityId: entry.id, previousValue: entry.quantity, newValue: newQuantity, reason: reason.trim(), author: 'Администратор', createdAt: at, isDemo: entry.isDemo })
     const description = `Выпуск исправлен: ${entry.quantity} → ${newQuantity}. ${reason.trim()}`
     await db.auditEvents.add({ id: uid(), action: 'correct', entityType: 'production', entityId: entry.id, description, createdAt: at, isDemo: entry.isDemo })

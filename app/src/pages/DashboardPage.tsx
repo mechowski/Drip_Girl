@@ -7,6 +7,7 @@ import { useAppData } from '@/hooks/useAppData'
 import { formatNumber } from '@/domain/calculations'
 import { purposeName } from '@/domain/purposes'
 import { hasLotCatalog } from '@/domain/moySkladSources'
+import { assemblyReportDay, productionEntryDay, workshopToday } from '@/domain/workshopDay'
 import { serverMode } from '@/persistence/remote'
 import { useAdmin } from '@/ui/AdminContext'
 import { Badge, Card, Modal, PageHeader } from '@/ui/components'
@@ -21,9 +22,7 @@ import { LotDetailsDialog, LotFormDialog } from '@/ui/LotDialogs'
 import { ProductionReceiptNotice, ProductionTaskDialog, type ProductionDialogMode, type ProductionReceipt } from '@/ui/ProductionTaskDialog'
 
 type AssemblyPreview = { id: string; title: string; detail: string; to: string }
-
 type ProductionPreview = { row: QueueRow; purpose: string; format: string }
-
 type QueueRow = { id: string; name: string; status: string; quantity: string; action: string; to: string; tone: 'accent' | 'warning' | 'neutral' }
 
 export default function DashboardPage() {
@@ -76,23 +75,22 @@ export default function DashboardPage() {
     for (const key of keys) next.delete(key)
     return next
   }, { replace: true })
-  const today = format(now, 'yyyy-MM-dd')
-  const closed = data.productionDays.some((day) => day.date === today && day.status === 'closed')
+  const today = workshopToday(now)
   const decisions: QueueRow[] = []
-  const upcoming: QueueRow[] = []
   const productionToday = new Map<string, ProductionPreview[]>()
   const lotNames = new Map(data.lots.map(lot => [lot.id, `${lot.country} / ${lot.name}`]))
   let productionCount = 0
+  // Открытая работа не копируется в полночь: выборка каждый раз считается от
+  // текущей даты цеха. Будущие и ожидающие решения задачи остаются в календаре
+  // и в блоке решений администратора.
   const tasks = data.productionTasks.filter((task) => task.status === 'open').sort((a, b) => a.plannedDate.localeCompare(b.plannedDate))
-
   for (const task of tasks) {
     const formatDef = data.settings.formats.find((item) => item.id === task.formatId)
     const needsPacking = task.scheduleDecision === 'bu' && !task.inBU
     const needsDecision = !task.approved || needsPacking
     if (needsDecision && !unlocked) continue
     const canStart = !needsDecision && task.plannedDate <= today
-    const action = !unlocked ? 'Открыть задачу' : needsPacking
-      ? task.approved ? 'Запаковать в Б/у' : 'Подтвердить упаковку'
+    const action = needsPacking ? (task.approved ? 'Запаковать в Б/у' : 'Подтвердить упаковку')
       : needsDecision ? 'Подтвердить дату' : canStart ? 'Внести выпуск' : 'Открыть задачу'
     const row: QueueRow = {
       id: task.id,
@@ -104,9 +102,7 @@ export default function DashboardPage() {
       tone: needsDecision ? 'warning' : canStart ? 'accent' : 'neutral',
     }
     if (task.plannedDate > today) {
-      const later = { ...row, name: [lotNames.get(task.lotId), row.name].filter(Boolean).join(' · ') }
-      if (needsDecision) decisions.push(later)
-      else upcoming.push(later)
+      if (needsDecision) decisions.push({ ...row, name: [lotNames.get(task.lotId), row.name].filter(Boolean).join(' · ') })
       continue
     }
     productionCount++
@@ -127,14 +123,7 @@ export default function DashboardPage() {
         id: task.id, title: task.name, to: `/assembly#task-${task.id}`,
         detail: `Осталось ${formatNumber(task.plannedQuantity - task.completedQuantity)} из ${formatNumber(task.plannedQuantity)} наб.`,
       })
-      continue
     }
-    upcoming.push({
-      id: task.id, name: task.name,
-      status: format(parseISO(task.productionDate), 'd MMMM', { locale: ru }),
-      quantity: `${formatNumber(task.plannedQuantity - task.completedQuantity)} наб.`,
-      action: 'Открыть сборку', to: `/assembly#task-${task.id}`, tone: 'neutral',
-    })
   }
   for (const plan of unlocked ? data.assemblyPlans : []) {
     if (plan.status === 'draft') decisions.push({
@@ -143,29 +132,34 @@ export default function DashboardPage() {
     })
   }
 
-  const calendarEntries = buildShiftCalendarEntries(data, unlocked)
-  const produced = data.productionEntries.filter((entry) => format(new Date(entry.createdAt), 'yyyy-MM-dd') === today).reduce((sum, entry) => sum + entry.quantity, 0)
-  const assembled = data.assemblyReports.filter((report) => report.productionDate === today).reduce((sum, report) => sum + report.quantity, 0)
+  const calendarEntries = buildShiftCalendarEntries(data, unlocked, false, now)
+  const produced = data.productionEntries.filter((entry) => productionEntryDay(entry) === today).reduce((sum, entry) => sum + entry.quantity, 0)
+  const assembled = data.assemblyReports.filter((report) => assemblyReportDay(report) === today).reduce((sum, report) => sum + report.quantity, 0)
   const reserved = data.inventory.reduce((sum, lot) => sum + lot.reserved, 0)
   const unread = unlocked ? data.warnings.filter((warning) => !warning.read).length : 0
   const canOfferNewLot = serverMode() || hasLotCatalog(data.settings.moySkladCatalog)
 
   return <>
-    <PageHeader title="Сегодня" description={format(now, 'EEEE, d MMMM', { locale: ru })} action={<div className="header-actions">
-      <Badge tone={closed ? 'neutral' : 'success'}>{closed ? 'Смена закрыта' : 'Смена открыта'}</Badge>
+    <PageHeader title="Сегодня" description={format(parseISO(today), 'EEEE, d MMMM', { locale: ru })} action={<div className="header-actions">
       {unlocked && canOfferNewLot && <QuickViewLink className="button button-primary" to="/today?production=1&new=1"><Plus size={17} aria-hidden="true" />Новый лот</QuickViewLink>}
     </div>} />
     {unlocked && !canOfferNewLot && <p className="notice mb-4" role="status">В локальном режиме словарь МоегоСклада не загружается. Новый лот здесь создать нельзя. Используйте серверный режим.</p>}
-    {decisions.length > 0 && <ShiftQueue title="Требует решения" rows={decisions} />}
-    {!productionCount && !assemblyToday.length && !decisions.length && <div className="shift-empty">
-      <span>На сегодня заданий нет</span>
-      <button className="button button-ghost" onClick={() => openCalendar()}>Открыть календарь</button>
-    </div>}
+    <section className="shift-summary mb-4" aria-labelledby="shift-summary-title">
+      <h2 id="shift-summary-title">Итоги смены</h2>
+      <div className={`stats-strip${unlocked ? '' : ' shift-totals-operator'}`}>
+        <div><span>Выпущено дрипов</span><strong>{formatNumber(produced)} шт.</strong></div>
+        <div><span>Собрано наборов</span><strong>{formatNumber(assembled)} наб.</strong></div>
+        {unlocked && <div><span>В резерве</span><strong>{formatNumber(reserved)} шт.</strong></div>}
+        {unlocked && <div><span>Предупреждения</span><strong>{unread}</strong></div>}
+      </div>
+    </section>
+    {decisions.length > 0 && <div className="mb-4"><ShiftQueue title="Требует решения" rows={decisions} /></div>}
     <div className="shift-overview">
       <div className="shift-work">
         <Card className="shift-overview-panel shift-overview-queue">
           <OverviewHeading title="Производство дрипов" onOpen={openProduction} />
           <OverviewCount count={productionCount} />
+          {productionCount === 0 && <p className="text-sm text-muted">На сегодня выпусков нет. Будущие задачи видны в календаре.</p>}
           {Array.from(productionToday, ([lotId, items]) => {
             const sharedFormat = items.length === 1 ? items[0].format : ''
             return <div className="shift-preview-lot" key={lotId}>
@@ -188,16 +182,6 @@ export default function DashboardPage() {
           })}
         </Card>
         <ShiftOverview title="Сборка наборов" entries={assemblyToday} to="/assembly" />
-        {upcoming.length > 0 && <div className="shift-queues"><ShiftQueue title="Дальше по плану" rows={upcoming} /></div>}
-        <section className="shift-summary" aria-labelledby="shift-summary-title">
-          <h2 id="shift-summary-title">Итоги смены</h2>
-          <div className={`stats-strip${unlocked ? '' : ' shift-totals-operator'}`}>
-            <div><span>Выпущено дрипов</span><strong>{formatNumber(produced)} шт.</strong></div>
-            <div><span>Собрано наборов</span><strong>{formatNumber(assembled)} наб.</strong></div>
-            <div><span>В резерве</span><strong>{formatNumber(reserved)} шт.</strong></div>
-            {unlocked && <div><span>Предупреждения</span><strong>{unread}</strong></div>}
-          </div>
-        </section>
       </div>
       <ShiftCalendar now={now} entries={calendarEntries} onOpenCalendar={() => openCalendar()} onOpenDay={(date) => openCalendar(date)} />
     </div>
@@ -229,6 +213,7 @@ function ShiftOverview({ title, entries, to }: { title: string; entries: Assembl
   return <Card className="shift-overview-panel shift-overview-queue">
     <OverviewHeading title={title} to={to} />
     <OverviewCount count={entries.length} />
+    {entries.length === 0 && <p className="text-sm text-muted">На сегодня сборок нет. Будущие задания видны в календаре.</p>}
     {entries.length > 0 && <ul className="shift-preview-lot">
       {entries.map((entry) => <li className="shift-preview-row" key={entry.id}>
         <div><strong>{entry.title}</strong><p>{entry.detail}</p></div>

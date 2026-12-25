@@ -4,9 +4,11 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { AlertTriangle, ClipboardCheck, Minus, Plus } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { format } from 'date-fns'
 import { useAppData } from '@/hooks/useAppData'
 import { formatDateRu, formatDateTimeRu, isIsoDate } from '@/domain/dateFormat'
+import { groupAssemblyTasks } from '@/domain/assemblyGroups'
+import { groupCompositions } from '@/domain/compositionGroups'
+import { workshopToday } from '@/domain/workshopDay'
 import { cancelAssemblyTask, confirmAssemblyPlan, createAssemblyPlan, updateAssemblyTask, warnAdmin } from '@/persistence/actions'
 import { allocateStock, compositionCapacity, describeShortage, describeStockMatch, formatNumber, matchDemands, taskDemands } from '@/domain/calculations'
 import { assemblyStock, moySkladStockSnapshotState } from '@/domain/moySkladAssemblyStock'
@@ -14,6 +16,7 @@ import { compositionKindLabel, moySkladSetName } from '@/domain/compositions'
 import { purposeName } from '@/domain/purposes'
 import { previewAssemblyReservation } from '@/domain/expectedOutput'
 import { QuickViewLink } from '@/ui/QuickViewLink'
+import { AssemblyGroupList } from '@/ui/AssemblyGroupList'
 import type { AssemblyTask, ImportedComposition, ManualComposition, PurposeDefinition } from '@/domain/types'
 import { useAdmin } from '@/ui/AdminContext'
 import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Tabs, Textarea } from '@/ui/components'
@@ -30,6 +33,7 @@ const reportable = ['confirmed', 'partial', 'transferred']
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Ошибка операции'
 const isPlanQuantity = (quantity: number) => Number.isSafeInteger(quantity) && quantity > 0
 const shortageLabel = (available: number, requested: number) => `Доступно ${formatNumber(available)} из ${formatNumber(requested)} наборов`
+const lotNames = (task: AssemblyTask) => task.compositionSnapshot.map((item) => `${item.country} / ${item.coffeeName}`).join(' · ')
 
 export default function AssemblyPage() {
   const data = useAppData()
@@ -58,12 +62,11 @@ export default function AssemblyPage() {
   const stockSnapshotState = moySkladStockSnapshotState(data.settings)
   const stockSources = data.settings.moySkladSources ? Object.values(data.settings.moySkladSources) : []
   const stockNotice = stockSnapshotState === 'stale'
-    ? 'Остатки Моего склада не обновлены после изменения источников — обновите их в «Админпанель → МойСклад». Пока доступность считается только по локальному стоку.'
+    ? 'Остатки Моего склада не обновлены после изменения источников — обновите их в «Админка → МойСклад». Пока доступность считается только по локальному стоку.'
     : stockSnapshotState === 'missing' && stockSources.some((source) => source.groups.length > 0 && source.storeIds.length > 0)
-      ? 'Остатки Моего склада ещё не загружены — обновите их в «Админпанель → МойСклад». Пока доступность считается только по локальному стоку.'
+      ? 'Остатки Моего склада ещё не загружены — обновите их в «Админка → МойСклад». Пока доступность считается только по локальному стоку.'
       : undefined
-  const today = format(new Date(), 'yyyy-MM-dd')
-  const dayClosed = data.productionDays.some(({ date, status }) => date === today && status === 'closed')
+  const today = workshopToday()
   const loading = data.loading
   useEffect(() => {
     if (!loading && hash) document.getElementById(hash.slice(1))?.focus()
@@ -72,11 +75,16 @@ export default function AssemblyPage() {
     setTab(next)
     if (hash) void navigate('/assembly', { replace: true })
   }
-  const compositions: Composition[] = [...data.importedCompositions, ...data.manualCompositions].filter((item) => item.enabled)
+  const allCompositions: Composition[] = [...data.importedCompositions, ...data.manualCompositions]
+  const compositions = allCompositions.filter((item) => item.enabled)
+  const availableGroups = groupCompositions(compositions)
   const planEntries = plan.map((entry) => ({ ...entry, quantity: Number(quantities[entry.composition.id] ?? 1) }))
   const canSavePlan = planEntries.length > 0 && planEntries.every(({ quantity }) => isPlanQuantity(quantity))
-  const tasks = data.assemblyTasks.filter(({ status }) => unlocked || !['pending', 'draft', 'cancelled'].includes(status))
+  // Черновики плана (pending/draft) живут во вкладке «План», а «Задания» —
+  // только подтверждённые и завершённые работы. Отменённые видит только админ.
+  const visibleTasks = data.assemblyTasks.filter(({ status }) => !['pending', 'draft'].includes(status) && (unlocked || status !== 'cancelled'))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  const groupedTasks = groupAssemblyTasks(visibleTasks, { compositions: allCompositions })
 
   async function submit(action: () => Promise<void>) {
     if (busy) return
@@ -134,8 +142,7 @@ export default function AssemblyPage() {
     if (!Number.isSafeInteger(input.quantity) || input.quantity <= 0) return { error: 'Количество наборов должно быть целым положительным числом.' }
     const hasReports = task.completedQuantity > 0 || data.assemblyReports.some((report) => report.taskId === task.id)
     if (hasReports && input.quantity < task.completedQuantity) return { error: `Количество не может быть меньше уже собранного: собрано ${task.completedQuantity} шт.` }
-    const closed = data.productionDays.find(({ date, status }) => date === input.date && status === 'closed')
-    const date = closed?.nextWorkingDate ?? input.date
+    const date = input.date
     const name = moySkladSetName(composition, data.settings.moySkladCatalog) ?? composition.name
     const base: AssemblyTask = {
       ...task, compositionId: composition.id, compositionKind: composition.kind, compositionSnapshot: composition.items,
@@ -157,8 +164,8 @@ export default function AssemblyPage() {
     for (const reservation of data.reservations.filter((row) => row.assemblyTaskId === task.id && row.status === 'active')) {
       freed.set(reservation.inventoryLotId, (freed.get(reservation.inventoryLotId) ?? 0) + (reservation.quantity - reservation.consumedQuantity))
     }
-    const inventory = assemblyStock(data).map((lot) => freed.has(lot.id) ? { ...lot, reserved: Math.max(0, lot.reserved - (freed.get(lot.id) ?? 0)) } : lot)
-    const previewData = { ...data, inventory, expectedReservations: data.expectedReservations.filter((row) => row.assemblyTaskId !== task.id) }
+    const previewInventory = assemblyStock(data).map((lot) => freed.has(lot.id) ? { ...lot, reserved: Math.max(0, lot.reserved - (freed.get(lot.id) ?? 0)) } : lot)
+    const previewData = { ...data, inventory: previewInventory, expectedReservations: data.expectedReservations.filter((row) => row.assemblyTaskId !== task.id) }
     return { target, preview: previewAssemblyReservation([target], previewData, date, today) }
   }
 
@@ -203,6 +210,64 @@ export default function AssemblyPage() {
     void submit(action)
   }
 
+  function renderTask(task: AssemblyTask) {
+    const remaining = task.plannedQuantity - task.completedQuantity
+    const expected = data.expectedReservations.filter(({ assemblyTaskId }) => assemblyTaskId === task.id)
+    const reports = data.assemblyReports.filter((item) => item.taskId === task.id)
+    const reportableTask = reportable.includes(task.status)
+    const canReport = canReportAssembly(task, data)
+    const future = task.productionDate > today
+    const jointSubmitted = task.jointAssembly && reports.some(({ productionDate }) => productionDate === today)
+    return <Card>
+      <div id={`task-${task.id}`} tabIndex={-1} className="task-head">
+        <div className="min-w-0">
+          <div className="mb-2 flex flex-wrap gap-2">
+            <Badge tone={task.status === 'completed' ? 'success' : task.status === 'cancelled' ? 'neutral' : 'accent'}>{statusLabels[task.status]}</Badge>
+            {task.jointAssembly && <Badge>Совместная сборка</Badge>}
+            {expected.length > 0 && <Badge tone="warning">Под ожидаемый выпуск</Badge>}
+          </div>
+          <h4 className="card-title">{task.name}</h4>
+          {task.compositionSnapshot.length > 0 && <p className="mt-1 text-sm text-muted">Лоты: {lotNames(task)}</p>}
+          <p className="mt-1 text-sm text-muted">Дата сборки <time dateTime={task.productionDate}>{formatDateRu(task.productionDate)}</time></p>
+        </div>
+        <div className="flex min-w-0 flex-col items-start gap-2 sm:items-end">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            <span className="whitespace-nowrap"><span className="text-muted">План:</span> <strong className="shift-number font-semibold">{formatNumber(task.plannedQuantity)} наб.</strong></span>
+            <span className="whitespace-nowrap"><span className="text-muted">Сделано:</span> <strong className="shift-number font-semibold">{formatNumber(task.completedQuantity)} наб.</strong></span>
+            <span className="whitespace-nowrap">{task.status === 'cancelled' ? 'Отменено' : 'Осталось'} {formatNumber(remaining)} наб.</span>
+          </div>
+          {reportableTask && !future && <Button disabled={!canReport} onClick={() => setReportTask(task)}><ClipboardCheck size={17} aria-hidden="true" />Внести сборку</Button>}
+        </div>
+      </div>
+      <div className="my-4 grid gap-2">
+        {task.compositionSnapshot.map((item) => <div className="composition-item" key={item.id}><span>{item.country} / {item.coffeeName} <small className="text-muted">· {item.quantityPerSet} шт. в наборе</small></span><strong>{formatNumber(item.quantityPerSet * task.plannedQuantity)} шт.</strong></div>)}
+        <div className="composition-item"><span>Всего пакетов по плану</span><strong>{formatNumber(task.compositionSnapshot.reduce((sum, item) => sum + item.quantityPerSet * task.plannedQuantity, 0))} шт.</strong></div>
+      </div>
+      {expected.length > 0 && <p className="mb-3 text-sm text-muted">Ожидается поступление {formatNumber(expected.reduce((sum, row) => sum + row.quantity, 0))} шт.</p>}
+      {task.comment && <p className="my-3 text-sm">{task.comment}</p>}
+      {reports.length > 0 && <details className="mb-3"><summary className="cursor-pointer text-sm">Отчётов {reports.length}</summary>
+        <div className="mt-2 grid gap-2">{reports.map((report) => {
+          const participants = assemblyParticipantNames(report, data.employees).join(', ')
+          return <div key={report.id} className="detail-line text-sm"><div><strong>{participants || 'Нулевой факт'} · {report.quantity} наб.</strong>
+            <p className="text-muted">{formatDateTimeRu(report.createdAt)}{report.recordedBy === 'administrator' && ' · Внёс администратор'}</p>
+            {report.comment && <p className="text-muted">{report.comment}</p>}{report.correctionComment && <p className="text-muted">Исправлено с {report.previousQuantity}. {report.correctionComment}</p>}</div>
+            {unlocked && participants && <Button variant="ghost" size="sm" onClick={() => setCorrection({ type: 'assembly', entry: report, task })}>Исправить отчёт</Button>}
+          </div>
+        })}</div>
+      </details>}
+      <div className="mt-4 flex flex-wrap gap-2">
+        {reportableTask && <>
+          <Button variant="secondary" onClick={() => { setWarningText(''); setWarningTask(task) }}><AlertTriangle size={17} aria-hidden="true" />Предупредить администратора</Button>
+        </>}
+        {unlocked && !['completed', 'cancelled'].includes(task.status) && <Button variant="secondary" onClick={() => openEditTask(task)}>Редактировать задание</Button>}
+        {unlocked && !['completed', 'cancelled'].includes(task.status) && <Button variant="ghost" onClick={() => { setCancelReason(''); setCancelTask(task) }}>Отменить остаток</Button>}
+      </div>
+      {unlocked && ['completed', 'cancelled'].includes(task.status) && <p className="mt-2 text-sm text-muted">Завершённое или отменённое задание не редактируется. Для нового количества создайте задание в плане сборки: <button type="button" className="underline" onClick={() => switchTab('plan')}>перейти к плану</button>.</p>}
+      {reportableTask && future && <p className="mt-2 text-sm text-muted">Отчёт будет доступен {formatDateRu(task.productionDate)}.</p>}
+      {reportableTask && !future && !canReport && <p className="mt-2 text-sm text-muted">{jointSubmitted ? 'Совместный отчёт за эту смену уже отправлен.' : task.jointAssembly ? 'Для совместного отчёта нужны два активных сотрудника.' : 'Для отчёта требуется активный сотрудник.'}</p>}
+    </Card>
+  }
+
   return <>
     <PageHeader title="Сборка" description="Расчёт наборов, дневной план и задания участку" />
     {unlocked && <Tabs className="mb-5" label="Раздел сборки">
@@ -214,56 +279,59 @@ export default function AssemblyPage() {
         <div className="section-title"><h2>Доступные составы</h2><span>{compositions.length}</span></div>
         {stockNotice && <p className="notice my-3" role="status">{stockNotice}{' '}<Link to="/admin?section=moysklad" className="underline">Открыть МойСклад</Link></p>}
         {!compositions.length ? <Empty title="Нет активных составов" text="Создайте или включите состав в одноимённом разделе." /> :
-          <div className="card-grid">{compositions.map((composition) => {
-            const selected = plan.some((entry) => entry.composition.id === composition.id)
-            const needsProduct = !composition.isDemo && !moySkladSetName(composition, data.settings.moySkladCatalog)
-            const otherDemands = planEntries.filter((entry) => entry.composition.id !== composition.id && isPlanQuantity(entry.quantity))
-              .flatMap((entry) => matchDemands(entry.composition.items, entry.quantity, entry.composition.kind))
-            const physical = compositionCapacity(composition.items, inventory.map((lot) => ({ ...lot, reserved: 0 })))
-            const capacity = compositionCapacity(composition.items, inventory, otherDemands, composition.kind)
-            const rawQuantity = quantities[composition.id] ?? '1'
-            const quantity = Number(rawQuantity)
-            const validQuantity = isPlanQuantity(quantity)
-            const short = validQuantity && quantity > capacity.maximum
-            const requested = validQuantity && !short ? allocateStock([...otherDemands, ...matchDemands(composition.items, quantity, composition.kind)], inventory) : undefined
-            return <Card key={composition.id} className="flex flex-col">
-              <p className="eyebrow">{compositionKindLabel(composition.kind, data.settings)}</p>
-              <h3 className="card-title">{composition.name}</h3>
-              <div className="my-4 flex flex-wrap items-end justify-between gap-2">
-                <div><strong className="text-3xl">{formatNumber(capacity.maximum)}</strong>{' '}<span className="text-sm text-muted">наборов доступно</span>
-                  <p className="text-sm text-muted">{capacity.maximum === physical.maximum ? 'По физическому остатку' : `По физическому остатку ${formatNumber(physical.maximum)}`}</p></div>
+          <div className="grid gap-6">{availableGroups.map((group) => <section key={group.kind} className="grid gap-3" aria-labelledby={`available-group-${group.kind}`}>
+            <h3 id={`available-group-${group.kind}`} className="m-0 text-lg font-bold leading-tight tracking-tight">{group.label} · {group.items.length}</h3>
+            <div className="card-grid">{group.items.map((composition) => {
+              const selected = plan.some((entry) => entry.composition.id === composition.id)
+              const needsProduct = !composition.isDemo && !moySkladSetName(composition, data.settings.moySkladCatalog)
+              const otherDemands = planEntries.filter((entry) => entry.composition.id !== composition.id && isPlanQuantity(entry.quantity))
+                .flatMap((entry) => matchDemands(entry.composition.items, entry.quantity, entry.composition.kind))
+              const physical = compositionCapacity(composition.items, inventory.map((lot) => ({ ...lot, reserved: 0 })))
+              const capacity = compositionCapacity(composition.items, inventory, otherDemands, composition.kind)
+              const rawQuantity = quantities[composition.id] ?? '1'
+              const quantity = Number(rawQuantity)
+              const validQuantity = isPlanQuantity(quantity)
+              const short = validQuantity && quantity > capacity.maximum
+              const requested = validQuantity && !short ? allocateStock([...otherDemands, ...matchDemands(composition.items, quantity, composition.kind)], inventory) : undefined
+              return <Card key={composition.id} className="flex flex-col">
+                <p className="eyebrow">{compositionKindLabel(composition.kind, data.settings)}</p>
+                <h4 className="card-title">{composition.name}</h4>
+                <div className="my-4 flex flex-wrap items-end justify-between gap-2">
+                  <div><strong className="text-3xl">{formatNumber(capacity.maximum)}</strong>{' '}<span className="text-sm text-muted">наборов доступно</span>
+                    <p className="text-sm text-muted">{capacity.maximum === physical.maximum ? 'По физическому остатку' : `По физическому остатку ${formatNumber(physical.maximum)}`}</p></div>
 
-              </div>
-              <ul className="mb-3 grid gap-1 text-sm">{capacity.matches.map((match) =>
-                <li key={match.item.id} className={match.matched && match.available > 0 ? 'text-muted' : 'text-danger'}>{match.item.country} / {match.item.coffeeName} · {describeStockMatch(match)}</li>)}</ul>
-              {requested?.moves.length && !requested.shortages.length ? <p className="mb-2 text-sm text-muted">Понадобится подтверждение использования другого назначения.</p> : null}
-              <div className="mt-auto grid gap-2">
-                {capacity.limiting && <Badge>Ограничивает {capacity.limiting.item.country} / {capacity.limiting.item.coffeeName}</Badge>}
-                {needsProduct && <Link className="inline-block text-sm underline" to={`/compositions?composition=${encodeURIComponent(composition.id)}`}>Привязать готовый набор в МоёмСкладе</Link>}
-                <div className="flex flex-wrap items-end gap-2">
-                  <div className="min-w-0 flex-1">
-                    <Field label="Количество наборов">
-                      <Input aria-label={`Количество ${composition.name}`} aria-invalid={!validQuantity} type="number" min="1" step="1" value={rawQuantity} onChange={(event) => {
-                        const value = event.target.value
-                        setQuantities((current) => ({ ...current, [composition.id]: value }))
-                      }} />
-                    </Field>
-                  </div>
-                  <Button variant="secondary" disabled={!selected && (!validQuantity || needsProduct)} onClick={() => setPlan((current) => selected
-                    ? current.filter((entry) => entry.composition.id !== composition.id)
-                    : [...current, { composition }])}>
-                    {selected ? <Minus size={17} aria-hidden="true" /> : <Plus size={17} aria-hidden="true" />}
-                    {selected ? 'Убрать из плана' : 'В план'}
-                  </Button>
                 </div>
-                <div className="min-h-10 text-sm text-danger">
-                  <div role="status" className="empty:hidden">
-                    {!validQuantity ? 'Введите целое положительное количество' : short ? shortageLabel(capacity.maximum, quantity) : null}
+                <ul className="mb-3 grid gap-1 text-sm">{capacity.matches.map((match) =>
+                  <li key={match.item.id} className={match.matched && match.available > 0 ? 'text-muted' : 'text-danger'}>{match.item.country} / {match.item.coffeeName} · {describeStockMatch(match)}</li>)}</ul>
+                {requested?.moves.length && !requested.shortages.length ? <p className="mb-2 text-sm text-muted">Понадобится подтверждение использования другого назначения.</p> : null}
+                <div className="mt-auto grid gap-2">
+                  {capacity.limiting && <Badge>Ограничивает {capacity.limiting.item.country} / {capacity.limiting.item.coffeeName}</Badge>}
+                  {needsProduct && <Link className="inline-block text-sm underline" to={`/compositions?composition=${encodeURIComponent(composition.id)}`}>Привязать готовый набор в МоёмСкладе</Link>}
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div className="min-w-0 flex-1">
+                      <Field label="Количество наборов">
+                        <Input aria-label={`Количество ${composition.name}`} aria-invalid={!validQuantity} type="number" min="1" step="1" value={rawQuantity} onChange={(event) => {
+                          const value = event.target.value
+                          setQuantities((current) => ({ ...current, [composition.id]: value }))
+                        }} />
+                      </Field>
+                    </div>
+                    <Button variant="secondary" disabled={!selected && (!validQuantity || needsProduct)} onClick={() => setPlan((current) => selected
+                      ? current.filter((entry) => entry.composition.id !== composition.id)
+                      : [...current, { composition }])}>
+                      {selected ? <Minus size={17} aria-hidden="true" /> : <Plus size={17} aria-hidden="true" />}
+                      {selected ? 'Убрать из плана' : 'В план'}
+                    </Button>
+                  </div>
+                  <div className="min-h-10 text-sm text-danger">
+                    <div role="status" className="empty:hidden">
+                      {!validQuantity ? 'Введите целое положительное количество' : short ? shortageLabel(capacity.maximum, quantity) : null}
+                    </div>
                   </div>
                 </div>
-              </div>
-            </Card>
-          })}</div>}
+              </Card>
+            })}</div>
+          </section>)}</div>}
       </section>
       {(plan.length > 0 || editingPlanId) && <Card className="my-5">
         <h2 className="card-title">{editingPlanId ? 'Пересчёт дневного плана' : 'Дневной план'}</h2>
@@ -281,21 +349,40 @@ export default function AssemblyPage() {
         <div className="flex flex-wrap gap-2"><Button variant="ghost" onClick={resetEditor}>{editingPlanId ? 'Отменить изменения' : 'Очистить'}</Button><Button disabled={busy || !canSavePlan} onClick={savePlan}>{editingPlanId ? 'Сохранить пересчёт' : 'Сформировать план'}</Button></div>
       </Card>}
       {data.assemblyPlans.filter(({ id, status }) => status === 'draft' && id !== editingPlanId).map((item) => {
-        const pendingTasks = data.assemblyTasks.filter(({ planId, status }) => planId === item.id && status === 'pending')
+        const planTasks = data.assemblyTasks.filter(({ planId }) => planId === item.id)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+        const pendingTasks = planTasks.filter(({ status }) => status === 'pending')
         if (!pendingTasks.length) return null
         const demands = taskDemands(pendingTasks)
-        const closed = data.productionDays.find(({ date, status }) => date === item.date && status === 'closed')
-        const preview = previewAssemblyReservation(pendingTasks, { ...data, inventory }, closed?.nextWorkingDate ?? item.date, today)
+        const preview = previewAssemblyReservation(pendingTasks, { ...data, inventory }, item.date, today)
+        const groupedPlan = groupAssemblyTasks(planTasks, { compositions: allCompositions })
+        const renderDraftTask = (task: AssemblyTask) => {
+          const remaining = task.plannedQuantity - task.completedQuantity
+          const cancelled = task.status === 'cancelled'
+          const maximum = preview.physical.shortages.length && task.status === 'pending'
+            ? compositionCapacity(task.compositionSnapshot, inventory, demands.filter(({ taskId }) => taskId !== task.id), task.compositionKind).maximum
+            : task.plannedQuantity
+          return <div className="detail-line flex-wrap text-sm">
+            <div className="min-w-0">
+              <strong>{task.name}{task.jointAssembly && !cancelled ? ' · Совместная сборка' : ''}</strong>
+              {task.compositionSnapshot.length > 0 && <p className="text-muted">Лоты: {lotNames(task)}</p>}
+              {task.comment && <p className="text-muted">{task.comment}</p>}
+              {!cancelled && maximum < task.plannedQuantity && <p className="text-danger">{shortageLabel(maximum, task.plannedQuantity)}</p>}
+            </div>
+            <div className="grid shrink-0 gap-0.5 text-right">
+              <span className="whitespace-nowrap"><span className="text-muted">План:</span> {formatNumber(task.plannedQuantity)} наб.</span>
+              <span className="whitespace-nowrap"><span className="text-muted">Сделано:</span> {formatNumber(task.completedQuantity)} наб.</span>
+              <span className="whitespace-nowrap">{cancelled ? 'Отменено' : 'Осталось'} {formatNumber(remaining)} наб.</span>
+            </div>
+            {!cancelled && task.status === 'pending' && <div className="flex w-full flex-wrap gap-2">
+              <Button variant="secondary" size="sm" aria-label={`Редактировать задание «${task.name}»`} onClick={() => openEditTask(task)}>Редактировать</Button>
+              <Button variant="ghost" size="sm" aria-label={`Отменить задание «${task.name}»`} onClick={() => { setCancelReason(''); setCancelTask(task) }}>Отменить</Button>
+            </div>}
+          </div>
+        }
         return <div key={item.id} className="my-4" id={`plan-${item.id}`} tabIndex={-1}><Card>
-          <h3 className="card-title">План на {formatDateRu(item.date)}</h3>
-          <ul className="my-3 grid gap-1 text-sm">{pendingTasks.map((task) => {
-            const maximum = preview.physical.shortages.length ? compositionCapacity(task.compositionSnapshot, inventory,
-              demands.filter(({ taskId }) => taskId !== task.id), task.compositionKind).maximum : task.plannedQuantity
-            return <li key={task.id}>
-              {task.name} · {formatNumber(task.plannedQuantity)} наб.{task.jointAssembly && <p className="text-muted">Совместная сборка</p>}
-              {maximum < task.plannedQuantity && <p className="text-danger">{shortageLabel(maximum, task.plannedQuantity)}</p>}
-            </li>
-          })}</ul>
+          <h2 className="card-title">План на {formatDateRu(item.date)}</h2>
+          <div className="my-4"><AssemblyGroupList groups={groupedPlan.groups} cancelled={groupedPlan.cancelled} itemKey={(task) => task.id} renderItem={renderDraftTask} /></div>
           {preview.shortages.map((issue, index) => <p key={index} className="mb-2 text-sm text-danger">{describeShortage(issue)}</p>)}
           {preview.expected.length > 0 && <ExpectedCoverage preview={preview} purposes={data.settings.purposes} />}
           {!preview.shortages.length && preview.physical.moves.length > 0 && <p className="notice my-3">Для запуска требуется подтвердить перенос остатков другого назначения.</p>}
@@ -310,46 +397,9 @@ export default function AssemblyPage() {
       })}
     </>}
     {activeTab === 'tasks' && <section>
-      <div className="section-title"><h2>Задания участка</h2><span>{tasks.length}</span></div>
-      {!tasks.length ? <Empty title="Заданий пока нет" text="Подтверждённый план сборки появится здесь." /> : <div className="grid gap-4">{tasks.map((task) => {
-        const remaining = task.plannedQuantity - task.completedQuantity
-        const expected = data.expectedReservations.filter(({ assemblyTaskId }) => assemblyTaskId === task.id)
-        const reports = data.assemblyReports.filter((item) => item.taskId === task.id)
-        const canReport = canReportAssembly(task, data)
-        const jointSubmitted = task.jointAssembly && reports.some(({ productionDate }) => productionDate === today)
-        return <Card key={task.id}>
-          <div id={`task-${task.id}`} tabIndex={-1} className="task-head">
-            <div><div className="mb-2 flex flex-wrap gap-2"><Badge tone={task.status === 'completed' ? 'success' : task.status === 'cancelled' ? 'neutral' : 'accent'}>{statusLabels[task.status]}</Badge>{task.jointAssembly && <Badge>Совместная сборка</Badge>}{expected.length > 0 && <Badge tone="warning">Под ожидаемый выпуск</Badge>}</div><h3 className="card-title">{task.name}</h3><p className="text-sm text-muted">Смена <time dateTime={task.productionDate}>{formatDateRu(task.productionDate)}</time></p></div>
-            <div className="text-right"><strong className="text-2xl">{task.completedQuantity} / {task.plannedQuantity}</strong><span className="block text-sm text-muted">{task.status === 'cancelled' ? 'Отменено' : 'Осталось'} {formatNumber(remaining)} наб.</span></div>
-          </div>
-          <div className="my-4 grid gap-2">
-            {task.compositionSnapshot.map((item) => <div className="composition-item" key={item.id}><span>{item.country} / {item.coffeeName} <small className="text-muted">· {item.quantityPerSet} шт. в наборе</small></span><strong>{formatNumber(item.quantityPerSet * task.plannedQuantity)} шт.</strong></div>)}
-            <div className="composition-item"><span>Всего пакетов по плану</span><strong>{formatNumber(task.compositionSnapshot.reduce((sum, item) => sum + item.quantityPerSet * task.plannedQuantity, 0))} шт.</strong></div>
-          </div>
-          {expected.length > 0 && <p className="mb-3 text-sm text-muted">Ожидается поступление {formatNumber(expected.reduce((sum, row) => sum + row.quantity, 0))} шт.</p>}
-          {task.comment && <p className="my-3 text-sm">{task.comment}</p>}
-          {reports.length > 0 && <details className="mb-3"><summary className="cursor-pointer text-sm">Отчётов {reports.length}</summary>
-            <div className="mt-2 grid gap-2">{reports.map((report) => {
-              const participants = assemblyParticipantNames(report, data.employees).join(', ')
-              return <div key={report.id} className="detail-line text-sm"><div><strong>{participants || 'Нулевой факт'} · {report.quantity} наб.</strong>
-                <p className="text-muted">{formatDateTimeRu(report.createdAt)}{report.recordedBy === 'administrator' && ' · Внёс администратор'}</p>
-                {report.comment && <p className="text-muted">{report.comment}</p>}{report.correctionComment && <p className="text-muted">Исправлено с {report.previousQuantity}. {report.correctionComment}</p>}</div>
-                {unlocked && participants && <Button variant="ghost" size="sm" onClick={() => setCorrection({ type: 'assembly', entry: report, task })}>Исправить отчёт</Button>}
-              </div>
-            })}</div>
-          </details>}
-          <div className="mt-4 flex flex-wrap gap-2">
-            {reportable.includes(task.status) && <>
-              <Button disabled={!canReport} onClick={() => setReportTask(task)}><ClipboardCheck size={17} />Отчитаться</Button>
-              <Button variant="secondary" onClick={() => { setWarningText(''); setWarningTask(task) }}><AlertTriangle size={17} />Предупредить администратора</Button>
-            </>}
-            {unlocked && !['completed', 'cancelled'].includes(task.status) && <Button variant="secondary" onClick={() => openEditTask(task)}>Редактировать задание</Button>}
-            {unlocked && !['completed', 'cancelled'].includes(task.status) && <Button variant="ghost" onClick={() => { setCancelReason(''); setCancelTask(task) }}>Отменить остаток</Button>}
-          </div>
-          {unlocked && ['completed', 'cancelled'].includes(task.status) && <p className="mt-2 text-sm text-muted">Завершённое или отменённое задание не редактируется. Для нового количества создайте задание в плане сборки: <button type="button" className="underline" onClick={() => switchTab('plan')}>перейти к плану</button>.</p>}
-          {reportable.includes(task.status) && !canReport && <p className="mt-2 text-sm text-muted">{dayClosed ? 'Производственный день закрыт.' : task.productionDate > today ? 'Отчёт будет доступен в назначенную смену.' : jointSubmitted ? 'Совместный отчёт за эту смену уже отправлен.' : task.jointAssembly ? 'Для совместного отчёта нужны два активных сотрудника.' : 'Для отчёта требуется активный сотрудник.'}</p>}
-        </Card>
-      })}</div>}
+      <div className="section-title"><h2>Задания участка</h2><span>{groupedTasks.activeCount}</span></div>
+      {!visibleTasks.length ? <Empty title="Заданий пока нет" text="Подтверждённый план сборки появится здесь." /> :
+        <AssemblyGroupList groups={groupedTasks.groups} cancelled={groupedTasks.cancelled} itemKey={(task) => task.id} renderItem={renderTask} />}
     </section>}
     {approval && unlocked && <Modal title={approval.preview.expected.length ? 'Согласовать резерв под ожидаемый выпуск' : 'Согласовать переназначение'} onClose={() => setApproval(undefined)}>
       {approval.preview.expected.length > 0 && <ExpectedCoverage preview={approval.preview} purposes={data.settings.purposes} />}
@@ -363,7 +413,7 @@ export default function AssemblyPage() {
           : 'Подтвердить переназначение и резерв'}
       </Button>
     </Modal>}
-    {reportTask && <AssemblyReportDialog task={tasks.find(({ id }) => id === reportTask.id) ?? reportTask} onClose={() => setReportTask(undefined)} />}
+    {reportTask && <AssemblyReportDialog task={data.assemblyTasks.find(({ id }) => id === reportTask.id) ?? reportTask} onClose={() => setReportTask(undefined)} />}
     {warningTask && <Modal title="Предупредить администратора" onClose={() => setWarningTask(undefined)}>
       <form className="grid gap-4" onSubmit={(event) => onFormSubmit(event, async () => {
         await warnAdmin(warningTask.id, warningText)

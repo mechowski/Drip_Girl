@@ -7,7 +7,7 @@ export function catalogProduct(name: string, category: CatalogCategory): MoySkla
 }
 
 export async function seedCatalog(page: Page, drips: string[], sets: string[] = []) {
-  await expect(page.getByRole('button', { name: /^(Войти как администратор|Вернуться к оператору)$/ })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toBeEnabled()
   const products = [...drips.map(name => catalogProduct(name, 'drips')), ...sets.map(name => catalogProduct(name, 'sets'))]
   await page.evaluate(({ settings, products }) => new Promise<void>((resolve, reject) => {
     const request = indexedDB.open('drip-girl-production')

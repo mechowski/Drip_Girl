@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS, type ManualComposition } from '@/domain/types'
 import { db, exportBackup, importBackup } from '@/persistence/db'
 import { applyMoySkladSnapshot, updateMoySkladEntry } from '@/persistence/moySklad'
 import { correctProductionEntry, ProductionCorrectionConflict } from '@/persistence/productionCorrection'
-import { addEmployee, addManualComposition, cancelAssemblyTask, closeProductionDay, confirmAssemblyPlan, correctAssemblyReport, produce, reportAssembly } from '@/persistence/repository'
+import { addEmployee, addManualComposition, cancelAssemblyTask, confirmAssemblyPlan, correctAssemblyReport, produce, reportAssembly } from '@/persistence/repository'
 
 const day = '2025-10-09'
 const time = (hour: number) => new Date(`${day}T${String(hour).padStart(2, '0')}:00:00Z`)
@@ -45,7 +45,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('правка выпуска и сборки в закрытой смене', () => {
+describe('правка выпуска и сборки без обязательного закрытия смены', () => {
   it('откатывает конфликт 40 → 30 после списания 35 и связывает его с отчётом', async () => {
     const { lot, employee, task } = await testLot()
     await produce(task.id, 40, employee.id)
@@ -58,7 +58,6 @@ describe('правка выпуска и сборки в закрытой сме
     await reportAssembly(assembly.id, employee.id, 35)
     const report = (await db.assemblyReports.toArray())[0]
     const entry = (await db.productionEntries.toArray())[0]
-    await closeProductionDay(day)
     vi.setSystemTime(new Date('2025-10-10T09:00:00Z'))
     const before = (await exportBackup()).data
     await expect(correctProductionEntry(entry.id, 30, 'Пересчёт')).rejects.toBeInstanceOf(ProductionCorrectionConflict)
@@ -70,9 +69,6 @@ describe('правка выпуска и сборки в закрытой сме
     await cancelAssemblyTask(assembly.id, 'Остаток не переносим')
     await correctProductionEntry(entry.id, 30, 'Уточнён выпуск')
     expect(await sumStock()).toBe(0)
-    const daily = (await db.dailyReports.toArray())[0]
-    expect(daily.produced[0].quantity).toBe(30)
-    expect(daily.assembled[0].fact).toBe(30)
     expect(await db.adjustments.toArray()).toEqual(expect.arrayContaining([
       expect.objectContaining({ entityId: entry.id, previousValue: 40, newValue: 30, author: 'Администратор', reason: 'Уточнён выпуск' }),
       expect.objectContaining({ entityId: report.id, previousValue: 35, newValue: 30, author: 'Администратор' }),

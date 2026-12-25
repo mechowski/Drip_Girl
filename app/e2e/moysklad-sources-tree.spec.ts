@@ -1,3 +1,4 @@
+import { moySkladStockScope } from '../src/domain/moySkladAssemblyStock'
 import { expect, test, type Page } from '@playwright/test'
 import { DEFAULT_SETTINGS, type AppSettings, type MoySkladProduct, type MoySkladSources } from '../src/domain/types'
 
@@ -86,7 +87,7 @@ test('в админке выбирает склады и группы смоло
 
   await page.goto('/admin?section=moysklad')
   await expect(page.getByRole('heading', { name: 'Группы и склады для остатков' })).toBeVisible()
-  await expect(page.getByRole('group', { name: 'Раздел админпанели' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Раздел админки' })).toBeVisible()
   const saved = page.getByRole('group', { name: 'Сохранённые склады' })
   await expect(saved).toContainText('Смолы — полуфабрикат для сборки')
   await expect(saved).toContainText('Смолы — готовая продукция')
@@ -235,7 +236,7 @@ test('готовая продукция смолов выбирается отд
   await expect(page.getByRole('button', { name: /^Смолы — готовая продукция: склады 1, группы 1\./ })).toBeVisible()
 })
 
-test('вкладка «Смолы — полуфабрикат для сборки» показывает остатки по выбранным складам без прогноза', async ({ page }) => {
+test('общая вкладка полуфабрикатов показывает остатки по выбранным складам без прогноза', async ({ page }) => {
   const smol30 = catalogProduct(productSmol30, 'СМОЛ 30 г', 'S30', 'smols', 'Готовая продукция/Смолы/30 г')
   const smol60 = catalogProduct(productSmol60, 'СМОЛ 60 г', 'S60', 'smols', 'Готовая продукция/Смолы/60 г')
   const drip = catalogProduct(productDrip, 'Дрип для россыпи', 'D16', 'drips', 'Готовая продукция/Дрипы')
@@ -260,33 +261,29 @@ test('вкладка «Смолы — полуфабрикат для сборк
     ],
   }
 
+  settings.moySkladSkuSnapshot = { startedAt: stamp, fetchedAt: stamp, scope: moySkladStockScope(settings),
+    rows: report.rows.map(row => ({ id: row.id, quantity: row.physical, unit: row.unit, stores: row.stores })) }
   await serveServerShell(page, '/inventory')
   await page.route('**/api/repository/snapshot', route => route.fulfill({ json: emptySnapshot(settings) }))
   await page.route('**/api/repository/command/readMoySkladSkuStock', route => route.fulfill({ json: report }))
 
   await page.goto('/inventory')
   await expect(page.getByRole('heading', { name: 'Сток', exact: true })).toBeVisible()
-  const smolsTab = page.getByRole('button', { name: 'Смолы — полуфабрикат для сборки', exact: true })
-  await expect(smolsTab).toHaveText('Смолы · полуфабрикат')
-  await expect(smolsTab).toHaveAttribute('title', 'Смолы — полуфабрикат для сборки')
-  await smolsTab.click()
-  await expect(smolsTab).toHaveAttribute('aria-pressed', 'true')
-
-  const items = page.locator('ul[aria-label^="Остатки по товарам"] > li')
-  await expect(items).toHaveCount(2)
-  await expect(items.filter({ hasText: 'СМОЛ 30 г' })).toContainText('7 шт.')
-  await expect(items.filter({ hasText: 'СМОЛ 60 г' })).toContainText('5 шт.')
-  await expect(page.getByText('Дрип для россыпи')).toHaveCount(0)
+  const tab = page.getByRole('button', { name: 'Полуфабрикаты', exact: true })
+  await tab.click()
+  await expect(tab).toHaveAttribute('aria-pressed', 'true')
+  const table = page.getByRole('table', { name: 'Полуфабрикаты по товарам' })
+  for (const [name, total, main] of [['СМОЛ 30 г', '7 шт.', '0 шт.'], ['СМОЛ 60 г', '5 шт.', '2 шт.']]) {
+    const row = table.getByRole('row').filter({ hasText: name })
+    await expect(row).toContainText(total)
+    await row.getByRole('button', { name: 'Подробнее' }).click()
+    await expect(table.locator('dt').filter({ hasText: 'Основной склад' }).locator('..')).toContainText(main)
+    await expect(table.getByText('Склад смолов', { exact: true })).toBeVisible()
+  }
   await expect(page.getByRole('heading', { name: 'Прогноз по оборотам' })).toHaveCount(0)
-
-  const warehouse = page.getByLabel('Склад МоегоСклада')
-  await expect(warehouse.locator('option')).toHaveText(['Все выбранные склады', 'Склад смолов', 'Основной склад'])
-  await warehouse.selectOption({ label: 'Основной склад' })
-  await expect(items.filter({ hasText: 'СМОЛ 60 г' })).toContainText('2 шт.')
-  await expect(items.filter({ hasText: 'СМОЛ 30 г' })).toContainText('0 шт.')
 })
 
-test('вкладка «Смолы — готовая продукция» показывает Смол х6 по своим складам', async ({ page }) => {
+test('вкладка готовой продукции показывает Смол х6 по своим складам', async ({ page }) => {
   const smolSet = catalogProduct(productSmolSet, 'Смол х6 Бразилия', 'X6-1', 'smolProducts', 'Готовая продукция/СМОЛ/Смол х6')
   const drip = catalogProduct(productDrip, 'Дрип для россыпи', 'D16', 'drips', 'Готовая продукция/Дрипы')
   const settings: AppSettings = {
@@ -309,19 +306,18 @@ test('вкладка «Смолы — готовая продукция» пок
     ],
   }
 
+  settings.moySkladSkuSnapshot = { startedAt: stamp, fetchedAt: stamp, scope: moySkladStockScope(settings),
+    rows: report.rows.map(row => ({ id: row.id, quantity: row.physical, unit: row.unit, stores: row.stores })) }
   await serveServerShell(page, '/inventory')
   await page.route('**/api/repository/snapshot', route => route.fulfill({ json: emptySnapshot(settings) }))
   await page.route('**/api/repository/command/readMoySkladSkuStock', route => route.fulfill({ json: report }))
 
   await page.goto('/inventory')
   await expect(page.getByRole('heading', { name: 'Сток', exact: true })).toBeVisible()
-  const smolProductsTab = page.getByRole('button', { name: 'Смолы — готовая продукция', exact: true })
-  await expect(smolProductsTab).toHaveText('Смолы · готовая продукция')
-  await expect(smolProductsTab).toHaveAttribute('title', 'Смолы — готовая продукция')
-  await smolProductsTab.click()
-  await expect(smolProductsTab).toHaveAttribute('aria-pressed', 'true')
-
-  const items = page.locator('ul[aria-label^="Остатки по товарам"] > li')
+  const sets = page.getByRole('button', { name: 'Наборы дрипов', exact: true })
+  await sets.click()
+  await expect(sets).toHaveAttribute('aria-pressed', 'true')
+  const items = page.getByRole('list', { name: 'Остатки по готовой продукции СМОЛ' }).locator(':scope > li')
   await expect(items).toHaveCount(1)
   await expect(items.first()).toContainText('Смол х6 Бразилия')
   await expect(items.first()).toContainText('11 шт.')

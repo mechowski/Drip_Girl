@@ -34,7 +34,6 @@ export function fitsExpectedReservations(task: ProductionTask, settings: AppSett
 const outputKey = (taskId: string, purpose: string) => JSON.stringify([taskId, purpose])
 
 export function expectedOutput(data: OutputData, date: string): InventoryLot[] {
-  if (data.productionDays.some((day) => day.date === date && day.status === 'closed')) return []
   const promised = new Map<string, number>()
   for (const row of data.expectedReservations) {
     const key = outputKey(row.productionTaskId, row.purpose)

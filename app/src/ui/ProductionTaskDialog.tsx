@@ -1,5 +1,5 @@
 import { MoySkladEntry } from './MoySkladEntry'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { format, parseISO } from 'date-fns'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
@@ -7,6 +7,7 @@ import { formatNumber, kilograms, matchesTaskAllocation, remainingCoffee } from 
 import { purposeName } from '@/domain/purposes'
 import { useAppData } from '@/hooks/useAppData'
 import { approveSchedule, markBU, produce, writeOffProduction } from '@/persistence/actions'
+import { workshopToday } from '@/domain/workshopDay'
 import { useAdmin } from './AdminContext'
 import { Button, Field, Input, Modal, Textarea } from './components'
 
@@ -32,6 +33,7 @@ export function ProductionTaskDialog({ taskId, initialMode, onClose, onReceipt }
   const [weight, setWeight] = useState<number>()
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
+  const acting = useRef(false)
   const [receipt, setReceipt] = useState<ProductionReceipt>()
   const task = data.productionTasks.find(({ id }) => id === taskId)
   if (!task) return <Modal title="Задача производства" onClose={onClose}><p>Эта задача недоступна.</p></Modal>
@@ -47,7 +49,7 @@ export function ProductionTaskDialog({ taskId, initialMode, onClose, onReceipt }
   const remainingWeight = formatDef ? remainingCoffee(task, formatDef, entries) : 0
   const open = task.status === 'open'
   const needsPacking = task.scheduleDecision === 'bu' && !task.inBU
-  const canRelease = unlocked && open && task.approved && !needsPacking && Boolean(formatDef)
+  const canRelease = open && task.approved && !needsPacking && Boolean(formatDef) && task.plannedDate <= workshopToday()
   const canWriteOff = unlocked && task.status !== 'cancelled' && remainingWeight > 1e-9
   const displayMode = mode === 'release' && !canRelease || mode === 'writeoff' && !unlocked ? 'details' : mode
   const employees = data.employees.filter(({ active }) => active)
@@ -55,11 +57,12 @@ export function ProductionTaskDialog({ taskId, initialMode, onClose, onReceipt }
   const showWeight = weight ?? Number(remainingWeight.toFixed(12))
 
   async function run(action: () => Promise<void>) {
-    if (busy) return
+    if (busy || acting.current) return
+    acting.current = true
     setBusy(true)
     try { await action() }
     catch (error) { toast.error(error instanceof Error ? error.message : 'Не удалось выполнить операцию') }
-    finally { setBusy(false) }
+    finally { acting.current = false; setBusy(false) }
   }
 
   function submitRelease(event: FormEvent) {
@@ -116,10 +119,10 @@ export function ProductionTaskDialog({ taskId, initialMode, onClose, onReceipt }
         {entries.length > 0 && <details><summary className="cursor-pointer">История выпусков</summary>
           <ul className="shift-day-plan">{entries.map((entry) => <li key={entry.id}>{format(new Date(entry.createdAt), 'dd.MM.yyyy HH:mm')} · {formatNumber(entry.quantity)} шт.{entry.comment && ` · ${entry.comment}`}<MoySkladEntry key={entry.id} entry={entry} /></li>)}</ul>
         </details>}
-        {unlocked && <div className="modal-actions">
-          {open && !task.approved && <Button variant="secondary" disabled={busy} onClick={() => void run(async () => { await approveSchedule(taskId); toast.success('Дата подтверждена') })}>{needsPacking ? 'Подтвердить упаковку в Б/у' : 'Подтвердить дату'}</Button>}
-          {open && task.approved && needsPacking && <Button variant="secondary" disabled={busy} onClick={() => void run(async () => { await markBU(taskId); toast.success('Отмечено: находится в Б/у') })}>Запаковать в Б/у</Button>}
-          {canWriteOff && <Button variant="secondary" onClick={() => setMode('writeoff')}>Списать остаток</Button>}
+        {(unlocked || canRelease) && <div className="modal-actions">
+          {unlocked && open && !task.approved && <Button variant="secondary" disabled={busy} onClick={() => void run(async () => { await approveSchedule(taskId); toast.success('Дата подтверждена') })}>{needsPacking ? 'Подтвердить упаковку в Б/у' : 'Подтвердить дату'}</Button>}
+          {unlocked && open && task.approved && needsPacking && <Button variant="secondary" disabled={busy} onClick={() => void run(async () => { await markBU(taskId); toast.success('Отмечено: находится в Б/у') })}>Запаковать в Б/у</Button>}
+          {unlocked && canWriteOff && <Button variant="secondary" onClick={() => setMode('writeoff')}>Списать остаток</Button>}
           {canRelease && <Button onClick={() => setMode('release')}>Внести выпуск</Button>}
         </div>}
       </>}

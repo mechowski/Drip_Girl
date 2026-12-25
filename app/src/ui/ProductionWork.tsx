@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Check, PackageCheck, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { format, parseISO } from 'date-fns'
+import { workshopToday } from '@/domain/workshopDay'
 import { useAppData } from '@/hooks/useAppData'
 import { useAdmin } from '@/ui/AdminContext'
 import { approveSchedule, markBU } from '@/persistence/actions'
@@ -68,10 +69,10 @@ export function ProductionTaskCard({ task, lotAllocations, today, unlocked, onRe
         <span>Осталось</span>
         <strong>{formatNumber(open ? Math.max(0, task.plannedQuantity - task.producedQuantity) : 0)} шт.</strong>
       </div>
-      {unlocked && open && <div className="production-actions">
-        {open && task.scheduleDecision === 'bu' && task.approved && !task.inBU && <Button size="sm" variant="secondary" onClick={() => void markBU(task.id).then(() => toast.success('Отмечено: находится в Б/у')).catch((error) => toast.error(error.message))}>Запаковать в Б/у</Button>}
-        {open && !task.approved && <Button size="sm" variant="secondary" onClick={() => void approveSchedule(task.id).then(() => toast.success(task.scheduleDecision === 'bu' ? 'Упаковка в Б/у согласована' : 'Дата подтверждена')).catch((error) => toast.error(error.message))}><Check size={16} aria-hidden="true" />{task.scheduleDecision === 'bu' ? 'Подтвердить упаковку в Б/у' : 'Подтвердить дату'}</Button>}
-        {open && task.approved && (task.scheduleDecision !== 'bu' || task.inBU) && (showRelease ? <Button size="sm" onClick={() => setSelection('release')}><PackageCheck size={16} aria-hidden="true" />Внести выпуск</Button>
+      {open && <div className="production-actions">
+        {unlocked && task.scheduleDecision === 'bu' && task.approved && !task.inBU && <Button size="sm" variant="secondary" onClick={() => void markBU(task.id).then(() => toast.success('Отмечено: находится в Б/у')).catch((error) => toast.error(error.message))}>Запаковать в Б/у</Button>}
+        {unlocked && !task.approved && <Button size="sm" variant="secondary" onClick={() => void approveSchedule(task.id).then(() => toast.success(task.scheduleDecision === 'bu' ? 'Упаковка в Б/у согласована' : 'Дата подтверждена')).catch((error) => toast.error(error.message))}><Check size={16} aria-hidden="true" />{task.scheduleDecision === 'bu' ? 'Подтвердить упаковку в Б/у' : 'Подтвердить дату'}</Button>}
+        {task.approved && (task.scheduleDecision !== 'bu' || task.inBU) && (showRelease ? <Button size="sm" onClick={() => setSelection('release')}><PackageCheck size={16} aria-hidden="true" />Внести выпуск</Button>
           : <QuickViewLink className="button button-secondary button-sm" to={`/today?production=1&task=${encodeURIComponent(task.id)}`}>Открыть задачу</QuickViewLink>)}
       </div>}
       <details className="production-details">
@@ -113,7 +114,7 @@ export function ProductionContent({ onNewLot }: { onNewLot: () => void }) {
   const [readiness, setReadiness] = useState('')
   const [formatId, setFormatId] = useState('')
   const [result, setResult] = useState<ProductionReceipt>()
-  const today = format(new Date(), 'yyyy-MM-dd')
+  const today = workshopToday()
   const tasks = data.productionTasks
     .filter((task) => {
       if (formatId && task.formatId !== formatId) return false

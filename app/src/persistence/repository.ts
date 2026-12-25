@@ -1,5 +1,5 @@
 import { moySkladCatalogSchema, moySkladExcludedSchema, moySkladSourcesSchema, moySkladUnitsSchema, stockFactsSchema } from './backupSchema'
-import { addDays, format, parseISO } from 'date-fns'
+import { addDays, format } from 'date-fns'
 import { formatDateRu } from '@/domain/dateFormat'
 import { db, tableNames } from './db'
 import { consumeReservedInventory, releaseExpectedReservations, reportAgainstExpected, reserveInventory, restoreExpectedDeduction, settleExpectedReservations } from './stockReservations'
@@ -9,16 +9,18 @@ import { autoPickCompositionLinks, syncMatchingWarnings } from './compositions'
 import { fitsExpectedReservations, previewAssemblyReservation } from '@/domain/expectedOutput'
 import { hasAdminSession } from '@/domain/adminSession'
 import { assemblyParticipantIds, assemblyParticipantNames, type ShiftCloseDecision } from '@/domain/assemblyReports'
+import { summarizeAssemblyDay } from '@/domain/shiftReport'
 export { addManualComposition, saveImportedCompositions, toggleComposition, updateManualComposition } from './compositions'
 import { available, buildProductionTasks, coffeeDiscrepancy, coffeeKey, compareStockFifo, describeShortage, isPrivateLabel, kilograms, lotHasProductionActivity, matchesTaskAllocation, needsStockReassignment, normalizeCoffeeName, plannedOutput, plannedTaskSchedule, productionScheduleWarning, productionTaskKey, purposesForFormat, remainingCoffee, sameSchedule, splitProductionReceipt, uid, validateAllocations } from '@/domain/calculations'
 import { moySkladSetName } from '@/domain/compositions'
-import { assertDegassingDays, isCalendarDate, nextShiftDate, parseCalendarSource, scheduleDegassing } from '@/domain/calendar'
+import { assertDegassingDays, isCalendarDate, parseCalendarSource, scheduleDegassing } from '@/domain/calendar'
+import { assertAllowedAssemblyReportDate, workshopToday } from '@/domain/workshopDay'
 import { DEFAULT_SETTINGS, SCHEMA_VERSION, type AppSettings, type AssemblyTask, type CalendarSource, type CoffeeLot, type DailyReport, type AssemblyReport, type CompositionItem, type Employee, type FormatId, type ImportedComposition, type InventoryLot, type LotAllocation, type ManualComposition, type MoySkladProduct, type ProductionEntry, type ProductionTask, type StockFact } from '@/domain/types'
 import { normalizeStockFact, stockFactIsEmpty } from '@/domain/stockFacts'
 import { purposeLabeler, purposeUsage, validatePurposeName, type PurposeUsage } from '@/domain/purposes'
 
 const allTables = () => db.tables
-const today = () => format(new Date(), 'yyyy-MM-dd')
+const today = () => workshopToday()
 
 async function audit(action: string, entityType: string, entityId: string, description: string, isDemo = false) {
   await db.auditEvents.add({ id: uid(), action, entityType, entityId, description, createdAt: new Date().toISOString(), isDemo })
@@ -508,6 +510,8 @@ export async function produce(taskId: string, quantity: number, responsibleId: s
     if (!task || task.status !== 'open') throw new Error('Задача недоступна')
     if (!task.approved) throw new Error('Сначала подтвердите производственную дату')
     if (task.scheduleDecision === 'bu' && !task.inBU) throw new Error('Сначала отметьте, что кофе запакован в Б/у')
+    const currentDay = today()
+    if (task.plannedDate > currentDay) throw new Error('Задача ещё не доступна для выпуска')
     const employee = await db.employees.get(responsibleId)
     if (!employee?.active) throw new Error('Выберите активного ответственного')
     const lot = await db.lots.get(task.lotId)
@@ -525,7 +529,7 @@ export async function produce(taskId: string, quantity: number, responsibleId: s
     const purposeQuantities = task.purpose === undefined
       ? splitProductionReceipt(quantity, relevant, coefficientSnapshot, task.producedQuantity, previousEntries)
       : { [task.purpose]: quantity }
-    const entry: ProductionEntry = { id: uid(), taskId, lotId: lot.id, quantity, responsibleId, coefficientSnapshot: format.coefficient, purposeQuantities, createdAt, comment, isDemo: demo }
+    const entry: ProductionEntry = { id: uid(), taskId, lotId: lot.id, quantity, responsibleId, coefficientSnapshot: format.coefficient, purposeQuantities, productionDate: currentDay, createdAt, comment, isDemo: demo }
     await db.productionEntries.add(entry)
     for (const [purpose, part] of Object.entries(purposeQuantities)) {
       const inventoryLot: InventoryLot = { id: uid(), sourceLotId: lot.id, moySkladProductId: lot.moySkladProductId, productionTaskId: taskId, productionEntryId: entry.id, country: lot.country, coffeeName: lot.name, formatId: task.formatId, purpose, shared: !isPrivateLabel(purpose), quantity: part, reserved: 0, manufacturedAt: createdAt, createdAt, inBU: task.inBU, isDemo: demo }
@@ -654,8 +658,7 @@ export async function createAssemblyPlan(entries: Array<{ composition: ManualCom
   if (entries.some((entry) => !Number.isSafeInteger(entry.quantity) || entry.quantity <= 0)) throw new Error('Количество наборов должно быть целым положительным числом')
   const planId = replacePlanId ?? uid()
   await db.transaction('rw', allTables(), async () => {
-    const closedDay = await db.productionDays.where('date').equals(date).filter(({ status }) => status === 'closed').first()
-    const productionDate = closedDay?.nextWorkingDate ?? date
+    const productionDate = date
     if (replacePlanId) {
       const plan = await db.assemblyPlans.get(replacePlanId)
       if (plan?.status !== 'draft') throw new Error('Только черновик можно пересчитать')
@@ -768,8 +771,7 @@ export async function confirmAssemblyPlan(planId: string, approvedMoves?: string
           throw new Error(`Состав «${task.name}» изменился или отключён. Пересчитайте план`)
         }
       }
-      const closed = await db.productionDays.where('date').equals(plan.date).filter(({ status }) => status === 'closed').first()
-      const date = closed?.nextWorkingDate ?? plan.date
+      const date = plan.date
       const preview = await reserveAssemblyTasks(tasks, date, approvedMoves, approvedExpected)
       for (const task of tasks) await db.assemblyTasks.update(task.id, { status: 'confirmed', productionDate: date })
       await db.assemblyPlans.update(planId, { status: 'confirmed', date })
@@ -819,8 +821,7 @@ export async function updateAssemblyTask(taskId: string, input: AssemblyTaskEdit
       const name = requireCompositionProductLinks(composition, settings.moySkladCatalog)
       const reports = await db.assemblyReports.where('taskId').equals(taskId).toArray()
       const hasReports = task.completedQuantity > 0 || reports.length > 0
-      const closedDay = await db.productionDays.where('date').equals(input.date).filter(({ status }) => status === 'closed').first()
-      const productionDate = closedDay ? (closedDay.nextWorkingDate ?? nextShiftDate(closedDay.date, settings)) : input.date
+      const productionDate = input.date
       if (hasReports && input.quantity < task.completedQuantity) {
         throw new Error(`Количество не может быть меньше уже собранного: собрано ${task.completedQuantity} шт.`)
       }
@@ -995,13 +996,8 @@ export async function correctAssemblyReport(reportId: string, newQuantity: numbe
     const correctedAt = new Date().toISOString()
     await db.assemblyReports.update(reportId, { quantity: newQuantity, employeeId: participantIds[0], participantIds, originalQuantity: report.originalQuantity ?? report.previousQuantity ?? report.quantity, previousQuantity: report.quantity, correctionComment, correctedAt, deductions })
     const completedQuantity = task.completedQuantity + delta
-    const shift = await db.productionDays.where('date').equals(task.productionDate).filter(({ status }) => status === 'closed').first()
-    const currentDate = today()
-    let productionDate = shift ? shift.nextWorkingDate ?? nextShiftDate(shift.date, await getSettings()) : task.productionDate
-    if (shift && productionDate < currentDate) productionDate = currentDate
-    const currentShift = await db.productionDays.where('date').equals(currentDate).filter(({ status }) => status === 'closed').first()
-    if (currentShift && productionDate <= currentDate) productionDate = currentShift.nextWorkingDate ?? nextShiftDate(currentDate, await getSettings())
-    const status = cancelled ? 'cancelled' : completedQuantity === task.plannedQuantity ? 'completed' : productionDate > currentDate ? 'transferred' : completedQuantity === 0 ? 'confirmed' : 'partial'
+    const productionDate = task.productionDate
+    const status = cancelled ? 'cancelled' : completedQuantity === task.plannedQuantity ? 'completed' : completedQuantity === 0 ? 'confirmed' : 'partial'
     await db.assemblyTasks.update(task.id, { completedQuantity, status, ...(!cancelled && status !== 'completed' ? { productionDate } : {}) })
     await db.adjustments.add({ id: uid(), entityType: 'report', entityId: reportId, previousValue: report.quantity, newValue: newQuantity, reason: correctionComment.trim(), author: 'Администратор', createdAt: correctedAt, isDemo: report.isDemo })
     const reason = `Отчёт «${task.name}» исправлен: ${report.quantity} → ${newQuantity}. ${correctionComment}`
@@ -1058,15 +1054,16 @@ async function recordAssemblyFact(task: AssemblyTask, date: string, participantI
   return entry
 }
 
-export async function reportAssembly(taskId: string, participants: string | string[], quantity: number, comment = '', isDemo = false) {
+export async function reportAssembly(taskId: string, participants: string | string[], quantity: number, comment = '', isDemo = false, reportDate = today()) {
   if (!Number.isSafeInteger(quantity) || quantity <= 0) throw new Error('Введите целое положительное количество')
-  await db.transaction('rw', allTables(), async () => {
+  return db.transaction('rw', allTables(), async () => {
     const task = await db.assemblyTasks.get(taskId)
     if (!task || !['confirmed', 'partial', 'transferred'].includes(task.status)) throw new Error('Задание недоступно для отчёта')
-    const date = today()
-    if (task.productionDate > date) throw new Error(`Следующая смена по этому заданию: ${formatDateRu(task.productionDate)}`)
-    if (await db.productionDays.where('date').equals(date).filter(({ status }) => status === 'closed').first()) throw new Error('Производственный день уже закрыт')
-    await recordAssemblyFact(task, date, typeof participants === 'string' ? [participants] : participants, quantity, comment, isDemo || Boolean(task.isDemo))
+    const now = new Date()
+    const date = reportDate || workshopToday(now)
+    assertAllowedAssemblyReportDate(date, now)
+    if (task.productionDate > workshopToday(now)) throw new Error(`Следующая смена по этому заданию: ${formatDateRu(task.productionDate)}`)
+    return recordAssemblyFact(task, date, typeof participants === 'string' ? [participants] : participants, quantity, comment, isDemo || Boolean(task.isDemo))
   })
 }
 
@@ -1113,68 +1110,15 @@ export function tasksToTransfer(tasks: AssemblyTask[], date: string) {
 }
 
 export function summarizeAssembly(tasks: AssemblyTask[], reports: AssemblyReport[], date: string): DailyReport['assembled'] {
-  const openIds = new Set(tasksToTransfer(tasks, date).map((task) => task.id))
-  return tasks.flatMap((task) => {
-    const own = reports.filter((report) => report.taskId === task.id)
-    if (!own.length && !openIds.has(task.id)) return []
-    const fact = own.reduce((sum, report) => sum + report.quantity, 0)
-    const remaining = task.plannedQuantity - task.completedQuantity
-    return [{
-      taskId: task.id, name: task.name, plan: fact + remaining, fact, remaining,
-      comments: own.flatMap((report) => [report.comment, report.correctionComment]).filter((comment): comment is string => Boolean(comment)),
-    }]
-  })
+  return summarizeAssemblyDay(tasks, reports, date)
 }
 
 export async function closeProductionDay(date = today(), decisions: ShiftCloseDecision[] = []) {
-  if (!isCalendarDate(date)) throw new Error('Укажите корректную дату смены')
-  await db.transaction('rw', allTables(), async () => {
-    if (!hasAdminSession()) throw new Error('Завершить смену может только администратор')
-    if (await db.dailyReports.where('date').equals(date).first()) throw new Error('Этот день уже завершён')
-    const existing = await db.productionDays.where('date').equals(date).first()
-    if (existing?.status === 'closed') throw new Error('Этот день уже завершён')
-    const settings = await getSettings()
-    const entries = (await db.productionEntries.toArray()).filter((entry) => format(parseISO(entry.createdAt), 'yyyy-MM-dd') === date)
-    const reports = (await db.assemblyReports.toArray()).filter((report) => report.productionDate === date)
-    const tasks = await db.assemblyTasks.toArray()
-    const openTasks = tasksToTransfer(tasks, date)
-    const review = new Map(decisions.map((decision) => [decision.taskId, decision]))
-    if (review.size !== decisions.length || review.size !== openTasks.length) throw new Error('Список заданий изменился. Сверьте решения перед закрытием смены')
-    const reportedTaskIds = new Set(reports.map(({ taskId }) => taskId))
-    const next = nextShiftDate(date, settings)
-
-    for (const task of openTasks) {
-      const decision = review.get(task.id)
-      if (!decision || decision.completedQuantity !== task.completedQuantity) throw new Error('Количество в задании изменилось. Сверьте факт перед закрытием смены')
-      if (reportedTaskIds.has(task.id)) {
-        if (decision.fact) throw new Error(`По заданию «${task.name}» уже поступил отчёт`)
-        continue
-      }
-      if (!decision.fact) throw new Error(`Укажите факт по заданию «${task.name}»`)
-      const { participantIds, quantity } = decision.fact
-      reports.push(await recordAssemblyFact(task, date, participantIds, quantity, '', Boolean(task.isDemo), 'administrator'))
-      task.completedQuantity += quantity
-      if (task.completedQuantity === task.plannedQuantity) task.status = 'completed'
-    }
-
-    const assembled = summarizeAssembly(tasks, reports, date)
-    const snapshots = new Map(assembled.map((row) => [row.taskId, row]))
-    for (const task of tasksToTransfer(tasks, date)) {
-      const snapshot = snapshots.get(task.id)!
-      if (review.get(task.id)?.transfer) {
-        await db.assemblyTasks.update(task.id, { status: 'transferred', productionDate: next })
-        snapshot.disposition = 'transferred'
-        await warn('unfinished', `«${task.name}»: остаток ${snapshot.remaining} перенесён на ${next}`, { taskId: task.id }, task.isDemo)
-      } else {
-        await releaseAssemblyRemainder(task, 'Остаток снят при закрытии смены')
-        snapshot.disposition = 'released'
-      }
-    }
-    const warnings = await db.warnings.filter((item) => !item.read || format(parseISO(item.createdAt), 'yyyy-MM-dd') === date).toArray()
-    await db.dailyReports.add({ id: uid(), date, produced: entries, assembled, warnings, createdAt: new Date().toISOString() })
-    await db.productionDays.put({ id: existing?.id ?? uid(), date, status: 'closed', closedAt: new Date().toISOString(), nextWorkingDate: next })
-    await audit('close', 'day', date, `Производственный день ${formatDateRu(date)} завершён`)
-  })
+  void date
+  void decisions
+  // Закрытие смены отключено: открытые задания остаются в работе и переходят
+  // на следующий день сами. Старые архивы dailyReports продолжают читаться.
+  throw new Error('Закрытие смены отключено: открытые задания переходят на следующий день автоматически')
 }
 
 export async function addPurpose(rawName: string): Promise<PurposeUsage | undefined> {

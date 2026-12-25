@@ -6,7 +6,7 @@ interface LocalTestHelpers {
 }
 
 // Тестовый помощник локального режима: наполняет IndexedDB без кнопок
-// пользовательского интерфейса (блоки демо-данных убраны из админпанели).
+// пользовательского интерфейса (блоки демо-данных убраны из админке).
 export async function seedDemoData(page: Page) {
   await page.waitForFunction(() => Boolean((window as unknown as { __dripTestHelpers?: unknown }).__dripTestHelpers))
   await page.evaluate(async () => {

@@ -2,149 +2,29 @@ import { SheetImportPreview, type SheetImportPreviewData } from '@/ui/SheetImpor
 import { serverMode } from '@/persistence/remote'
 import { refreshPublicSheets } from '@/persistence/actions'
 import { saveCsvCompositions } from '@/persistence/actions'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Link2, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Link2, Plus, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAppData, type AppData } from '@/hooks/useAppData'
-import { addManualComposition, deleteComposition, linkMoySkladComposition, saveImportedCompositions, toggleComposition, updateImportedComposition, updateManualComposition } from '@/persistence/actions'
+import { deleteComposition, linkMoySkladComposition, saveImportedCompositions, toggleComposition } from '@/persistence/actions'
 import { assemblyStock } from '@/domain/moySkladAssemblyStock'
 import { compositionCapacity, exactCoffeeKey, strictCoffeeName, uid } from '@/domain/calculations'
-import { canEditCompositionItemFormat, compositionItemFormatIds, compositionKindLabel, hasVariableCompositionItems, localCsvName, MANUAL_COMPOSITION_KINDS, matchingCsvCompositions, type CsvImportChoice } from '@/domain/compositions'
+import { compositionKindLabel, localCsvName, matchingCsvCompositions, type CsvImportChoice } from '@/domain/compositions'
+import { filterCompositionGroup, groupCompositions, type CompositionGroup } from '@/domain/compositionGroups'
 import { productOptionLabel } from '@/domain/catalog'
 import { matchMoySkladItem, matchMoySkladSet, moySkladItemCategory } from '@/domain/moySkladMatching'
 import { fetchSheetCsv, listPublicSheets, parseCompositionSheet, parseLocalCompositionCsv, previewCompositionSheet, spreadsheetId, type PublicSheet } from '@/integrations/googleSheets'
 import { currentSheetConnection, selectedPublicSheets, sheetSelection } from '@/integrations/sheetSync'
-import type { CompositionItem, FormatId, ImportedComposition, ManualComposition, MoySkladProduct, SheetConnection } from '@/domain/types'
+import type { CompositionItem, ImportedComposition, ManualComposition, MoySkladProduct, SheetConnection } from '@/domain/types'
 import { useAdmin } from '@/ui/AdminContext'
+import { CompositionEditorDialog } from '@/ui/CompositionEditorDialog'
 import { ProductSelector } from '@/ui/ProductSelector'
 import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Tabs, Textarea } from '@/ui/components'
 
 type Composition = ManualComposition | ImportedComposition
 const errorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback
-
-function newItems(kind: ManualComposition['kind']): CompositionItem[] {
-  const length = kind === 'subscription' ? 6 : kind === 'smolAssorti6' ? 2 : 1
-  const quantity = kind === 'subscription' ? 5 : kind === 'smolAssorti6' ? 3 : kind === 'limit' ? 1 : 6
-  const formatId = compositionItemFormatIds(kind)[0] ?? 'drip'
-  return Array.from({ length }, () => ({
-    id: uid(), country: '', coffeeName: '', formatId, quantityPerSet: quantity,
-  }))
-}
-
-function extraItem(kind: ManualComposition['kind'], previous?: CompositionItem): CompositionItem {
-  return {
-    id: uid(), country: '', coffeeName: '',
-    formatId: kind === 'smolAssorti6' ? previous?.formatId ?? 'smol30' : 'drip',
-    quantityPerSet: 1,
-  }
-}
-
-const manualHelp: Record<ManualComposition['kind'], string> = {
-  x6: 'Шесть обычных дрипов одного лота.',
-  mega6: 'Шесть пакетов Мега одного лота.',
-  subscription: 'Шесть разных лотов по пять обычных дрипов.',
-  limit: 'Выберите позиции и количество.',
-  smol6: 'Шесть пакетов СМОЛ одного лота по 30 или 60 г.',
-  smolAssorti6: 'Выберите несколько позиций СМОЛ на шесть пакетов в сумме.',
-}
-
-function CompositionForm({ composition, data, onClose }: { composition?: Composition; data: AppData; onClose: (saved?: boolean) => void }) {
-  const { unlocked } = useAdmin()
-  const catalog = data.settings.moySkladCatalog
-  const [productId, setProductId] = useState<string>()
-  const imported = composition && 'sheetConnectionId' in composition ? composition : undefined
-  const [kind, setKind] = useState<ManualComposition['kind']>(composition && !('sheetConnectionId' in composition) ? composition.kind : 'x6')
-  const [items, setItems] = useState(() => composition?.items ?? newItems('x6'))
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const variableItems = !imported && hasVariableCompositionItems(kind)
-  const formatEditable = !imported && canEditCompositionItemFormat(kind)
-  const allowedFormatIds: readonly FormatId[] = imported ? ['drip', 'mega'] : compositionItemFormatIds(kind)
-  const totalQuantity = items.reduce((sum, item) => sum + (Number.isInteger(item.quantityPerSet) && item.quantityPerSet > 0 ? item.quantityPerSet : 0), 0)
-  const totalMatchesKind = imported || kind !== 'smolAssorti6' || (items.length > 0 && totalQuantity === 6)
-
-  const products = catalog?.products ?? []
-  const requiresProducts = !composition
-  const productMatchesFormat = (productId: string | undefined, formatId: FormatId) => Boolean(productId
-    && products.some((product) => product.id === productId && product.categories.includes(moySkladItemCategory(formatId, products))))
-  // Новый ручной состав сохраняется только с товаром МС у каждой позиции.
-  // Импортированный или ранее сохранённый неполный состав сохранить можно.
-  const itemsValid = items.length > 0 && items.every((item) => allowedFormatIds.includes(item.formatId)
-    && Number.isSafeInteger(item.quantityPerSet) && item.quantityPerSet > 0
-    && (!requiresProducts || Boolean(item.moySkladProductId)))
-  const canSaveItems = totalMatchesKind && itemsValid
-
-  function updateItem(id: string, patch: Partial<CompositionItem>) {
-    setItems((entries) => entries.map((item) => item.id === id ? { ...item, ...patch } : item))
-  }
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!unlocked || saving || !canSaveItems) return
-    if (!imported && !composition && !productId) return
-    setSaving(true)
-    setError('')
-    try {
-      if (imported) await updateImportedComposition(imported.id, items)
-      else if (composition) await updateManualComposition(composition.id, kind, items)
-      else await addManualComposition(kind, items, productId!)
-      toast.success('Состав сохранён')
-      onClose(true)
-    } catch (cause) {
-      setError(errorMessage(cause, 'Не удалось сохранить состав'))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return <Modal title={composition ? 'Редактирование состава' : 'Новый ручной состав'} onClose={() => { if (!saving) onClose() }} wide>
-    <form onSubmit={submit} className="grid gap-4">
-      <div className="form-grid">
-        {imported ? <Field label="Тип"><Input readOnly value={compositionKindLabel(imported.kind, data.settings)} /></Field> : <Field label="Тип"><select className="field-control" value={kind} onChange={(event) => {
-          const next = event.target.value as ManualComposition['kind']
-          setKind(next)
-          setItems(newItems(next))
-        }}>{MANUAL_COMPOSITION_KINDS.map((value) => <option key={value} value={value}>{compositionKindLabel(value, data.settings)}</option>)}</select></Field>}
-      </div>
-      {!imported && <p className="text-sm text-muted">{manualHelp[kind]}</p>}
-      {!composition && catalog && <ProductSelector label="Готовый набор в МоёмСкладе" products={catalog.products}
-        category="sets" value={productId} onChange={(product) => setProductId(product?.id)} allowClear disabled={saving} />}
-      {!composition && !catalog &&
-        <p className="text-sm text-muted">Словарь наборов не загружен. Обновите его в админпанели МоегоСклада.</p>}
-      {imported && <p className="text-sm text-muted">Изменения сохранятся в Дриповщице при обновлении таблицы.</p>}
-      <div className="grid gap-3">{items.map((item, index) => {
-        const formatCategory = moySkladItemCategory(item.formatId, products)
-        return <div key={item.id}>
-          <div className="manual-item">
-            <div className="manual-item-stock grid min-w-0 gap-2">
-              <ProductSelector label={`Товар Моего склада для позиции ${index + 1}`} category={formatCategory} products={products}
-                value={item.moySkladProductId} disabled={saving || !catalog}
-                onChange={(product) => {
-                  if (!product) return
-                  updateItem(item.id, { moySkladProductId: product.id, country: 'МойСклад', coffeeName: product.name })
-                }} />
-            </div>
-            <select aria-label={`Формат состава ${index + 1}`} className="field-control" disabled={!formatEditable} value={item.formatId} onChange={(event) => {
-              const formatId = event.target.value as FormatId
-              updateItem(item.id, productMatchesFormat(item.moySkladProductId, formatId)
-                ? { formatId }
-                : { formatId, moySkladProductId: undefined, country: '', coffeeName: '' })
-            }}>
-              {data.settings.formats.filter((entry) => allowedFormatIds.includes(entry.id) || entry.id === item.formatId).map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-            </select>
-            <Input aria-label={`Пакетов в наборе ${index + 1}`} type="number" min="1" step="1" required disabled={!variableItems} value={item.quantityPerSet || ''} onChange={(event) => updateItem(item.id, { quantityPerSet: Number(event.target.value) })} />
-            {variableItems && <button type="button" className="icon-button" aria-label={`Удалить позицию ${index + 1}`} onClick={() => setItems(items.filter((entry) => entry.id !== item.id))}><Trash2 size={17} /></button>}
-          </div>
-        </div>
-      })}</div>
-      {variableItems && <Button type="button" variant="ghost" onClick={() => setItems([...items, extraItem(kind, items.at(-1))])}><Plus size={16} />Добавить позицию</Button>}
-      {!imported && kind === 'smolAssorti6' && <p className={`text-sm ${totalMatchesKind ? 'text-muted' : 'text-danger'}`} role="status" aria-live="polite">В наборе {totalQuantity} из 6 пакетов{totalMatchesKind ? '' : ' — измените количество в позициях, чтобы получилось 6'}</p>}
-      {error && <p className="text-sm text-danger" role="alert">{error}</p>}
-      <Button disabled={saving || !canSaveItems || (!imported && !composition && !productId)}>{saving ? 'Сохранение…' : 'Сохранить состав'}</Button>
-    </form>
-  </Modal>
-}
+const compositionLots = (composition: Pick<Composition, 'items'>) => composition.items.map((item) => `${item.country} / ${item.coffeeName}`).join(' · ')
 
 type SheetPreview = { sheet: PublicSheet; data: SheetImportPreviewData; connection: SheetConnection; expected: SheetConnection | null }
 type ImportPreview = SheetPreview & (
@@ -424,12 +304,57 @@ function SheetImporter({ connection, csvConnection }: { connection?: SheetConnec
   </div>
 }
 
+function CompositionGroupSection({ group, data, source, onOpen }: {
+  group: CompositionGroup<Composition>
+  data: AppData
+  source: (composition: Composition) => string
+  onOpen: (id: string) => void
+}) {
+  const [query, setQuery] = useState('')
+  const visible = filterCompositionGroup(group, query)
+  const headingId = `composition-group-${group.kind}`
+  return <section className="grid gap-3" aria-labelledby={headingId}>
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <h2 id={headingId} className="m-0 text-xl font-bold leading-tight tracking-tight">{group.label} · {group.items.length}</h2>
+      <label className="flex w-full max-w-sm flex-wrap items-center gap-2 text-sm text-muted sm:flex-nowrap">
+        <span className="shrink-0">Поиск в «{group.label}»</span>
+        <Input type="search" placeholder="Название или лот" value={query} onChange={(event) => setQuery(event.target.value)} />
+      </label>
+    </div>
+    {query.trim() !== '' && <p className="text-sm text-muted" role="status">Найдено: {visible.items.length} из {group.items.length}</p>}
+    {visible.items.length === 0
+      ? <p className="text-sm text-muted">В группе «{group.label}» ничего не найдено по запросу «{query.trim()}».</p>
+      : <Card className="stock-journal"><table className="stock-table compositions-table" aria-label={`Составы: ${group.label}`}>
+          <thead><tr><th scope="col">Набор</th><th scope="col">Формат</th><th scope="col">Источник</th><th scope="col">Состояние</th><th scope="col"><span className="sr-only">Действие</span></th></tr></thead>
+          <tbody>{visible.items.map((item) => <tr className="inventory-row" key={item.id}>
+            <th scope="row">
+              <span className="block">{item.name}</span>
+              {item.items.length > 0 && <span className="block text-sm font-normal text-muted">{compositionLots(item)}</span>}
+            </th>
+            <td className="stock-date"><span className="lot-cell-label">Формат</span>{compositionKindLabel(item.kind, data.settings)}</td>
+            <td className="stock-destinations"><span className="lot-cell-label">Источник</span>{source(item)}</td>
+            <td className="stock-status"><span className="lot-cell-label">Состояние</span><Badge tone={item.enabled ? 'success' : 'neutral'}>{item.enabled ? 'Активен' : 'Отключён'}</Badge></td>
+            <td className="stock-action"><Button size="sm" variant="secondary" onClick={() => onOpen(item.id)} aria-label={`Открыть состав ${item.name}`}>Открыть</Button></td>
+          </tr>)}</tbody>
+        </table></Card>}
+  </section>
+}
+
 export default function CompositionsPage() {
   const data = useAppData()
   const { unlocked } = useAdmin()
   const [params, setParams] = useSearchParams()
-  const tab = unlocked ? params.get('tab') ?? 'all' : 'all'
-  const setTab = (value: string) => setParams(value === 'all' ? {} : { tab: value }, { replace: true })
+  const rawTab = params.get('tab')
+  const tab = unlocked && rawTab === 'google' ? 'google' : 'all'
+  const setTab = (value: 'all' | 'google') => setParams(value === 'all' ? {} : { tab: value }, { replace: true })
+  // Старые ссылки вида ?tab=editor (а также ?tab=manual) ведут в список;
+  // параметр composition сохраняется, чтобы сразу открыть нужную карточку.
+  useEffect(() => {
+    if (rawTab !== 'editor' && rawTab !== 'manual') return
+    const next = new URLSearchParams(params)
+    next.delete('tab')
+    setParams(next, { replace: true })
+  }, [params, rawTab, setParams])
   const [compositionEdit, setCompositionEdit] = useState<Composition | 'new'>()
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -437,6 +362,7 @@ export default function CompositionsPage() {
   const selectedId = params.get('composition')
   const setSelectedId = (id?: string) => setParams(id ? { composition: id } : {}, { replace: true })
   const compositions = [...data.importedCompositions, ...data.manualCompositions].sort((left, right) => left.name.localeCompare(right.name, 'ru'))
+  const groups = groupCompositions(compositions)
   const selected = compositions.find((item) => item.id === selectedId)
   const capacity = selected && compositionCapacity(selected.items, assemblyStock(data), [], selected.kind)
   const connection = currentSheetConnection(data.sheetConnections)
@@ -485,30 +411,21 @@ export default function CompositionsPage() {
       ...('sourceName' in selected && selected.sourceName ? { sourceName: selected.sourceName } : {}),
     }, catalog, excludedProducts)
     : undefined
-  const source = (composition: (typeof compositions)[number]) => {
+  const source = (composition: Composition) => {
     if (!('sheetConnectionId' in composition)) return 'Ручной'
     if (composition.isDemo) return 'Демо'
     return csvConnection?.id === composition.sheetConnectionId ? 'CSV' : 'Google Sheets'
   }
 
   return <>
-    <PageHeader title="Составы наборов" description="Google Sheets, ручные наборы и сопоставление со стоком" action={unlocked && <Button onClick={createManual}><Plus size={18} />Ручной состав</Button>} />
+    <PageHeader title="Составы наборов" description="Google Sheets, ручные наборы и сопоставление со стоком" action={unlocked && <Button onClick={createManual}><Plus size={18} aria-hidden="true" />Новый состав</Button>} />
     <Tabs className="mb-5" label="Разделы составов">
       <button type="button" aria-pressed={tab === 'all'} onClick={() => setTab('all')}>Все составы <span>{compositions.length}</span></button>
-      {unlocked && <>
-        <button type="button" aria-pressed={tab === 'manual'} onClick={() => setTab('manual')}>Редактор</button>
-        <button type="button" aria-pressed={tab === 'google'} onClick={() => setTab('google')}>Google Sheets</button>
-      </>}
+      {unlocked && <button type="button" aria-pressed={tab === 'google'} onClick={() => setTab('google')}>Google Sheets</button>}
     </Tabs>
     {tab === 'all' && (!compositions.length ? <Empty title="Нет составов" text={unlocked ? "Подключите Google Sheets или создайте ручной набор." : "Добавленные составы появятся здесь."} action={unlocked && <Button onClick={() => setTab('google')}>Подключить таблицу</Button>} /> :
-      <Card className="stock-journal"><table className="stock-table compositions-table" aria-label="Составы наборов">
-        <thead><tr><th scope="col">Набор</th><th scope="col">Формат</th><th scope="col">Источник</th><th scope="col">Состояние</th><th scope="col"><span className="sr-only">Действие</span></th></tr></thead>
-        <tbody>{compositions.map((item) => <tr className="inventory-row" key={item.id}>
-          <th scope="row">{item.name}</th><td className="stock-date"><span className="lot-cell-label">Формат</span>{compositionKindLabel(item.kind, data.settings)}</td><td className="stock-destinations"><span className="lot-cell-label">Источник</span>{source(item)}</td>
-          <td className="stock-status"><span className="lot-cell-label">Состояние</span><Badge tone={item.enabled ? 'success' : 'neutral'}>{item.enabled ? 'Активен' : 'Отключён'}</Badge></td>
-          <td className="stock-action"><Button size="sm" variant="secondary" onClick={() => setSelectedId(item.id)} aria-label={`Открыть состав ${item.name}`}>Открыть</Button></td>
-        </tr>)}</tbody>
-      </table></Card>)}
+      <div className="grid gap-8">{groups.map((group) => <CompositionGroupSection key={group.kind} group={group} data={data}
+        source={source} onOpen={setSelectedId} />)}</div>)}
     {selected && capacity && !compositionEdit && !deleteOpen && <Modal title={selected.name} onClose={() => setSelectedId(undefined)} wide>
       <div className="grid gap-4">
         <div><p className="text-sm text-muted">{compositionKindLabel(selected.kind, data.settings)} / {source(selected)}</p><p>Можно собрать <strong>{selected.enabled ? capacity.maximum : '—'} наб.</strong></p></div>
@@ -564,13 +481,8 @@ export default function CompositionsPage() {
         </div>}
       </div>
     </Modal>}
-    {tab === 'manual' && <Card><h2 className="card-title">Ручные форматы</h2>
-      <p className="my-2 text-muted">Выберите «Ручной состав», затем укажите тип и лоты.</p>
-      <details><summary className="flex min-h-11 cursor-pointer items-center underline">Справочник форматов</summary>
-        {MANUAL_COMPOSITION_KINDS.map(kind => <p key={kind} className="my-2"><strong>{compositionKindLabel(kind, data.settings)}</strong> · {manualHelp[kind]}</p>)}
-      </details></Card>}
     {tab === 'google' && <SheetImporter connection={connection} csvConnection={csvConnection} />}
-    {unlocked && compositionEdit && <CompositionForm composition={compositionEdit === 'new' ? undefined : compositionEdit} data={data} onClose={(saved) => {
+    {unlocked && compositionEdit && <CompositionEditorDialog composition={compositionEdit === 'new' ? undefined : compositionEdit} data={data} onClose={(saved) => {
       setCompositionEdit(undefined)
       if (saved && compositionEdit === 'new') setTab('all')
     }} />}

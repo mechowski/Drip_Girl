@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test'
 import { seedCatalog } from './catalog-fixture'
 import { seedDemoData } from './seed'
-import { closeDialogs, openProduction } from './navigation'
+import { closeDialogs, loginAsAdmin, openProduction } from './navigation'
 
 test('выбор товара МС в карточке состава сохраняется и перестраивается на телефоне', async ({ page }) => {
   await page.goto('/admin')
   await seedCatalog(page, ['Эфиопия Гуджи'], ['Восточная коллекция ×16'])
-  await page.getByRole('button', { name: 'Войти как администратор' }).click()
+  await loginAsAdmin(page)
   await seedDemoData(page)
 
   await page.goto('/compositions')
@@ -43,7 +43,7 @@ test('мобильные разделы смены, справочник и пр
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto('/today')
-  await page.getByRole('button', { name: 'Войти как администратор' }).click()
+  await loginAsAdmin(page)
 
 
   await page.goto('/compositions')
@@ -52,7 +52,8 @@ test('мобильные разделы смены, справочник и пр
   const currentDateCell = page.locator('.shift-calendar-full button[aria-current="date"]')
   await expect(currentDateCell).toHaveAccessibleName(/событий: 0$/)
   await currentDateCell.click()
-  await expect(page.getByRole('dialog', { name: /^План на / }).getByText('На этот день задач нет.')).toBeVisible()
+  await expect(page.getByRole('dialog', { name: /^План на / }).getByRole('region', { name: 'Производство дрипов' }).getByText('На этот день работ нет.')).toBeVisible()
+  await expect(page.getByRole('dialog', { name: /^План на / }).getByRole('region', { name: 'Сборка наборов' }).getByText('На этот день работ нет.')).toBeVisible()
   await page.keyboard.press('Escape')
 
   await page.goto('/admin')
@@ -100,7 +101,7 @@ test('мобильные разделы смены, справочник и пр
   await expect(ingredients).toHaveCount(4)
   for (const item of await ingredients.all()) await expect(item).toContainText(/4 пак\. на набор · \d+ доступно/)
 
-  for (const [path, heading] of [['/', 'Сегодня'], ['/assembly', 'Сборка'], ['/calendar', 'Календарь'], ['/compositions', 'Составы наборов'], ['/reports', 'Отчёты'], ['/employees', 'Сотрудники'], ['/admin', 'Админпанель']]) {
+  for (const [path, heading] of [['/', 'Сегодня'], ['/assembly', 'Сборка'], ['/calendar', 'Календарь'], ['/compositions', 'Составы наборов'], ['/reports', 'Отчёты'], ['/employees', 'Сотрудники'], ['/admin', 'Админка']]) {
     await page.goto(path)
     await expect(page.getByRole('heading', { name: heading, exact: true }).first()).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBe(390)
@@ -126,7 +127,7 @@ test('Google Sheets показывает загрузку, успешное об
   })
   await page.setViewportSize({ width: 390, height: 860 })
   await page.goto('/compositions')
-  await page.getByRole('button', { name: 'Войти как администратор' }).click()
+  await loginAsAdmin(page)
 
   await page.getByRole('button', { name: 'Google Sheets', exact: true }).click()
   await page.getByLabel('Ссылка на таблицу').fill(workbook)

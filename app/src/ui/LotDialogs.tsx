@@ -143,7 +143,7 @@ export function LotFormDialog({ lotId, onClose }: { lotId?: string; onClose: () 
       {editing && producedSummary && <p className="text-sm text-muted">Факты по лоту: {producedSummary}.</p>}
       {showCatalogNotice && <div className="notice catalog-missing">
         {isServer
-          ? <>Словарь МоегоСклада не загружен. Загрузите его в разделе «Админпанель → МойСклад»: <Link to="/admin?section=moysklad" className="underline">Открыть МойСклад</Link>. {editing ? 'После загрузки словаря можно будет привязать товар к лоту.' : 'После загрузки словаря можно будет выбрать товар и создать лот.'}</>
+          ? <>Словарь МоегоСклада не загружен. Загрузите его в разделе «Админка → МойСклад»: <Link to="/admin?section=moysklad" className="underline">Открыть МойСклад</Link>. {editing ? 'После загрузки словаря можно будет привязать товар к лоту.' : 'После загрузки словаря можно будет выбрать товар и создать лот.'}</>
           : editing
             ? <>Словарь МоегоСклада в локальном режиме не загружается, поэтому привязать товар к лоту нельзя. Остальные поля можно сохранить.</>
             : <>Словарь МоегоСклада в локальном режиме не загружается, поэтому создать лот здесь нельзя. Создание лота доступно в серверном режиме.</>}
@@ -201,7 +201,7 @@ export function LotFormDialog({ lotId, onClose }: { lotId?: string; onClose: () 
       {creationBlocked && <p id={createReasonId} className="text-sm text-muted">
         {!catalogReady
           ? (isServer
-            ? <>Создать лот нельзя: словарь МоегоСклада не загружен. Загрузите его в «Админпанель → МойСклад»: <Link to="/admin?section=moysklad" className="underline">Открыть МойСклад</Link>.</>
+            ? <>Создать лот нельзя: словарь МоегоСклада не загружен. Загрузите его в «Админка → МойСклад»: <Link to="/admin?section=moysklad" className="underline">Открыть МойСклад</Link>.</>
             : 'Создать лот нельзя: словарь МоегоСклада не загружается в локальном режиме. Создание лота доступно в серверном режиме.')
           : 'Выберите товар МоегоСклада, чтобы создать лот.'}
       </p>}

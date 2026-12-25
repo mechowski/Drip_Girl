@@ -1,10 +1,10 @@
 import { test, expect } from '@playwright/test'
 import { chooseCatalogProduct, seedCatalog } from './catalog-fixture'
-import { openProduction } from './navigation'
+import { openProduction, loginAsAdmin } from './navigation'
 
 test('вес лота и назначения можно стереть и ввести дробное значение', async ({ page }) => {
   await page.goto('/today')
-  await page.getByRole('button', { name: 'Войти как администратор' }).click()
+  await loginAsAdmin(page)
   await seedCatalog(page, ['Тестовый дрип'])
 
   await openProduction(page)

@@ -1,7 +1,7 @@
-import { loginServer, logoutServer, passwordlessServer, serverMode, storageChanged } from '@/persistence/remote'
+import { serverMode } from '@/persistence/remote'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router'
-import { ArrowLeftRight, Archive, Boxes, ChevronRight, ClipboardList, Coffee, Database, Layers3, LayoutDashboard, LogOut, Menu, Moon, ShieldCheck, Sun, Users } from 'lucide-react'
+import { Archive, Boxes, ChevronRight, ClipboardList, Coffee, Database, Layers3, LayoutDashboard, LogOut, Menu, Moon, ShieldCheck, Sun, Users } from 'lucide-react'
 import { toast, Toaster } from 'sonner'
 import { MotionConfig } from 'framer-motion'
 import { useAppData } from '@/hooks/useAppData'
@@ -11,7 +11,7 @@ import { useSheetRefresh } from '@/hooks/useSheetRefresh'
 import { isCalendarDate } from '@/domain/calendar'
 import { AdminProvider, useAdmin } from '@/ui/AdminContext'
 import { AppDataProvider } from '@/ui/AppDataProvider'
-import { Badge, Button, Field, Input, Loading, Modal } from '@/ui/components'
+import { Badge, Button, Loading, Modal } from '@/ui/components'
 import { WarningsDropdown } from '@/ui/WarningsDropdown'
 import { QuickViews } from '@/ui/QuickViews'
 import './App.css'
@@ -33,7 +33,7 @@ const managementNavigation = [
   { to: '/compositions', label: 'Составы', icon: Layers3 },
   { to: '/reports', label: 'Отчёты', icon: Archive },
   { to: '/employees', label: 'Сотрудники', icon: Users, adminOnly: true },
-  { to: '/admin', label: 'Админпанель', icon: ShieldCheck, adminOnly: true },
+  { to: '/admin', label: 'Админка', icon: ShieldCheck, adminOnly: true },
 ]
 const mobileNavigation = [...productionNavigation]
 
@@ -69,23 +69,8 @@ function LegacyCalendarRedirect() {
   return <Navigate to={`/today?calendar=${date && isCalendarDate(date) ? date : ''}`} replace />
 }
 
-function LoginModal() {
-  const { loginOpen, setLoginOpen } = useAdmin()
-  const [password, setPassword] = useState(''); const [error, setError] = useState('')
-  if (!loginOpen) return null
-  return <Modal title="Доступ администратора" onClose={() => { setLoginOpen(false); setPassword(''); setError('') }}><form className="grid gap-4" onSubmit={(event) => {
-    event.preventDefault()
-    void loginServer('admin', password).then(() => {
-      setLoginOpen(false)
-      setPassword('')
-      setError('')
-      window.dispatchEvent(new Event(storageChanged))
-    }).catch(reason => setError(reason.message))
-  }}><Field label="Пароль" error={error}><Input autoFocus type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Введите пароль" /></Field><Button>Войти</Button></form></Modal>
-}
-
 function Shell() {
-  const data = useAppData(); const location = useLocation(); const navigate = useNavigate(); const { unlocked, switchingRole, lock, requestUnlock } = useAdmin()
+  const data = useAppData(); const location = useLocation(); const navigate = useNavigate(); const { unlocked, loggingOut, logout } = useAdmin()
   const [mobileMenu, setMobileMenu] = useState(false)
   const unread = unlocked ? data.warnings.filter((item) => !item.read).length : 0
   const visibleManagement = managementNavigation.filter((item) => unlocked || !item.adminOnly)
@@ -128,7 +113,6 @@ function Shell() {
         <div className="topbar-context">{activePage && <><span>{activeSection ? 'Рабочая смена' : 'Управление'}</span><ChevronRight size={14} aria-hidden="true" /><strong>{activePage.label}</strong></>}</div>
         <div className="topbar-actions">
           <button className="icon-button topbar-icon" type="button" disabled={data.loading} onClick={toggleTheme} aria-label={data.settings.theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}>{data.settings.theme === 'dark' ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}</button>
-          {serverMode() && !passwordlessServer() && <Button variant="secondary" size="sm" onClick={() => void logoutServer().then(() => window.dispatchEvent(new Event(storageChanged)))}><LogOut size={16} aria-hidden="true" />Выйти</Button>}
           {unlocked && <WarningsDropdown key={location.key} warnings={data.warnings} unread={unread} />}
         </div>
         <div className="topbar-role">
@@ -136,8 +120,8 @@ function Shell() {
             <span className="sr-only">Текущая роль: </span>
             <Badge tone={unlocked ? 'accent' : 'neutral'}>{unlocked ? <>Админ<span className="role-suffix">истратор</span></> : 'Оператор'}</Badge>
           </span>
-          <Button className="role-toggle" variant={unlocked ? 'primary' : 'secondary'} size="sm" disabled={data.loading || switchingRole}
-            onClick={unlocked ? lock : requestUnlock}><ArrowLeftRight size={16} aria-hidden="true" />{unlocked ? 'Вернуться к оператору' : 'Войти как администратор'}</Button>
+          <Button className="logout-button" variant="secondary" size="sm" disabled={data.loading || loggingOut}
+            onClick={() => { void logout().catch(() => undefined) }}><LogOut size={16} aria-hidden="true" />{loggingOut ? 'Выходим…' : 'Выйти'}</Button>
         </div>
       </header>
       <main className="content" id="main-content" tabIndex={-1}>
@@ -160,7 +144,7 @@ function Shell() {
     </div>
     <nav className="bottom-nav" aria-label="Мобильная навигация">{navItems(mobileNavigation)}<button type="button" className={inMobileMenu ? 'active' : undefined} aria-haspopup="dialog" aria-expanded={mobileMenu} onClick={() => setMobileMenu(true)}><Menu size={20} aria-hidden="true" /><span>Ещё</span></button></nav>
     {mobileMenu && <Modal title="Все разделы" onClose={() => setMobileMenu(false)}><div className="mobile-menu-grid">{visibleManagement.map(({ to, label, icon: Icon }) => <button type="button" key={to} aria-current={to === location.pathname ? 'page' : undefined} onClick={() => { navigate(to); setMobileMenu(false) }}><Icon size={21} aria-hidden="true" /><span>{label}</span></button>)}</div></Modal>}
-    <LoginModal /><Toaster position="top-right" richColors closeButton />
+    <Toaster position="top-right" richColors closeButton />
   </div>
 }
 

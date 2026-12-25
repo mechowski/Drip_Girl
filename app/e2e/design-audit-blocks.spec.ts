@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { DEFAULT_SETTINGS, type AppSettings, type MoySkladProduct, type MoySkladSources } from '../src/domain/types'
 import { moySkladStockScope } from '../src/domain/moySkladAssemblyStock'
 import { chooseCatalogProduct, seedCatalog } from './catalog-fixture'
-import { closeDialogs, openProduction } from './navigation'
+import { closeDialogs, loginAsAdmin, openProduction } from './navigation'
 import { seedDemoData } from './seed'
 
 // Регрессионный спек по 13 «кривым блокам» дизайн-аудита 23.12.2026
@@ -59,11 +59,8 @@ async function serveServerShell(page: Page, paths: string[]) {
 }
 
 async function unlockAdmin(page: Page) {
-  const enter = page.getByRole('button', { name: 'Войти как администратор', exact: true })
-  if (await enter.isVisible().catch(() => false)) {
-    await enter.click()
-    await expect(page.locator('.role-status')).toContainText('Администратор')
-  }
+  if (await page.getByRole('link', { name: 'Админка' }).isVisible().catch(() => false)) return
+  await loginAsAdmin(page)
 }
 
 async function prepareDemo(page: Page, products: string[] = []) {
@@ -302,7 +299,7 @@ function demoErrorText(errors: string[], context: string) {
 }
 
 // ── 01 · Вкладки ────────────────────────────────────────────────────────────
-test('01 · вкладки: один ряд с прокруткой, короткие подписи смолов и активная вкладка в зоне видимости', async ({ page }) => {
+test('01 · вкладки: один ряд с прокруткой, категории готовой продукции и активная вкладка в зоне видимости', async ({ page }) => {
   const errors = trackErrors(page)
   const groupDrips = '11111111-1111-1111-1111-111111111111'
   const groupSets = '22222222-2222-2222-2222-222222222222'
@@ -335,52 +332,37 @@ test('01 · вкладки: один ряд с прокруткой, корот�
   await expect(page.getByRole('heading', { name: 'Сток', exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Факт по товарам', exact: true })).toBeVisible()
   const stockTabs = page.getByRole('group', { name: 'Разделы стока' })
-  const stockInfo = await expectTabsOneRow(stockTabs, { label: 'Разделы стока', minButtons: 6, expectScroll: true })
-  expect(stockInfo.buttons.map((button) => button.text)).toEqual(['Россыпь дрипов', 'Наборы дрипов', 'Смолы · полуфабрикат', 'Смолы · готовая продукция', 'Факт', 'Задачи'])
-  expect(stockInfo.buttons.find((button) => button.pressed === 'true')?.text).toBe('Факт')
-  for (const [accessible, visible] of [['Смолы — полуфабрикат для сборки', 'Смолы · полуфабрикат'], ['Смолы — готовая продукция', 'Смолы · готовая продукция']] as const) {
-    const tab = stockTabs.getByRole('button', { name: accessible, exact: true })
-    await expect(tab).toBeVisible()
-    await expect(tab).toHaveText(visible)
-    await expect(tab).toHaveAttribute('aria-label', accessible)
-    await expect(tab).toHaveAttribute('title', accessible)
-  }
-
-  const factTabs = page.getByRole('group', { name: 'Категория товаров' })
-  const factInfo = await expectTabsOneRow(factTabs, { label: 'Категория товаров', minButtons: 4 })
-  expect(factInfo.buttons.map((button) => button.text)).toEqual(['Дрипы', 'Готовые наборы', 'Смолы · полуфабрикат', 'Смолы · готовая продукция'])
-  for (const [accessible, visible] of [['Смолы — полуфабрикат для сборки', 'Смолы · полуфабрикат'], ['Смолы — готовая продукция', 'Смолы · готовая продукция']] as const) {
-    const tab = factTabs.getByRole('button', { name: accessible, exact: true })
-    await expect(tab).toHaveText(visible)
-    await expect(tab).toHaveAttribute('title', accessible)
-  }
-  await factTabs.getByRole('button', { name: 'Смолы — готовая продукция', exact: true }).click()
-  await expect(factTabs.getByRole('button', { name: 'Смолы — готовая продукция', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expectTabsOneRow(factTabs, { label: 'Категория товаров', minButtons: 4, expectScroll: true })
+  const stockInfo = await expectTabsOneRow(stockTabs, { label: 'Разделы стока', minButtons: 3 })
+  expect(stockInfo.buttons.map(button => button.text)).toEqual(['Наборы дрипов', 'Факт', 'Полуфабрикаты'])
+  expect(stockInfo.buttons.find(button => button.pressed === 'true')?.text).toBe('Факт')
+  const category = page.getByRole('combobox', { name: 'Категория' })
+  await expect(category.locator('option')).toHaveText(['Все готовые товары', 'Наборы дрипов', 'Готовая продукция СМОЛ'])
+  await category.selectOption('smolProducts')
+  await expect(category).toHaveValue('smolProducts')
   await expectNoOverflow(page, 375, 'Сток · Факт')
 
   // Переключение верхней вкладки подкручивает её в видимую зону.
-  const smolsTab = stockTabs.getByRole('button', { name: 'Смолы — полуфабрикат для сборки', exact: true })
+  const smolsTab = stockTabs.getByRole('button', { name: 'Полуфабрикаты', exact: true })
   await smolsTab.click()
   await expect(smolsTab).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByRole('heading', { name: 'Остатки по товарам', exact: true })).toBeVisible()
-  await expectTabsOneRow(stockTabs, { label: 'Разделы стока', minButtons: 6 })
+  await expect(page.getByRole('heading', { name: 'Полуфабрикаты по товарам', exact: true })).toBeVisible()
+  await expectTabsOneRow(stockTabs, { label: 'Разделы стока', minButtons: 3 })
   await expect.poll(async () => stockTabs.evaluate((element) => element.scrollLeft), { message: 'Активная вкладка «Смолы» должна быть подкручена' }).toBeGreaterThan(0)
   await expectNoOverflow(page, 375, 'Сток · Смолы')
 
   await page.goto('/admin?section=moysklad')
   await expect(page.getByRole('heading', { name: 'Группы и склады для остатков', exact: true })).toBeVisible()
-  const adminTabs = page.getByRole('group', { name: 'Раздел админпанели' })
-  const adminInfo = await expectTabsOneRow(adminTabs, { label: 'Раздел админпанели', minButtons: 4, expectScroll: true })
-  expect(adminInfo.buttons.map((button) => button.text)).toEqual(['Настройки производства', 'Резервные копии', 'Журнал', 'МойСклад'])
+  const adminTabs = page.getByRole('group', { name: 'Раздел админки' })
+  const adminInfo = await expectTabsOneRow(adminTabs, { label: 'Раздел админки', minButtons: 4, expectScroll: true })
+  expect(adminInfo.buttons.map((button) => button.text)).toEqual(['Настройки производства', 'Предупреждения', 'Резервные копии', 'Журнал', 'Отметки МС', 'МойСклад'])
   await expect.poll(async () => adminTabs.evaluate((element) => element.scrollLeft), { message: 'Активная вкладка «МойСклад» должна быть подкручена' }).toBeGreaterThan(0)
-  await expectNoOverflow(page, 375, 'Админпанель · МойСклад')
+  await expectNoOverflow(page, 375, 'Админка · МойСклад')
 
   await page.goto('/compositions')
   await expect(page.getByRole('heading', { name: 'Составы наборов', exact: true })).toBeVisible()
   const compositionTabs = page.getByRole('group', { name: 'Разделы составов' })
-  const compositionInfo = await expectTabsOneRow(compositionTabs, { label: 'Разделы составов', minButtons: 3 })
-  expect(compositionInfo.buttons.map((button) => button.text)).toEqual(['Все составы 0', 'Редактор', 'Google Sheets'])
+  const compositionInfo = await expectTabsOneRow(compositionTabs, { label: 'Разделы составов', minButtons: 2 })
+  expect(compositionInfo.buttons.map((button) => button.text)).toEqual(['Все составы 0', 'Google Sheets'])
   await expectNoOverflow(page, 375, 'Составы')
   demoErrorText(errors, '01')
 })
@@ -602,7 +584,7 @@ test('04 · даты локально: дд.мм.гггг, диапазон «·
   await formDialog.getByRole('button', { name: 'Создать лот и задачи', exact: true }).click()
   await expect(formDialog).toHaveCount(0)
   await page.goto('/admin?section=journal')
-  await expect(page.getByRole('heading', { name: 'Админпанель', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Админка', exact: true })).toBeVisible()
   const warning = page.locator('.warning-item').filter({ hasText: 'подтвердите перенос изготовления' }).first()
   await expect(warning).toBeVisible()
   const warningText = normalize(await warning.innerText())
@@ -975,8 +957,8 @@ test('06+07 · календарь: на 1440 события не обрезан�
   demoErrorText(errors, '06+07')
 })
 
-// ── 08 · Доска наборов, 13 · Админпанель → МойСклад (сервер) ────────────────
-test('08+13 · сервер: доска наборов 4 колонки на 1440/1280 и 1 на 375; сводка МойСклада, короткие легенды, предпросмотр, дерево и сохранение', async ({ page }) => {
+// ── 08 · Доска наборов, 13 · Админка → МойСклад (сервер) ────────────────
+test('08+13 · сервер: доска наборов единая сетка на 1440/1280 и 375; сводка МойСклада, короткие легенды, предпросмотр, дерево и сохранение', async ({ page }) => {
   const errors = trackErrors(page)
   await page.clock.setFixedTime(FIXED_NOW)
   const groupSets = '22222222-2222-2222-2222-222222222222'
@@ -1021,41 +1003,26 @@ test('08+13 · сервер: доска наборов 4 колонки на 144
   await expect(emptyGroups).toBeVisible()
   await expect(emptyGroups).toHaveText('Нет позиций: x30')
   const columnCount = () => board.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length)
-  await expect.poll(columnCount, { message: 'На 1440 доска наборов должна быть в 4 колонки' }).toBe(4)
-  // На каждую строку два мобильных лейбла: «Дриповщица» и «МойСклад»; проверяем первый.
-  const labels = board.locator('.sku-stock-mobile-label').filter({ hasText: 'Дриповщица' })
-  await expect(labels).toHaveCount(8)
-  const labelInfo = await board.evaluate((element) => Array.from(element.querySelectorAll<HTMLElement>('.sku-stock-mobile-label')).filter((label) => (label.textContent ?? '').trim() === 'Дриповщица').map((label) => {
-    const summary = label.closest<HTMLElement>('.sku-stock-summary')!
-    const labelRect = label.getBoundingClientRect()
-    const summaryRect = summary.getBoundingClientRect()
-    return { text: (label.textContent ?? '').trim(), left: labelRect.left, right: labelRect.right, top: labelRect.top, bottom: labelRect.bottom, summaryLeft: summaryRect.left, summaryRight: summaryRect.right, summaryTop: summaryRect.top, summaryBottom: summaryRect.bottom, labelOverflow: label.scrollWidth > label.clientWidth + 1, summaryOverflow: summary.scrollWidth > summary.clientWidth + 1 }
-  }))
-  for (const item of labelInfo) {
-    expect(item.text, 'Подпись должна быть «Дриповщица»').toBe('Дриповщица')
-    expect(item.left, 'Подпись «Дриповщица» вылезает влево').toBeGreaterThanOrEqual(item.summaryLeft - 1)
-    expect(item.right, 'Подпись «Дриповщица» вылезает вправо').toBeLessThanOrEqual(item.summaryRight + 1)
-    expect(item.top).toBeGreaterThanOrEqual(item.summaryTop - 1)
-    expect(item.bottom).toBeLessThanOrEqual(item.summaryBottom + 1)
-    expect(item.labelOverflow, 'Подпись «Дриповщица» не помещается в строку').toBe(false)
-    expect(item.summaryOverflow, 'Карточка товара переполнена по ширине').toBe(false)
-  }
-  for (let index = 0; index < 8; index++) {
-    const lines = await textLines(labels.nth(index))
-    expect(lines, `«Дриповщица» не должна рваться: ${JSON.stringify(lines)}`).toEqual(['Дриповщица'])
-  }
+  await expect.poll(columnCount, { message: 'На 1440 доска наборов должна быть в 1 колонку' }).toBe(1)
+  const rows = board.locator('li > div:first-child')
+  await expect(rows).toHaveCount(8)
+  const axes = await rows.evaluateAll(nodes => nodes.map(node => node.children[2].getBoundingClientRect().left))
+  expect(Math.max(...axes) - Math.min(...axes)).toBeLessThanOrEqual(1)
   await expectNoOverflow(page, 1440, 'Доска наборов на 1440')
   await page.setViewportSize({ width: 1280, height: 900 })
-  await expect.poll(columnCount, { message: 'На 1280 доска наборов должна быть в 4 колонки' }).toBe(4)
+  await expect.poll(columnCount, { message: 'На 1280 доска наборов должна быть в 1 колонку' }).toBe(1)
   await expectNoOverflow(page, 1280, 'Доска наборов на 1280')
   await page.setViewportSize({ width: 375, height: 812 })
   await expect.poll(columnCount, { message: 'На 375 доска наборов должна быть в 1 колонку' }).toBe(1)
+  const labels = rows.getByText('Дриповщица', { exact: true })
+  await expect(labels).toHaveCount(8)
+  for (const label of await labels.all()) expect(await textLines(label)).toEqual(['Дриповщица'])
   await expectNoOverflow(page, 375, 'Доска наборов на 375')
   await expect.poll(async () => board.evaluate((element) => element.scrollWidth <= element.clientWidth + 1), { message: 'Доска наборов шире экрана на 375' }).toBe(true)
   await expect(emptyGroups).toBeVisible()
   await expect(board.getByRole('heading', { level: 3 })).toHaveText(['Другое', 'x16', 'x6', 'x6 МЕГА'])
 
-  // 13. Админпанель → МойСклад: 4 категории источников и сохранённые группы/склады.
+  // 13. Админка → МойСклад: 4 категории источников и сохранённые группы/склады.
   const directory = {
     groups: [
       { id: groupDrips, name: 'Дрипы', path: 'Продукция/Дрипы' },
@@ -1115,6 +1082,15 @@ test('08+13 · сервер: доска наборов 4 колонки на 144
   await expect(cards).toHaveCount(4)
   await expect(saved).toContainText('Смолы — полуфабрикат для сборки')
   await expect(saved).toContainText('Смолы — готовая продукция')
+  const parts = page.getByRole('region', { name: 'Полуфабрикаты для сборки', exact: true })
+  const ready = page.getByRole('region', { name: 'Готовая продукция', exact: true })
+  await expect(parts.getByRole('heading', { level: 4 })).toHaveText(['Дрипы · складов: 1', 'Смолы — полуфабрикат для сборки · складов: 1'])
+  await expect(ready.getByRole('heading', { level: 4 })).toHaveText(['Готовые наборы · складов: 1', 'Смолы — готовая продукция · складов: 1'])
+  await parts.getByRole('button').first().click()
+  await expect(parts.locator('[aria-expanded=true]')).toHaveCount(1)
+  await ready.getByRole('button').first().click()
+  await expect(parts.locator('[aria-expanded=true]')).toHaveCount(0)
+  await expect(ready.locator('[aria-expanded=true]')).toHaveCount(1)
   const summaryLayout = await saved.evaluate((element) => {
     const rectOf = (node: Element) => { const rect = node.getBoundingClientRect(); return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height } }
     return Array.from(element.querySelectorAll<HTMLElement>('.moysklad-summary-card')).map((card) => {
@@ -1194,7 +1170,7 @@ test('08+13 · сервер: доска наборов 4 колонки на 144
 
   // 375: короткие легенды/подписи, предпросмотр в одну строку, без скролла.
   await page.setViewportSize({ width: 375, height: 812 })
-  await expectNoOverflow(page, 375, 'Админпанель → МойСклад на 375')
+  await expectNoOverflow(page, 375, 'Админка → МойСклад на 375')
   await expect(legends).toHaveCount(4)
   expect((await legends.allInnerTexts()).map(normalize)).toEqual(kinds.map((kind) => kind.short))
   for (let index = 0; index < 4; index++) {
@@ -1217,7 +1193,7 @@ test('08+13 · сервер: доска наборов 4 колонки на 144
   // Общие ширины: на 320/768/1024/1440 скролла нет.
   for (const width of [320, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 })
-    await expectNoOverflow(page, width, `Админпанель → МойСклад на ${width}`)
+    await expectNoOverflow(page, width, `Админка → МойСклад на ${width}`)
     await expect(page.getByRole('heading', { name: 'Группы и склады для остатков', exact: true })).toBeVisible()
   }
   demoErrorText(errors, '08+13')
@@ -1232,7 +1208,7 @@ test('09+10 · на 375 состав подписан и статус после
   await expect(page.getByRole('heading', { name: 'Составы наборов', exact: true })).toBeVisible()
   const table = page.locator('.compositions-table')
   await expect(table).toBeVisible()
-  await expect(table).toHaveAttribute('aria-label', 'Составы наборов')
+  await expect(table).toHaveAttribute('aria-label', 'Составы: ×16')
   const row = table.locator('tbody tr').filter({ hasText: 'Восточная коллекция ×16' })
   await expect(row).toBeVisible()
   const labelVisibleCount = () => table.locator('.lot-cell-label').evaluateAll((nodes) => nodes.filter((node) => { const rect = node.getBoundingClientRect(); return rect.width > 0 && rect.height > 0 }).length)
@@ -1259,7 +1235,7 @@ test('09+10 · на 375 состав подписан и статус после
   }))
   expect(cells.map((cell) => cell.tag)).toEqual(['TH', 'TD', 'TD', 'TD', 'TD'])
   expect(cells.map((cell) => cell.className)).toEqual(['', 'stock-date', 'stock-destinations', 'stock-status', 'stock-action'])
-  expect(cells[0].text).toBe('Восточная коллекция ×16')
+  expect(cells[0].text).toBe('Восточная коллекция ×16 Эфиопия / Гуджи · Колумбия / Уила · Бразилия / Серрадо · Кения / Ньери')
   expect(cells[1].text, 'После названия идёт «Формат · ×16»').toMatch(/^Формат\s*(?:·\s*)?×16$/)
   expect(cells[2].text, 'Затем «Источник · Демо»').toMatch(/^Источник\s*(?:·\s*)?Демо$/)
   expect(cells[3].text, 'Затем «Состояние · Активен»').toMatch(/^Состояние\s*(?:·\s*)?Активен$/)
@@ -1331,7 +1307,7 @@ test('09+10 · на 375 состав подписан и статус после
   }
   await closeDialogs(page)
   await page.goto('/admin')
-  await expect(page.getByRole('heading', { name: 'Админпанель', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Админка', exact: true })).toBeVisible()
   const purposeChips = page.locator('.purpose-edit-button')
   await expect(purposeChips).toHaveCount(9)
   const chipInfo = await purposeChips.evaluateAll((nodes) => nodes.map((node) => { const rect = node.getBoundingClientRect(); return { text: (node.textContent ?? '').trim(), width: rect.width, height: rect.height } }))
@@ -1361,7 +1337,7 @@ test('09+10 · на 375 состав подписан и статус после
 })
 
 // ── 11 · «Новый лот» без словаря: локальный и серверный режим ────────────────
-test('11 · без словаря: локально «Новый лот» скрыт и объяснён, серверный режим ведёт в «Админпанель → МойСклад»; с товаром просит выбрать товар', async ({ page }) => {
+test('11 · без словаря: локально «Новый лот» скрыт и объяснён, серверный режим ведёт в «Админка → МойСклад»; с товаром просит выбрать товар', async ({ page }) => {
   const errors = trackErrors(page)
   await page.clock.setFixedTime(FIXED_NOW)
   await page.setViewportSize({ width: 1440, height: 1000 })
@@ -1402,7 +1378,7 @@ test('11 · без словаря: локально «Новый лот» скр
   expect(noticeInfo.notice.text).toMatch(/серверн/i)
   expect(noticeInfo.grid.columns, 'На 1440 сетка формы должна быть в 2 колонки').toBe(2)
   const dialogText = normalize(await dialog.innerText())
-  expect(dialogText, 'В локальном режиме нельзя советовать несуществующую «Админпанель → МойСклад»').not.toMatch(/админпанел/i)
+  expect(dialogText, 'В локальном режиме нельзя советовать несуществующую «Админка → МойСклад»').not.toMatch(/админк/i)
   await expect(dialog.locator('a[href*="/admin"]')).toHaveCount(0)
   let create = dialog.getByRole('button', { name: 'Создать лот и задачи', exact: true })
   const reason = await expectDescribedReason(page, create, /словар|локальн/i, 'Локальный режим без словаря')
@@ -1412,7 +1388,7 @@ test('11 · без словаря: локально «Новый лот» скр
   await expectNoticeAboveGrid(dialog)
   await closeDialogs(page)
 
-  // Серверный режим: пустой словарь → сообщение и ссылка в «Админпанель → МойСклад».
+  // Серверный режим: пустой словарь → сообщение и ссылка в «Админка → МойСклад».
   const drip = makeProduct(1, 'Дрип Альфа', 'drips', 'Продукция/Дрипы')
   let snapshot = emptySnapshot({ ...DEFAULT_SETTINGS })
   await serveServerShell(page, ['/today', '/admin'])
@@ -1433,7 +1409,7 @@ test('11 · без словаря: локально «Новый лот» скр
   await expectNoticeAboveGrid(dialog)
   await adminLink.click()
   await expect(page).toHaveURL(/\/admin\?section=moysklad$/)
-  await expect(page.getByRole('heading', { name: 'Админпанель', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Админка', exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Группы и склады для остатков', exact: true })).toBeVisible()
 
   // Серверный режим: словарь загружен, товар не выбран → кнопка disabled с причиной «Выберите товар…».
@@ -1464,7 +1440,7 @@ test('общее · на 320/375/768/1024/1440 нет горизонтально
   await prepareDemo(page, ['Дрип Альфа'])
   const routes: Array<[string, string]> = [
     ['/today', 'Сегодня'], ['/inventory', 'Сток'], ['/compositions', 'Составы наборов'],
-    ['/assembly', 'Сборка'], ['/reports', 'Отчёты'], ['/admin', 'Админпанель'], ['/admin?section=journal', 'Админпанель'],
+    ['/assembly', 'Сборка'], ['/reports', 'Отчёты'], ['/admin', 'Админка'], ['/admin?section=journal', 'Админка'],
   ]
   for (const width of [320, 375, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: width <= 375 ? 812 : 900 })
@@ -1483,10 +1459,13 @@ test('общее · на 320/375/768/1024/1440 нет горизонтально
       await page.getByRole('button', { name: 'Включить тёмную тему', exact: true }).click()
       await expect(page.locator('html')).toHaveClass('dark')
       await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark')
+      // Класс меняется сразу, подпись кнопки — после сохранения настроек.
+      await expect(page.getByRole('button', { name: 'Включить светлую тему', exact: true })).toBeEnabled()
     }
     for (const [path, heading] of routes) {
       await page.goto(path)
       await expect(page.getByRole('heading', { name: heading, exact: true }).first()).toBeVisible()
+      await expect(page.locator('html')).toHaveCSS('color-scheme', theme)
       await expectNoOverflow(page, 375, `${path} в теме ${theme}`)
     }
     await page.goto('/today?production=1&new=1')
@@ -1504,15 +1483,17 @@ test('общее · на 320/375/768/1024/1440 нет горизонтально
   }
   await page.getByRole('button', { name: 'Включить светлую тему', exact: true }).click()
   await expect(page.locator('html')).not.toHaveClass('dark')
+  await expect(page.getByRole('button', { name: 'Включить тёмную тему', exact: true })).toBeEnabled()
   demoErrorText(errors, 'общее')
 })
 
 test('Очередь и журнал · роль, форматы и доступ к скрытым разделам на телефоне', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 850 })
   await prepareDemo(page)
-  await expect(page.getByText('На сегодня заданий нет', { exact: true })).toBeVisible()
+  await expect(page.getByText(/На сегодня выпусков нет/)).toBeVisible()
+  await expect(page.getByText(/На сегодня сборок нет/)).toBeVisible()
   await page.getByRole('button', { name: 'Ещё', exact: true }).click()
-  await page.getByRole('button', { name: 'Админпанель', exact: true }).click()
+  await page.getByRole('button', { name: 'Админка', exact: true }).click()
   const names = page.getByLabel('Название формата', { exact: true })
   await expect(names).toHaveCount(4)
   for (const width of [320, 375]) {
@@ -1522,7 +1503,7 @@ test('Очередь и журнал · роль, форматы и доступ
     expect(await names.evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1))).toBe(true)
     await expectNoOverflow(page, width, 'Настройки')
   }
-  const picker = page.getByRole('combobox', { name: 'Все вкладки · Раздел админпанели' })
+  const picker = page.getByRole('combobox', { name: 'Все вкладки · Раздел админки' })
   await picker.selectOption({ label: 'Журнал' })
   await expect(page.getByRole('button', { name: 'Журнал', exact: true })).toBeFocused()
   await page.getByRole('button', { name: 'К поиску по журналу' }).click()

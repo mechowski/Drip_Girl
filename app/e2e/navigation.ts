@@ -33,3 +33,35 @@ export async function goTo(page: Page, name: string) {
   await closeDialogs(page)
   await page.getByRole('link', { name, exact: true }).click()
 }
+
+// Выход теперь ведёт на экран входа; роль выбирается заново при входе.
+export async function loginAsRole(page: Page, role: 'operator' | 'admin') {
+  const logout = page.getByRole('button', { name: 'Выйти', exact: true })
+  if (await logout.isVisible().catch(() => false)) {
+    await logout.click()
+  }
+  const heading = page.getByRole('heading', { name: 'Вход в Дриповщицу' })
+  await expect(heading).toBeVisible()
+  await page.getByLabel('Роль').selectOption(role)
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Вход в Дриповщицу' })).toHaveCount(0)
+  await expect(page.locator('.role-status')).toContainText(role === 'admin' ? 'Текущая роль: Администратор' : 'Текущая роль: Оператор')
+}
+
+export async function loginAsAdmin(page: Page) {
+  await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toBeEnabled()
+  if (await page.getByRole('link', { name: 'Админка' }).isVisible().catch(() => false)) return
+  await loginAsRole(page, 'admin')
+}
+
+export async function loginAsOperator(page: Page) {
+  await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toBeEnabled()
+  if (await page.getByRole('link', { name: 'Админка' }).isVisible().catch(() => false)) {
+    await loginAsRole(page, 'operator')
+  }
+}
+
+export async function logoutToLogin(page: Page) {
+  await page.getByRole('button', { name: 'Выйти', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Вход в Дриповщицу' })).toBeVisible()
+}

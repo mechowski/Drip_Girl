@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { chooseCatalogProduct, choosePositionProduct, seedCatalog } from './catalog-fixture'
-import { goTo, openProduction } from './navigation'
+import { goTo, loginAsAdmin, openProduction } from './navigation'
 import { seedDemoData } from './seed'
 
 test('ручной состав выбирает товар МС, собирается из локального стока и не показывает «Лот на стоке»', async ({ page }) => {
@@ -8,7 +8,7 @@ test('ручной состав выбирает товар МС, собирае
   await page.goto('/')
   await seedCatalog(page, ['Перископ Мармелада', 'Тестовый кофе'], ['Бразилия Перископ Мармелада'])
   const button = (name: string) => page.getByRole('button', { name, exact: true })
-  await button('Войти как администратор').click()
+  await loginAsAdmin(page)
   await seedDemoData(page)
 
   await openProduction(page)
@@ -31,7 +31,7 @@ test('ручной состав выбирает товар МС, собирае
   await expect(writeOff).toHaveCount(0)
 
   await goTo(page, 'Составы')
-  await button('Ручной состав').click()
+  await button('Новый состав').click()
   const dialog = page.getByRole('dialog', { name: 'Новый ручной состав' })
   await page.getByRole('combobox', { name: 'Тип', exact: true }).selectOption('limit')
   await expect(dialog.getByRole('combobox', { name: 'Лот состава 1', exact: true })).toHaveCount(0)
@@ -74,7 +74,7 @@ test('предпросмотр CSV оставляет неоднозначный
     'Дрип Бразилия Серрадо', 'Дрип Бразилия Серрадо Большой',
     'Дрип Кения Ньери', 'Дрип Эфиопия Гуджи', 'Дрип Колумбия Уила',
   ], ['Набор Утро'])
-  await page.getByRole('button', { name: 'Войти как администратор' }).click()
+  await loginAsAdmin(page)
   await goTo(page, 'Составы')
   await page.getByRole('button', { name: 'Google Sheets', exact: true }).click()
   const csv = [

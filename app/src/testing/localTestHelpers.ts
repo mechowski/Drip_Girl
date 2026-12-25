@@ -10,7 +10,7 @@ declare global {
 }
 
 // Отдельный от пользовательского интерфейса тестовый помощник локального
-// режима: браузерные тесты наполняют базу без кнопок в админпанели.
+// режима: браузерные тесты наполняют базу без кнопок в админке.
 export function installLocalTestHelpers() {
   window.__dripTestHelpers = { seedDemoData, clearDemoData }
 }

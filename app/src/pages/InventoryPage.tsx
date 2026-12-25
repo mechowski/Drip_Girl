@@ -1,15 +1,14 @@
 import { StockFilters } from '@/ui/StockFilters'
-import { MoySkladSkuStock } from '@/ui/MoySkladSkuStock'
+import { MoySkladSkuStock, MoySkladAvailabilityBreakdown } from '@/ui/MoySkladSkuStock'
 import { StockFactTable } from '@/ui/StockFactTable'
-import { MoySkladPostingTasks } from '@/ui/MoySkladPostingTasks'
 import { serverCommand, serverMode } from '@/persistence/remote'
 import { MoySkladEntry } from '@/ui/MoySkladEntry'
 import { productionEntryForBatch } from '@/persistence/actions'
 import { refreshMoySklad } from '@/persistence/actions'
 import { LotHistory } from '@/ui/LotHistory'
-import { useMemo, useState, type FormEvent } from 'react'
+import { Fragment, useMemo, useState, type FormEvent } from 'react'
 import { format } from 'date-fns'
-import { Link, useSearchParams } from 'react-router'
+import { Link, Navigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { useAppData } from '@/hooks/useAppData'
 import { adjustInventory, reassignInventory } from '@/persistence/actions'
@@ -18,7 +17,12 @@ import { expectedOutput } from '@/domain/expectedOutput'
 import { QuickViewLink } from '@/ui/QuickViewLink'
 import type { InventoryLot, PurposeDefinition } from '@/domain/types'
 import { purposeName } from '@/domain/purposes'
-import { MOYSKLAD_SOURCE_LABELS, MOYSKLAD_SOURCE_SHORT_LABELS } from '@/domain/moySkladSources'
+import { moySkladStockAvailability, type MoySkladStockProductAvailability } from '@/domain/moySkladStockAvailable'
+import { nextStockSort, sortStockRows, type StockSortState } from '@/domain/stockSorting'
+import { stockFactType } from '@/domain/stockFacts'
+import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
+import { moySkladSkuReport, type MoySkladSkuReport } from '@/persistence/moySkladSku'
+import type { AppData } from '@/hooks/useAppData'
 import { useAdmin } from '@/ui/AdminContext'
 import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Tabs, Textarea } from '@/ui/components'
 
@@ -44,18 +48,213 @@ function groupLots<T>(lots: T[], groupKey: (lot: T) => string) {
   return [...groups.entries()]
 }
 
+type SemifinishedSortKey = 'kind' | 'format' | 'name' | 'total' | 'ms'
+const semifinishedSortKeys: readonly SemifinishedSortKey[] = ['kind', 'format', 'name', 'total', 'ms']
+
+type SemifinishedEntry = {
+  row: MoySkladSkuReport['rows'][number]
+  availability?: MoySkladStockProductAvailability
+  kind: string
+  format: string
+  total: number | null
+  ms: number | null
+}
+
+function semifinishedKind(row: MoySkladSkuReport['rows'][number]) {
+  const names = [
+    row.categories.includes('drips') ? 'Дрипы' : '',
+    row.categories.includes('smols') ? 'СМОЛ' : '',
+  ].filter(Boolean)
+  return names.join(' · ') || 'Прочее'
+}
+
+function semifinishedFormat(row: MoySkladSkuReport['rows'][number]) {
+  const text = `${row.group} ${row.name}`.toLocaleLowerCase('ru')
+  if (row.categories.includes('smols')) {
+    if (/60\s*г/.test(text)) return 'СМОЛ 60 г'
+    if (/30\s*г/.test(text)) return 'СМОЛ 30 г'
+  }
+  if (row.categories.includes('drips')) return /(?:мега|mega)/.test(text) ? 'Мега' : 'Обычный дрип'
+  return stockFactType(row)
+}
+
+function StockSemifinishedTable({ data }: { data: AppData }) {
+  const [params, setParams] = useSearchParams()
+  const [search, setSearch] = useState('')
+  const [kindFilter, setKindFilter] = useState('')
+  const [formatFilter, setFormatFilter] = useState('')
+  const [expandedId, setExpandedId] = useState<string>()
+  const rawSort = params.get('sort')
+  const sort: StockSortState<SemifinishedSortKey> | null = semifinishedSortKeys.includes(rawSort as SemifinishedSortKey)
+    ? { key: rawSort as SemifinishedSortKey, direction: params.get('dir') === 'desc' ? 'desc' : 'asc' }
+    : null
+  const { report, availabilityReport } = useMemo(() => {
+    const report = moySkladSkuReport(data)
+    return { report, availabilityReport: moySkladStockAvailability(data) }
+  }, [data])
+  const allRows: SemifinishedEntry[] = report.rows
+    .filter(row => row.categories.includes('drips') || row.categories.includes('smols'))
+    .map(row => {
+      const availability = availabilityReport.products.get(row.id)
+      return {
+        row, availability, kind: semifinishedKind(row), format: semifinishedFormat(row),
+        total: availability?.total ?? null, ms: availability?.selectedTotal ?? null,
+      }
+    })
+  const kinds = [...new Set(allRows.map(row => row.kind))].sort((left, right) => left.localeCompare(right, 'ru'))
+  const formats = [...new Set(allRows.map(row => row.format))].sort((left, right) => left.localeCompare(right, 'ru'))
+  const query = search.trim().toLocaleLowerCase('ru')
+  const filtered = allRows.filter(row => (!kindFilter || row.kind === kindFilter)
+    && (!formatFilter || row.format === formatFilter)
+    && (!query || [row.row.name, row.row.article].some(value => value.toLocaleLowerCase('ru').includes(query))))
+  const sortValue = (entry: SemifinishedEntry, key: SemifinishedSortKey): unknown => {
+    if (key === 'kind') return entry.kind
+    if (key === 'format') return entry.format
+    if (key === 'name') return entry.row.name
+    if (key === 'total') return entry.total
+    return entry.ms
+  }
+  const sorted = sort
+    ? sortStockRows(filtered, entry => sortValue(entry, sort.key), sort.direction, entry => entry.row.id)
+    : sortStockRows(filtered, entry => entry.row.name, 'asc', entry => entry.row.id)
+  function changeSort(key: SemifinishedSortKey) {
+    const next = nextStockSort(sort, key)
+    const nextParams = new URLSearchParams(params)
+    nextParams.set('sort', next.key)
+    nextParams.set('dir', next.direction)
+    setParams(nextParams)
+  }
+  function resetFilters() {
+    setSearch('')
+    setKindFilter('')
+    setFormatFilter('')
+    const nextParams = new URLSearchParams(params)
+    nextParams.delete('sort')
+    nextParams.delete('dir')
+    setParams(nextParams)
+  }
+  const activeFilterCount = [kindFilter, formatFilter, sort].filter(Boolean).length
+  const sortHeader = (key: SemifinishedSortKey, label: string, numeric = false) => {
+    const active = sort?.key === key
+    const ariaSort = active && sort ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'
+    return <th scope="col" aria-sort={ariaSort} className="border-b border-border bg-secondary px-2 py-1 align-bottom font-semibold">
+      <button type="button" onClick={() => changeSort(key)}
+        className={`inline-flex min-h-9 w-full items-center gap-1 text-left font-semibold ${numeric ? 'justify-end' : ''}`}>
+        {label}
+        {active && sort
+          ? sort.direction === 'asc'
+            ? <ArrowUp size={15} aria-hidden="true" />
+            : <ArrowDown size={15} aria-hidden="true" />
+          : <ArrowUpDown size={15} className="text-muted" aria-hidden="true" />}
+      </button>
+    </th>
+  }
+
+  return <Card className="mb-5 grid gap-3">
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div>
+        <h2 className="font-semibold">Полуфабрикаты по товарам</h2>
+        <p className="text-sm text-muted">Россыпь дрипов и полуфабрикаты СМОЛ из одного снимка МойСклад.</p>
+      </div>
+      {report.snapshotAt && <p className="text-sm text-muted">Снимок МойСклад: <time dateTime={report.snapshotAt}>{dateLabel(report.snapshotAt)}</time>{report.staleSnapshot && ' · настройки изменились'}</p>}
+    </div>
+    {!report.snapshotAt && <p className="text-sm text-muted">Снимок остатков ещё не загружен.</p>}
+    {availabilityReport.unlinked.length > 0 && <section className="grid gap-1 rounded-lg border border-border p-3 text-sm" aria-label="Операции без привязки к товару МойСклад">
+      <h3 className="font-semibold">Не привязано к товару МойСклад: {formatNumber(availabilityReport.unlinked.length)}</h3>
+      <p className="text-muted">Эти операции не учтены в добавке. Товар определяется только по ID, не по названию.</p>
+      <ul className="grid gap-1">
+        {availabilityReport.unlinked.map(operation => <li key={`${operation.kind}-${operation.id}`}>
+          <strong>{operation.kind === 'release' ? 'Выпуск' : 'Сборка'} · {operation.title} · {formatNumber(operation.quantity)}</strong>
+          <span className="block text-muted">{operation.reason}</span>
+        </li>)}
+      </ul>
+    </section>}
+    <StockFilters label="Фильтры полуфабрикатов" count={activeFilterCount}
+      onReset={activeFilterCount || search ? resetFilters : undefined}
+      search={<label className="grid min-w-0 gap-1 text-sm">Товар
+        <Input type="search" aria-label="Поиск полуфабриката" placeholder="Название или артикул" value={search} onChange={event => setSearch(event.target.value)} />
+      </label>}>
+      <label className="grid min-w-0 flex-1 basis-44 gap-1 text-sm">Вид
+        <select className="field-control compact" value={kindFilter} onChange={event => setKindFilter(event.target.value)}>
+          <option value="">Все виды</option>
+          {kinds.map(kind => <option key={kind}>{kind}</option>)}
+        </select>
+      </label>
+      <label className="grid min-w-0 flex-1 basis-44 gap-1 text-sm">Формат
+        <select className="field-control compact" value={formatFilter} onChange={event => setFormatFilter(event.target.value)}>
+          <option value="">Все форматы</option>
+          {formats.map(format => <option key={format}>{format}</option>)}
+        </select>
+      </label>
+    </StockFilters>
+    {sorted.length ? <div className="min-w-0 overflow-x-auto">
+      <table className="w-full min-w-[52rem] border-collapse text-left text-sm" aria-label="Полуфабрикаты по товарам">
+        <thead><tr>
+          {sortHeader('kind', 'Вид')}
+          {sortHeader('format', 'Формат')}
+          {sortHeader('name', 'Товар и артикул')}
+          {sortHeader('total', 'Дриповщица', true)}
+          {sortHeader('ms', 'МойСклад', true)}
+          <th scope="col" className="border-b border-border bg-secondary px-2 py-1 text-right font-semibold">Подробнее</th>
+        </tr></thead>
+        <tbody>
+          {sorted.map(entry => {
+            const { row, availability, kind, format, total, ms } = entry
+            const expanded = expandedId === row.id
+            const unit = row.unit || 'шт.'
+            const detailsId = `semifinished-details-${row.id}`
+            return <Fragment key={row.id}>
+              <tr>
+                <td className="border-b border-border px-2 py-3 align-top">{kind}</td>
+                <td className="border-b border-border px-2 py-3 align-top">{format}</td>
+                <td className="min-w-0 border-b border-border px-2 py-3 align-top [overflow-wrap:anywhere]">
+                  <strong>{row.name}</strong>
+                  {row.article && <span className="block text-sm text-muted">{row.article}</span>}
+                </td>
+                <td className="border-b border-border px-2 py-3 text-right align-top tabular-nums">
+                  <span className="font-semibold">{formatNumberOrNull(total, unit)}</span>
+                  {availability?.incomplete && <span className="block text-xs text-danger">Неполные данные</span>}
+                </td>
+                <td className="border-b border-border px-2 py-3 text-right align-top tabular-nums">
+                  {formatNumberOrNull(ms, unit)}
+                  {total !== null && availability?.selectedTotal !== null && availability && <span className="block text-xs text-muted">
+                    {formatNumber(availability.selectedTotal ?? 0)} + {formatNumber(availability.localAddition)}
+                  </span>}
+                </td>
+                <td className="border-b border-border px-2 py-3 text-right align-top">
+                  <Button type="button" variant="secondary" size="sm" className="min-h-9"
+                    aria-expanded={expanded} aria-controls={detailsId}
+                    onClick={() => setExpandedId(expanded ? undefined : row.id)}>Подробнее</Button>
+                </td>
+              </tr>
+              {expanded && <tr>
+                <td colSpan={6} id={detailsId} className="border-b border-border bg-secondary/20 px-2 py-3">
+                  {availability
+                    ? <MoySkladAvailabilityBreakdown availability={availability} unit={unit} />
+                    : <p className="text-sm text-muted">Нет данных по товару в словаре МойСклад.</p>}
+                </td>
+              </tr>}
+            </Fragment>
+          })}
+        </tbody>
+      </table>
+    </div> : <p className="text-sm text-muted">Полуфабрикаты не найдены. Измените фильтры или загрузите словарь МойСклад.</p>}
+  </Card>
+}
+
+function formatNumberOrNull(value: number | null, unit: string) {
+  return value === null ? 'Нет данных' : `${formatNumber(value)} ${unit}`
+}
+
 export default function InventoryPage() {
   const data = useAppData()
   const { unlocked } = useAdmin()
   const skuMode = serverMode() && Boolean(data.settings.moySkladCatalog || data.settings.moySkladSources)
   const [params, setParams] = useSearchParams()
-  const tab = params.get('tab')
-  const showTaskTab = unlocked && serverMode()
-  const posting = showTaskTab && tab === 'tasks'
-  const sets = tab === 'sets'
-  const smols = tab === 'smols'
-  const smolProducts = tab === 'smolProducts'
-  const fact = tab === 'fact'
+  const tabParam = params.get('tab')
+  const activeTab: 'sets' | 'fact' | 'semis' = tabParam === 'fact' ? 'fact'
+    : tabParam === 'sets' || tabParam === 'smolProducts' ? 'sets'
+      : 'semis'
   const taskId = params.get('task')
   const [query, setQuery] = useState('')
   const [country, setCountry] = useState('')
@@ -158,37 +357,30 @@ export default function InventoryPage() {
     } finally { setBusy(false) }
   }
 
+  if (tabParam === 'tasks' && !data.loading) {
+    const history = params.get('status') === 'history' ? '&status=history' : ''
+    return <Navigate replace to={unlocked && serverMode() ? '/admin?section=posting' + history : '/inventory'} />
+  }
   const heading = <>
-    <PageHeader title="Сток" description="Партии и остатки"
-      action={unlocked && !skuMode && !sets && !smols && !smolProducts && !fact && <Button variant="secondary" disabled={refreshing} onClick={() => void refreshStock()}>{refreshing ? 'Обновляем…' : 'Обновить сток'}</Button>} />
+    <PageHeader title="Сток" description="Остатки и сверка с МоимСкладом"
+      action={unlocked && !skuMode && activeTab === 'semis' && <Button variant="secondary" disabled={refreshing} onClick={() => void refreshStock()}>{refreshing ? 'Обновляем…' : 'Обновить сток'}</Button>} />
     <Tabs as="nav" className="mb-4" label="Разделы стока">
-      <button type="button" className={!posting && !sets && !smols && !smolProducts && !fact ? 'active' : ''} aria-pressed={!posting && !sets && !smols && !smolProducts && !fact} onClick={() => setParams({})}>Россыпь дрипов</button>
-      <button type="button" className={sets ? 'active' : ''} aria-pressed={sets} onClick={() => { if (!sets) setParams({ tab: 'sets' }) }}>Наборы дрипов</button>
-      <button type="button" className={smols ? 'active' : ''} aria-pressed={smols} aria-label={MOYSKLAD_SOURCE_LABELS.smols} title={MOYSKLAD_SOURCE_LABELS.smols} onClick={() => { if (!smols) setParams({ tab: 'smols' }) }}>{MOYSKLAD_SOURCE_SHORT_LABELS.smols}</button>
-      <button type="button" className={smolProducts ? 'active' : ''} aria-pressed={smolProducts} aria-label={MOYSKLAD_SOURCE_LABELS.smolProducts} title={MOYSKLAD_SOURCE_LABELS.smolProducts} onClick={() => { if (!smolProducts) setParams({ tab: 'smolProducts' }) }}>{MOYSKLAD_SOURCE_SHORT_LABELS.smolProducts}</button>
-      <button type="button" className={fact ? 'active' : ''} aria-pressed={fact} onClick={() => { if (!fact) setParams({ tab: 'fact' }) }}>Факт</button>
-      {showTaskTab && <button type="button" className={posting ? 'active' : ''} aria-pressed={posting} onClick={() => { if (!posting) setParams({ tab: 'tasks' }) }}>Задачи</button>}
+      <button type="button" className={activeTab === 'sets' ? 'active' : ''} aria-pressed={activeTab === 'sets'} onClick={() => { if (activeTab !== 'sets') setParams({ tab: 'sets' }) }}>Наборы дрипов</button>
+      <button type="button" className={activeTab === 'fact' ? 'active' : ''} aria-pressed={activeTab === 'fact'} onClick={() => { if (activeTab !== 'fact') setParams({ tab: 'fact' }) }}>Факт</button>
+      <button type="button" className={activeTab === 'semis' ? 'active' : ''} aria-pressed={activeTab === 'semis'} onClick={() => { if (activeTab !== 'semis') setParams({ tab: 'semis' }) }}>Полуфабрикаты</button>
     </Tabs>
   </>
-  if (posting) return <>{heading}<MoySkladPostingTasks data={data} history={params.get('status') === 'history'}
-    onHistory={history => setParams(history ? { tab: 'tasks', status: 'history' } : { tab: 'tasks' })} /></>
-  if (fact) return <>{heading}{unlocked && data.settings.moySkladCatalog
+  if (activeTab === 'fact') return <>{heading}{unlocked && data.settings.moySkladCatalog
     ? <StockFactTable data={data} />
     : <Empty title="Факт по товарам недоступен" text={data.settings.moySkladCatalog
       ? 'Войдите как администратор, чтобы изменять факт по товарам.'
       : 'Загрузите словарь и остатки МоегоСклада в серверном режиме.'} />}</>
-  const category = smolProducts ? 'smolProducts' : smols ? 'smols' : sets ? 'sets' : 'drips'
-  const skuStock = unlocked && skuMode ? <MoySkladSkuStock key={category} data={data} category={category} /> : null
-  if (sets || smols || smolProducts) {
-    const categoryName = sets ? 'наборов' : smols ? 'полуфабрикатов смолов' : 'готовой продукции смолов'
-    const title = sets ? 'Остатки наборов недоступны' : smols ? 'Остатки полуфабрикатов смолов недоступны' : 'Остатки готовой продукции смолов недоступны'
-    const text = skuMode
-      ? `Войдите как администратор, чтобы посмотреть остатки ${categoryName}.`
-      : sets ? 'Остатки готовых наборов загружаются из МоегоСклада в серверном режиме.'
-        : smols ? 'Остатки полуфабрикатов смолов загружаются из МоегоСклада в серверном режиме.'
-          : 'Остатки готовой продукции смолов загружаются из МоегоСклада в серверном режиме.'
-    return <>{heading}{skuStock ?? <Empty title={title} text={text} />}</>
-  }
+  if (activeTab === 'sets') return <>{heading}{unlocked && skuMode
+    ? <MoySkladSkuStock data={data} categories={['sets', 'smolProducts']} />
+    : <Empty title="Остатки готовых товаров недоступны" text={skuMode
+      ? 'Войдите как администратор, чтобы посмотреть остатки готовых наборов и готовой продукции СМОЛ.'
+      : 'Остатки готовых наборов и готовой продукции СМОЛ загружаются из МоегоСклада в серверном режиме.'} />}</>
+  const skuStock = unlocked && skuMode ? <StockSemifinishedTable data={data} /> : null
 
   return <>
     {heading}

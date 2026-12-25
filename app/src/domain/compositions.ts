@@ -38,7 +38,7 @@ function formatTitle(formats: readonly FormatDefinition[], id: FormatId, fallbac
 
 // Единая подпись вида состава для ручного редактора, списка составов, сборки и
 // выработки. Названия назначений и форматов берутся из настроек (справочников
-// админпанели), поэтому переименование в админке сразу видно везде.
+// админке), поэтому переименование в админке сразу видно везде.
 export function compositionKindLabel(kind: string, settings: Pick<AppSettings, 'purposes' | 'formats'>): string {
   switch (kind) {
     case 'x6': return `${formatTitle(settings.formats, 'drip', 'Обычный дрип')} ${purposeName(settings.purposes, 'x6')}`

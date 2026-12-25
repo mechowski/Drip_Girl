@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { chooseCatalogProduct, seedCatalog } from './catalog-fixture'
 import { seedDemoData } from './seed'
-import { openProduction } from './navigation'
+import { openProduction, loginAsAdmin } from './navigation'
 
 test('после изготовления предлагается списание и задача завершается', async ({ page }) => {
   const errors: string[] = []
@@ -9,9 +9,9 @@ test('после изготовления предлагается списан�
   await page.clock.setFixedTime(new Date('2025-10-09T10:00:00'))
   await page.goto('/today')
   await seedCatalog(page, ['Финальная партия'])
-  await page.getByRole('button', { name: 'Войти как администратор' }).click()
+  await loginAsAdmin(page)
 
-  await page.getByRole('link', { name: 'Админпанель' }).click()
+  await page.getByRole('link', { name: 'Админка' }).click()
   await seedDemoData(page)
 
   await openProduction(page)

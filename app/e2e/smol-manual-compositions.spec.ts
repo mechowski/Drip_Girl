@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { chooseCatalogProduct, choosePositionProduct, seedCatalog } from './catalog-fixture'
-import { goTo, openProduction } from './navigation'
+import { goTo, loginAsAdmin, openProduction } from './navigation'
 
 test.use({ reducedMotion: 'reduce' })
 
@@ -8,8 +8,7 @@ const roastDate = '2025-10-06'
 const shiftDate = '2025-10-09'
 
 async function unlock(page: Page) {
-  await page.getByRole('button', { name: 'Войти как администратор', exact: true }).click()
-  await expect(page.locator('.role-status')).toContainText('Текущая роль: Администратор')
+  await loginAsAdmin(page)
 }
 
 async function addEmployee(page: Page, last: string, first: string) {
@@ -23,7 +22,7 @@ async function addEmployee(page: Page, last: string, first: string) {
 }
 
 async function renamePurpose(page: Page, from: string, to: string) {
-  await goTo(page, 'Админпанель')
+  await goTo(page, 'Админка')
   await page.getByRole('button', { name: `Переименовать назначение ${from}`, exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Переименовать назначение' })
   await dialog.getByLabel('Название назначения').fill(to)
@@ -78,7 +77,7 @@ test('переименованные в админке теги одинаков
   await produce(page, 'Лимит дрип', 12, 'Лимитка')
 
   await goTo(page, 'Составы')
-  await page.getByRole('button', { name: 'Ручной состав', exact: true }).click()
+  await page.getByRole('button', { name: 'Новый состав', exact: true }).click()
   const typeSelect = page.getByRole('combobox', { name: 'Тип', exact: true })
   const typeTexts = await typeSelect.locator('option').allTextContents()
   expect(typeTexts).toContain('Лимитка')
@@ -108,7 +107,7 @@ test('переименованные в админке теги одинаков
   await expect(page.getByText('Резерв подтверждён')).toBeVisible()
 
   const taskCard = page.locator('.surface').filter({ has: page.getByRole('heading', { name: 'Набор тег', exact: true }) })
-  await taskCard.getByRole('button', { name: 'Отчитаться' }).click()
+  await taskCard.getByRole('button', { name: 'Внести сборку' }).click()
   const report = page.getByRole('dialog', { name: 'Отчёт: Набор тег' })
   await report.getByLabel('Сборщик').selectOption({ label: 'Иванова Анна' })
   await report.getByRole('button', { name: 'Отправить отчёт' }).click()
@@ -146,7 +145,7 @@ test('Смол ×6 и Смол ассорти ×6 создаются, привя
 
   // Смол ×6: логика одного лота и 6 шт., формат можно выбрать 30 или 60 г.
   await goTo(page, 'Составы')
-  await page.getByRole('button', { name: 'Ручной состав', exact: true }).click()
+  await page.getByRole('button', { name: 'Новый состав', exact: true }).click()
   let dialog = page.getByRole('dialog', { name: 'Новый ручной состав' })
   let typeSelect = page.getByRole('combobox', { name: 'Тип', exact: true })
   await typeSelect.selectOption('smol6')
@@ -173,7 +172,7 @@ test('Смол ×6 и Смол ассорти ×6 создаются, привя
   await expect(page.getByRole('row').filter({ hasText: 'Набор Смол 6' }).locator('.stock-date')).toContainText('Смол ×6')
 
   // Смол ассорти ×6: несколько позиций СМОЛ, сумма строго 6, счётчик и пустая строка блокируют сохранение.
-  await page.getByRole('button', { name: 'Ручной состав', exact: true }).click()
+  await page.getByRole('button', { name: 'Новый состав', exact: true }).click()
   dialog = page.getByRole('dialog', { name: 'Новый ручной состав' })
   typeSelect = page.getByRole('combobox', { name: 'Тип', exact: true })
   await typeSelect.selectOption('smolAssorti6')
@@ -219,7 +218,7 @@ test('Смол ×6 и Смол ассорти ×6 создаются, привя
   await page.setViewportSize({ width: 375, height: 812 })
   await page.getByRole('button', { name: 'Включить тёмную тему' }).click()
   await expect(page.locator('html')).toHaveClass('dark')
-  await page.getByRole('button', { name: 'Ручной состав', exact: true }).click()
+  await page.getByRole('button', { name: 'Новый состав', exact: true }).click()
   dialog = page.getByRole('dialog', { name: 'Новый ручной состав' })
   await page.getByRole('combobox', { name: 'Тип', exact: true }).selectOption('smolAssorti6')
   expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
@@ -244,7 +243,7 @@ test('Смол ×6 и Смол ассорти ×6 создаются, привя
 
   for (const name of ['Набор Смол 6', 'Набор Смол ассорти']) {
     const taskCard = page.locator('.surface').filter({ has: page.getByRole('heading', { name, exact: true }) })
-    await taskCard.getByRole('button', { name: 'Отчитаться' }).click()
+    await taskCard.getByRole('button', { name: 'Внести сборку' }).click()
     const report = page.getByRole('dialog', { name: `Отчёт: ${name}` })
     await report.getByLabel('Сборщик').selectOption({ label: 'Иванова Анна' })
     await report.getByRole('button', { name: 'Отправить отчёт' }).click()

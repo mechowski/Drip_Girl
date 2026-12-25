@@ -1,5 +1,5 @@
 import { chooseCatalogProduct, choosePositionProduct, seedCatalog } from './catalog-fixture'
-import { goTo, openProduction } from './navigation'
+import { goTo, openProduction, loginAsAdmin, loginAsRole } from './navigation'
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import type { AssemblyReport, AssemblyTask, BackupData, Employee, ImportedComposition, InventoryLot, InventoryTransaction, StockReservation } from '../src/domain/types'
@@ -26,10 +26,9 @@ const employeeLabel = ({ last, first }: (typeof employees)[number]) => `${last} 
 const productionDialog = (page: Page) => page.getByRole('dialog', { name: 'Производство дрипов' })
 
 async function unlock(page: Page) {
-  await page.getByRole('button', { name: 'Войти как администратор', exact: true }).click()
+  await loginAsAdmin(page)
   await expect(page.locator('.role-status')).toContainText('Текущая роль: Администратор')
-  await expect(page.getByRole('button', { name: 'Вернуться к оператору', exact: true })).toBeVisible()
-}
+  }
 
 async function addEmployee(page: Page, employee: (typeof employees)[number]) {
   await page.getByRole('button', { name: 'Добавить сотрудника' }).click()
@@ -225,7 +224,7 @@ test('производственный цикл с нуля: выпуск, FIFO,
     await expect(monthPlan).toBeVisible()
     await monthPlan.getByRole('link', { name: `Открыть: ${setName} · Сборка`, exact: true }).click()
     const assembly = page.getByRole('dialog', { name: setName })
-    await expect(assembly.getByRole('button', { name: 'Отчитаться' })).toBeVisible()
+    await expect(assembly.getByRole('button', { name: 'Внести сборку' })).toBeVisible()
     await expect(page).toHaveURL(/today\?calendar=2025-10-09$/)
     await page.keyboard.press('Escape')
     await expect(assembly).toHaveCount(0)
@@ -245,10 +244,10 @@ test('производственный цикл с нуля: выпуск, FIFO,
   })
 
   await test.step('Отчёты двух сборщиков списывают сток и сохраняют оставшийся резерв', async () => {
-    await page.getByRole('button', { name: 'Вернуться к оператору', exact: true }).click()
+    await loginAsRole(page, 'operator')
     await goTo(page, 'Сборка')
     for (const [index, employee] of employees.entries()) {
-      await page.getByRole('button', { name: 'Отчитаться' }).click()
+      await page.getByRole('button', { name: 'Внести сборку' }).click()
       const report = page.getByRole('dialog', { name: `Отчёт: ${setName}` })
       await report.getByLabel('Сборщик').selectOption({ label: employeeLabel(employee) })
       await report.getByLabel('Фактически собрано наборов').fill(String(index + 1))
@@ -260,69 +259,27 @@ test('производственный цикл с нуля: выпуск, FIFO,
     await expectStock(page, 136, 16)
   })
 
-  await test.step('Внести недостающий факт и закрыть день с разными решениями по остаткам', async () => {
+  await test.step('Отчёт дня строится по событиям, а открытая работа сама доступна на следующий день', async () => {
     await goTo(page, 'Отчёты')
     await expect(page.getByRole('button', { name: /^Завершить производственный день$/ })).toHaveCount(0)
-    await unlock(page)
-    await goTo(page, 'Сборка')
-    await page.getByRole('button', { name: 'План', exact: true }).click()
-    const addToPlan = async (name: string, quantity: number) => {
-      const card = page.locator('.surface').filter({ has: page.getByRole('heading', { name, exact: true }) })
-      await card.getByRole('spinbutton').fill(String(quantity))
-      await card.getByRole('button', { name: 'В план', exact: true }).click()
-    }
-    await addToPlan(secondSetName, 4)
-    await page.getByRole('checkbox', { name: 'Совместная сборка' }).check()
-    await addToPlan(thirdSetName, 1)
-    await page.getByRole('button', { name: 'Сформировать план' }).click()
-    await page.getByRole('button', { name: 'Подтвердить резерв' }).click()
-    await expect(page.getByRole('heading', { name: thirdSetName, exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Отчёт за 09.10.2025' })).toBeVisible()
+    await expect(page.getByText('Собрано 3 из 4', { exact: true })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440)
+    await loginAsAdmin(page)
 
+    // Наступает следующий день без закрытия смены: задача не копируется,
+    // а остаётся в очереди с тем же ID и остатком.
+    await page.clock.setFixedTime(new Date('2025-10-10T10:00:00'))
+    await goTo(page, 'Сегодня')
+    await expect(page.getByText('Осталось 1 из 4 наб.', { exact: true })).toBeVisible()
     await goTo(page, 'Отчёты')
-    await page.setViewportSize({ width: 375, height: 812 })
-    await page.getByRole('button', { name: /^Завершить производственный день$/ }).click()
-    const close = page.getByRole('dialog', { name: 'Завершить производственный день?' })
-    const confirm = close.getByRole('button', { name: 'Подтвердить завершение' })
-    const secondTask = close.getByRole('group', { name: secondSetName, exact: true })
-    const thirdTask = close.getByRole('group', { name: thirdSetName, exact: true })
-    await expect(close).toContainText('10.10.2025')
-    await expect(confirm).toBeDisabled()
-    for (const name of [setName, secondSetName, thirdSetName]) {
-      await expect(close.getByRole('group', { name, exact: true }).getByRole('checkbox', { name: 'Перенести на следующий рабочий день' })).toBeChecked()
-    }
-    await secondTask.getByLabel('Факт за эту смену').selectOption('positive')
-    for (const employee of employees) await secondTask.getByRole('checkbox', { name: employeeLabel(employee) }).check()
-    await secondTask.getByLabel('Фактически собрано наборов').fill('3')
-    await secondTask.getByRole('checkbox', { name: 'Перенести на следующий рабочий день' }).uncheck()
-    await expect(confirm).toBeDisabled()
-    await thirdTask.getByLabel('Факт за эту смену').selectOption('zero')
-    await thirdTask.getByRole('checkbox', { name: 'Перенести на следующий рабочий день' }).uncheck()
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
-    await confirm.click()
-    await expect(page.getByRole('button', { name: 'День завершён' })).toBeDisabled()
+    await expect(page.getByRole('heading', { name: 'Отчёт за 10.10.2025' })).toBeVisible()
+    await expect(page.getByText('Собрано 0 из 1', { exact: true })).toBeVisible()
+    await page.goto('/reports?date=2025-10-09')
+    await expect(page.getByRole('heading', { name: 'Отчёт за 09.10.2025' })).toBeVisible()
+    await expect(page.getByText('Собрано 3 из 4', { exact: true })).toBeVisible()
     await page.setViewportSize({ width: 1440, height: 1000 })
-    await page.reload()
-    const archiveEntry = page.getByRole('button', { name: /09\.10\.2025.*Выпущено: 184 шт\..*Собрано: 6 наб\./s })
-    await archiveEntry.click()
-    const archive = page.getByRole('dialog', { name: 'Архивный отчёт за 09.10.2025' })
-    await expect(archive.getByRole('heading', { name: 'Изготовление' })).toBeVisible()
-    await expect(archive.getByRole('heading', { name: 'Сборка' })).toBeVisible()
-    const lotTotal = archive.locator('.history-line').filter({ has: page.getByText(lotLabel(lots[0]), { exact: true }) })
-    await expect(lotTotal).toHaveCount(1)
-    await expect(lotTotal.getByText('40 шт.', { exact: true })).toBeVisible()
-    await expect(archive.getByText('Собрано 3 из 4', { exact: true })).toHaveCount(2)
-    await expect(archive.getByText('Собрано 0 из 1', { exact: true })).toBeVisible()
-    for (const employee of employees) await expect(archive.getByText(employeeLabel(employee), { exact: false })).toHaveCount(0)
-    await archive.getByRole('button', { name: 'Закрыть' }).click()
-    await page.goto('/calendar?date=2025-10-10')
-    const nextShift = page.getByRole('dialog', { name: 'План на 10 октября' })
-    await expect(nextShift.getByRole('link', { name: `Открыть: ${setName} · Сборка`, exact: true })).toBeVisible()
-    await expect(nextShift.getByText('1 наб.', { exact: true })).toBeVisible()
-    await nextShift.getByRole('button', { name: 'Закрыть', exact: true }).click()
-    await page.keyboard.press('Escape')
-    await expect(page.getByRole('dialog', { name: 'Календарь' })).toHaveCount(0)
-    await goTo(page, 'Сток')
-    await expectStock(page, 88, 16)
+    await page.clock.setFixedTime(new Date(`${shiftDate}T10:00:00`))
   })
 
   await test.step('Экспортировать данные, проверить детали FIFO и восстановить резервную копию через интерфейс', async () => {
@@ -336,7 +293,7 @@ test('производственный цикл с нуля: выпуск, FIFO,
     const reservations = data.reservations as StockReservation[]
     const transactions = data.inventoryTransactions as InventoryTransaction[]
     const tasks = data.assemblyTasks as AssemblyTask[]
-    expect(reports).toHaveLength(4)
+    expect(reports).toHaveLength(2)
     const firstCoffee = inventory.filter((batch) => batch.coffeeName === lots[0].name && batch.purpose === 'x16').sort((left, right) => left.manufacturedAt.localeCompare(right.manufacturedAt))
     expect(firstCoffee).toHaveLength(2)
     const [older, newer] = firstCoffee
@@ -356,10 +313,10 @@ test('производственный цикл с нуля: выпуск, FIFO,
       }
     }
     expect(older).toMatchObject({ quantity: 0, reserved: 0 })
-    expect(newer).toMatchObject({ quantity: 16, reserved: 4 })
+    expect(newer).toMatchObject({ quantity: 28, reserved: 4 })
     expect(reservations.filter((entry) => entry.status === 'active').reduce((sum, entry) => sum + entry.quantity - entry.consumedQuantity, 0)).toBe(16)
-    expect(tasks).toContainEqual(expect.objectContaining({ name: setName, status: 'transferred', productionDate: '2025-10-10', completedQuantity: 3 }))
-    expect(data.dailyReports).toHaveLength(1)
+    expect(tasks).toContainEqual(expect.objectContaining({ name: setName, status: 'partial', productionDate: '2025-10-09', completedQuantity: 3 }))
+    expect(data.dailyReports).toHaveLength(0)
     expect(data.aliases).toHaveLength(0)
     const savedCompositions = data.importedCompositions as ImportedComposition[]
     expect(savedCompositions).toHaveLength(3)
@@ -388,21 +345,22 @@ test('производственный цикл с нуля: выпуск, FIFO,
     await expect(page.getByRole('rowheader', { name: employeeLabel(employees[0]) })).toBeVisible()
   })
 
-  await test.step('Исправить прошлую смену, проверить сток и проследить конфликт до исходных операций', async () => {
+  await test.step('Исправить факт прошлого дня, проверить сток и проследить конфликт до исходных операций', async () => {
     await page.clock.setFixedTime(new Date('2025-10-10T12:00:00'))
-    await goTo(page, 'Отчёты')
-    await page.getByRole('button', { name: /09\.10\.2025.*Собрано: 6 наб\./s }).click()
-    const archive = page.getByRole('dialog', { name: 'Архивный отчёт за 09.10.2025' })
-    const assemblyRow = archive.locator('.detail-line').filter({ hasText: secondSetName })
+    await page.goto('/reports?date=2025-10-09')
+    await expect(page.getByRole('heading', { name: 'Отчёт за 09.10.2025' })).toBeVisible()
+    const records = page.getByRole('region', { name: 'Записи дня' })
+    const assemblyRow = records.locator('.detail-line').filter({ hasText: '2 наб.' })
     await assemblyRow.getByRole('button', { name: 'Исправить факт сборки' }).click()
     const assembly = page.getByRole('dialog', { name: 'Исправить факт сборки' })
-    await assembly.getByLabel('Новое количество').fill('2')
+    await assembly.getByLabel('Новое количество').fill('1')
     await expect(assembly.getByRole('button', { name: 'Сохранить исправление' })).toBeDisabled()
     await assembly.getByLabel('Причина исправления').fill('Уточнили факт на следующий день')
     await assembly.getByRole('button', { name: 'Сохранить исправление' }).click()
-    await expect(archive.getByText('Собрано 2 из 4', { exact: true })).toBeVisible()
+    await expect(assembly).toHaveCount(0)
+    await expect(page.getByText('Собрано 2 из 4', { exact: true })).toBeVisible()
 
-    const productionRow = archive.locator('.detail-line').filter({ hasText: '37 шт.' })
+    const productionRow = records.locator('.detail-line').filter({ hasText: '37 шт.' })
     await productionRow.getByRole('button', { name: 'Исправить выпуск' }).click()
     const correction = page.getByRole('dialog', { name: 'Исправить выпуск' })
     await correction.getByLabel('Новое количество').fill('10')
@@ -417,16 +375,16 @@ test('производственный цикл с нуля: выпуск, FIFO,
     const lot = page.getByRole('dialog', { name: lotLabel(lots[0]) })
     await lot.getByText('История лота', { exact: true }).click()
     const history = lot.getByRole('region', { name: 'История лота' })
-    for (const label of ['Изготовление', 'Приход', 'Резерв', 'Снятие резерва', 'Списание', 'Корректировка']) {
+    for (const label of ['Изготовление', 'Приход', 'Резерв', 'Списание', 'Корректировка']) {
       await expect(history.getByText(label, { exact: true }).first()).toBeVisible()
     }
     await expect(history.getByRole('link', { name: 'Отчёт смены' }).first()).toBeVisible()
     await lot.getByRole('button', { name: 'Закрыть' }).click()
     await goTo(page, 'Сток')
-    await expectStock(page, 104, 16)
+    await expectStock(page, 152, 32)
     for (const [index, originalLot] of lots.entries()) {
       const row = page.locator('.lot-panel').filter({ has: page.getByRole('heading', { name: lotLabel(originalLot), exact: true }) })
-      await expect(row.getByText('Физический остаток', { exact: true }).locator('..').locator('dd')).toHaveText(index === 0 ? '20 шт.' : '28 шт.')
+      await expect(row.getByText('Физический остаток', { exact: true }).locator('..').locator('dd')).toHaveText(index === 0 ? '32 шт.' : '40 шт.')
     }
     const guji = page.locator('.lot-panel').filter({ has: page.getByRole('heading', { name: lotLabel(lots[0]), exact: true }) })
     await guji.getByText('Партии (2)', { exact: true }).click()
@@ -459,7 +417,7 @@ test('согласует выпуск для резерва и закрывае�
   await openProduction(page)
   await produce(page, lot, 4, 'Лимита')
   await goTo(page, 'Составы')
-  await page.getByRole('button', { name: 'Ручной состав' }).click()
+  await page.getByRole('button', { name: 'Новый состав' }).click()
   await page.getByRole('combobox', { name: 'Тип', exact: true }).selectOption('limit')
   await chooseCatalogProduct(page, 'Готовый набор в МоёмСкладе', lot.name)
   await choosePositionProduct(page, 1, lot.name)
@@ -495,10 +453,10 @@ test('согласует выпуск для резерва и закрывае�
   await page.getByText('Ожидаемый выпуск на сегодня', { exact: true }).click()
   await expect(page.getByText('Свободно по плану 12 шт. · Уже обещано 8 шт.')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Вернуться к оператору', exact: true }).click()
+  await loginAsRole(page, 'operator')
   await goTo(page, 'Сборка')
   await expect(page.getByRole('button', { name: 'План', exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Отчитаться' }).click()
+  await page.getByRole('button', { name: 'Внести сборку' }).click()
   await expect(page.getByText(/спишутся при его внесении на сток/)).toBeVisible()
   const submit = page.getByRole('button', { name: 'Отправить отчёт' })
   await page.getByRole('checkbox', { name: employeeLabel(employees[0]) }).check()

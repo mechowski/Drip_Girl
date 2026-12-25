@@ -161,6 +161,8 @@ export interface ProductionEntry {
   moySkladLink?: string
   moySkladPostedAt?: string
   moySkladApplied?: boolean
+  /** Фактический день выполнения выпуска; для старых записей вычисляется из createdAt. */
+  productionDate?: string
   createdAt: string
   comment?: string
   isDemo?: boolean

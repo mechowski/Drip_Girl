@@ -52,7 +52,7 @@ export function MoySkladEntry({ entry, onRefresh, onSave, compact = false }: {
   return <div className={compact ? 'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1' : 'grid gap-2'}>
     {unlocked && <PostingCheckbox checked={entry.quantity > 0 && postedQuantity === entry.quantity} disabled={busy}
       onChange={checked => void save(checked, href)} />}
-    {!compact && unlocked && postedQuantity !== moySkladAppliedQuantity(entry) && <p className="text-sm text-muted">Отметка применится после обновления стока.</p>}
+    {!compact && unlocked && postedQuantity !== moySkladAppliedQuantity(entry) && <p className="text-sm text-muted">Отметка сразу меняет добавку Дриповщицы. Сверка со снимком произойдёт после его обновления.</p>}
     {unlocked && <div className={compact && quantityDraft !== undefined ? 'basis-full' : 'grid gap-2'}>
       {!compact && <p className="text-sm text-muted">Изготовлено: {entry.quantity} · проведено: {postedQuantity} · осталось: {entry.quantity - postedQuantity} шт.</p>}
       {quantityDraft === undefined

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { catalogProduct, chooseCatalogProduct } from './catalog-fixture'
 import { SCHEMA_VERSION } from '../src/domain/types'
-import { closeDialogs, goTo, openProduction } from './navigation'
+import { closeDialogs, goTo, loginAsAdmin, loginAsRole, openProduction } from './navigation'
 
 const base = process.env.DRIP_SERVER_TEST_URL
 test.skip(!base, 'Требуется отдельная пустая БД Docker для приёмки')
@@ -12,15 +12,10 @@ async function openAs(page: Page, role: 'operator' | 'admin') {
   await page.goto('/')
   await expect(page).toHaveURL(/\/today$/)
   const roleStatus = page.locator('.role-status')
-  const enterAdmin = page.getByRole('button', { name: 'Войти как администратор', exact: true })
   await expect(roleStatus).toContainText('Текущая роль: Оператор')
-  await expect(enterAdmin).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Вход в Дриповщицу' })).toHaveCount(0)
-  if (role === 'admin') {
-    await enterAdmin.click()
-    await expect(roleStatus).toContainText('Текущая роль: Администратор')
-    await expect(page.getByRole('button', { name: 'Вернуться к оператору', exact: true })).toBeVisible()
-  }
+  if (role === 'admin') await loginAsAdmin(page)
 }
 
 function command(request: APIRequestContext, name: string, args: unknown[] = [], key = randomUUID()) {
@@ -56,8 +51,8 @@ test('два профиля видят выпуск, а последний ос�
     expect((await command(admin.request, 'importServerBackup', [empty])).status()).toBe(422)
 
     await first.evaluate(() => { (window as unknown as { roleSwitchMarker?: string }).roleSwitchMarker = 'kept' })
-    await first.getByRole('button', { name: 'Войти как администратор', exact: true }).click()
-    await expect(first.getByRole('link', { name: 'Админпанель' })).toBeVisible()
+    await loginAsAdmin(first)
+    await expect(first.getByRole('link', { name: 'Админка' })).toBeVisible()
     expect(await first.evaluate(() => (window as unknown as { roleSwitchMarker?: string }).roleSwitchMarker)).toBe('kept')
     const employee = await command(admin.request, 'addEmployee', ['Тест', employeeName])
     expect(employee.status()).toBe(200)
@@ -109,20 +104,21 @@ test('два профиля видят выпуск, а последний ос�
     const assembly = shared.assemblyTasks.find((row: { planId: string }) => row.planId === winner)
     const worker = await employee.json()
     expect((await command(admin.request, 'reportAssembly', [assembly.id, worker.id, 10])).status()).toBe(200)
-    expect((await command(admin.request, 'closeProductionDay')).status()).toBe(200)
+    expect([403, 422]).toContain((await command(admin.request, 'closeProductionDay')).status())
+    expect((await command(admin.request, 'closeProductionDay')).status()).toBe(422)
     const archived = await (await admin.request.get('/api/repository/snapshot')).json()
-    expect(archived.dailyReports.some((row: { assembled: Array<{ taskId: string }> }) => row.assembled.some(entry => entry.taskId === assembly.id))).toBe(true)
+    expect(archived.dailyReports.some((row: { assembled: Array<{ taskId: string }> }) => row.assembled.some(entry => entry.taskId === assembly.id))).toBe(false)
     expect(archived.inventory.find((row: { sourceLotId: string }) => row.sourceLotId === lot.id).quantity).toBe(0)
     expect(shared.settings).not.toHaveProperty('adminPassword')
     expect(await first.evaluate(async () => (await indexedDB.databases()).map(database => database.name))).not.toContain('drip-girl-production')
 
     await closeDialogs(first)
-    await first.getByRole('link', { name: 'Админпанель' }).click()
+    await first.getByRole('link', { name: 'Админка' }).click()
     await first.evaluate(() => { (window as unknown as { roleSwitchMarker?: string }).roleSwitchMarker = 'kept' })
-    await first.getByRole('button', { name: 'Вернуться к оператору', exact: true }).click()
+    await loginAsRole(first, 'operator')
     await expect(first).toHaveURL(/\/today$/)
     await expect(first.locator('.role-status')).toContainText('Текущая роль: Оператор')
-    await expect(first.getByRole('button', { name: 'Войти как администратор', exact: true })).toBeVisible()
+    await expect(first.getByRole('button', { name: 'Выйти', exact: true })).toBeVisible()
     expect(await first.evaluate(() => (window as unknown as { roleSwitchMarker?: string }).roleSwitchMarker)).toBe('kept')
     expect((await command(operator.request, 'exportServerBackup')).status()).toBe(403)
   } finally {

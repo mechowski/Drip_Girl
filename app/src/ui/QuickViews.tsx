@@ -55,7 +55,7 @@ function QuickViewDialog({ view, onClose, onReceipt }: { view: QuickView; onClos
         {task.comment && <p className="mt-3 text-sm">{task.comment}</p>}
         <div className="modal-actions">
           <Link className="button button-secondary" to={`/assembly#task-${task.id}`} onClick={onClose}>Перейти в сборку</Link>
-          {canReport && <button className="button button-primary" type="button" onClick={() => setReporting(true)}>Отчитаться</button>}
+          {canReport && <button className="button button-primary" type="button" onClick={() => setReporting(true)}>Внести сборку</button>}
         </div>
       </Modal>
     }
