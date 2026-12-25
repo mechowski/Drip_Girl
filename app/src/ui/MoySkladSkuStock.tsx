@@ -52,7 +52,7 @@ const stockFilters = {
 }
 type StockFilter = keyof typeof stockFilters
 const setSubgroups = ['Другое', 'x16', 'x30', 'x6', 'x6 МЕГА']
-const stockGrid = 'md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_4.5rem]'
+const stockGrid = 'md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_8.5rem]'
 
 function setSubgroup(path: string) {
   const parts = path.split('/').map(part => part.trim())
@@ -196,7 +196,7 @@ export function MoySkladAvailabilityBreakdown({ availability, unit }: {
 }
 
 function StockGridHeader() {
-  return <div className="hidden border-b border-border px-3 py-2 text-sm text-muted md:grid md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_4.5rem] md:gap-x-4">
+  return <div className={`hidden border-b border-border px-3 py-2 text-sm text-muted md:grid ${stockGrid} md:gap-x-4`}>
     <span>Товар и артикул</span>
     <span>Прогноз</span>
     <span className="text-right">Дриповщица</span>
@@ -399,7 +399,7 @@ export function MoySkladSkuStock({ data, categories }: { data: AppData; categori
           {!selectedWarehouse && productAvailability && productAvailability.incomplete && <span className="block text-xs text-danger">Нет полного остатка складов</span>}
         </div>
         <div className="col-span-2 min-w-0 md:col-span-1 md:justify-self-end">
-          <Button type="button" variant="secondary" size="sm" className="min-h-9"
+          <Button type="button" variant="secondary" size="sm" className="min-h-9 whitespace-nowrap"
             aria-expanded={expanded} aria-controls={detailsId} onClick={() => setExpandedProductId(expanded ? undefined : row.id)}>
             Подробнее <ChevronRight size={16} className={expanded ? 'rotate-90 transition-transform' : 'transition-transform'} aria-hidden="true" />
           </Button>

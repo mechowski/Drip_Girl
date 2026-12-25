@@ -145,11 +145,23 @@ test('разделяет сток по складам россыпи и набо
   await expect(page.getByRole('region', { name: 'Вне группы «Наборы дрипов»' })).toContainText('A-60')
   const columnCount = () => board.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length)
   await expect.poll(columnCount).toBe(1)
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await expect.poll(columnCount).toBe(1)
-  await page.setViewportSize({ width: 1280, height: 900 })
-  await expect.poll(columnCount).toBe(1)
-  await page.setViewportSize({ width: 375, height: 812 })
+  const detailsButton = x6Items.first().getByRole('button', { name: 'Подробнее' })
+  for (const width of [1440, 1280, 768, 375]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(columnCount).toBe(1)
+    await expect(detailsButton).toBeVisible()
+    const lines = await detailsButton.evaluate(button => {
+      const range = document.createRange()
+      range.selectNodeContents(button.firstChild!)
+      return range.getClientRects().length
+    })
+    expect(lines, `Подробнее при ширине ${width}`).toBe(1)
+    expect(await detailsButton.evaluate(button => button.scrollWidth <= button.clientWidth)).toBe(true)
+  }
+  await detailsButton.click()
+  await expect(detailsButton).toHaveAttribute('aria-expanded', 'true')
+  await detailsButton.click()
+  await expect(detailsButton).toHaveAttribute('aria-expanded', 'false')
   const productFilters = page.getByRole('group', { name: 'Фильтры товаров' })
   await expect(productFilters.getByLabel('Сортировка товаров')).toBeHidden()
   await productFilters.getByRole('button', { name: /Фильтры/ }).click()
