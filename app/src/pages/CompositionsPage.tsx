@@ -4,7 +4,7 @@ import { SheetImportPreview, type SheetImportPreviewData } from '@/ui/SheetImpor
 import { serverMode } from '@/persistence/remote'
 import { refreshPublicSheets } from '@/persistence/actions'
 import { saveCsvCompositions } from '@/persistence/actions'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Link2, Plus, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
@@ -123,7 +123,7 @@ function SheetImporter({ connection, csvConnection }: { connection?: SheetConnec
   function openPreview(text: string, sheet: PublicSheet, format: 'x16' | 'x30', target: SheetConnection,
     expected: SheetConnection | null, replaceSource: boolean) {
     const parsed = previewCompositionSheet(text, sheet.name, format)
-    const previousFor = (release: { name: string }) => importedCompositions.find((item) => !item.removed
+    const previousFor = (release: { name: string }) => replaceSource ? undefined : importedCompositions.find((item) => !item.removed
       && item.sheetConnectionId === target.id
       && (item.sheetGid && sheet.gid ? item.sheetGid === sheet.gid : item.sheetName === sheet.name)
       && strictCoffeeName(item.sourceName ?? item.name) === strictCoffeeName(release.name))
@@ -356,6 +356,8 @@ export default function CompositionsPage() {
   const [compositionEdit, setCompositionEdit] = useState<Composition | 'new'>()
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const searchField = useRef<HTMLInputElement>(null)
+  const deleteButton = useRef<HTMLButtonElement>(null)
   const [linkingProduct, setLinkingProduct] = useState(false)
   const selectedId = params.get('composition')
   const setSelectedId = (id?: string) => setParams(id ? { composition: id } : {}, { replace: true })
@@ -375,12 +377,18 @@ export default function CompositionsPage() {
       await deleteComposition(selected.id, 'sheetConnectionId' in selected)
       setDeleteOpen(false)
       setSelectedId()
+      requestAnimationFrame(() => searchField.current?.focus())
       toast.success('Состав удалён')
     } catch (cause) {
       toast.error(errorMessage(cause, 'Не удалось удалить состав'))
     } finally {
       setDeleting(false)
     }
+  }
+  const closeDelete = () => {
+    if (deleting) return
+    setDeleteOpen(false)
+    requestAnimationFrame(() => (deleteButton.current ?? searchField.current)?.focus())
   }
   const catalog = data.settings.moySkladCatalog
   const excludedProducts = data.settings.moySkladExcludedProducts ?? []
@@ -427,7 +435,7 @@ export default function CompositionsPage() {
     {tab === 'all' && (!compositions.length ? <Empty title="Нет составов" text={unlocked ? "Подключите Google Sheets или создайте ручной набор." : "Добавленные составы появятся здесь."} action={unlocked && <Button onClick={() => setTab('google')}>Подключить таблицу</Button>} /> :
       <div className="grid gap-6">
         <label className="grid max-w-xl gap-1 text-sm font-medium">Поиск по всем составам
-          <Input type="search" placeholder="Название или лот" value={query} onChange={event => setQuery(event.target.value)} />
+          <Input ref={searchField} type="search" placeholder="Название или лот" value={query} onChange={event => setQuery(event.target.value)} />
         </label>
         {!groups.length && <p role="status">Ничего не найдено. Измените запрос.</p>}
         {groups.map((group) => <CompositionGroupSection key={group.kind} group={group} data={data}
@@ -482,7 +490,7 @@ export default function CompositionsPage() {
         </section>
         {unlocked && <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => setCompositionEdit(selected)}>Редактировать состав</Button>
-          <Button variant="danger" onClick={() => setDeleteOpen(true)}>Удалить состав</Button>
+          <Button ref={deleteButton} variant="danger" onClick={() => setDeleteOpen(true)}>Удалить состав</Button>
           <Button variant="secondary" onClick={() => void toggleComposition(selected.id, 'sheetConnectionId' in selected).catch((cause) => toast.error(errorMessage(cause, 'Не удалось изменить состояние')))}>{selected.enabled ? 'Отключить' : 'Включить'}</Button>
         </div>}
       </div>
@@ -493,10 +501,10 @@ export default function CompositionsPage() {
       setCompositionEdit(undefined)
       if (saved && compositionEdit === 'new') setTab('all')
     }} />}
-    {unlocked && selected && deleteOpen && <Modal title="Удалить состав?" onClose={() => { if (!deleting) setDeleteOpen(false) }}>
+    {unlocked && selected && deleteOpen && <Modal title="Удалить состав?" onClose={closeDelete}>
       <p>Состав «{selected.name}» будет удалён из списка. Подтверждённые задания и история сборки сохранятся.</p>
       <div className="modal-actions mt-4">
-        <Button variant="ghost" disabled={deleting} onClick={() => setDeleteOpen(false)}>Отмена</Button>
+        <Button variant="ghost" disabled={deleting} onClick={closeDelete}>Отмена</Button>
         <Button variant="danger" disabled={deleting} onClick={remove}>Удалить состав</Button>
       </div>
     </Modal>}

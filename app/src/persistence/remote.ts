@@ -46,15 +46,28 @@ export async function readServerSnapshot(signal?: AbortSignal) {
   return { ...snapshot, settings: { ...snapshot.settings, adminPassword: '' } as AppSettings }
 }
 
+const pendingAssemblyReports = new Map<string, string>()
+
 export async function serverCommand<T>(name: string, args: unknown[]): Promise<T> {
-  const key = crypto.randomUUID()
+  const report = name === 'reportAssembly' ? JSON.stringify(args) : undefined
+  const key = (report && pendingAssemblyReports.get(report)) || crypto.randomUUID()
+  if (report) pendingAssemblyReports.set(report, key)
+  const clearReport = () => {
+    if (report && pendingAssemblyReports.get(report) === key) pendingAssemblyReports.delete(report)
+  }
   const send = () => request<T>('command/' + name, args, key)
-  const result = await send().catch(error => {
-    if (error instanceof TypeError) return send()
+  try {
+    const result = await send().catch(error => {
+      if (error instanceof TypeError) return send()
+      throw error
+    })
+    clearReport()
+    window.dispatchEvent(new Event(storageChanged))
+    return result
+  } catch (error) {
+    if (error instanceof ServerError && [400, 409, 422].includes(error.status)) clearReport()
     throw error
-  })
-  window.dispatchEvent(new Event(storageChanged))
-  return result
+  }
 }
 
 export function routed<Args extends unknown[], Result>(name: string, local: (...args: Args) => Promise<Result>) {

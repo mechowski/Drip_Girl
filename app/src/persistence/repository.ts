@@ -697,12 +697,14 @@ class ReservationPlanError extends Error {
   }
 }
 
-async function reserveAssemblyTasks(tasks: AssemblyTask[], date: string, approvedMoves?: string, approvedExpected?: string) {
-  const taskIndex = new Map(tasks.map((task) => [task.id, task]))
+async function reserveAssemblyTasks(tasks: AssemblyTask[], date: string, approvedMoves?: string, approvedExpected?: string, replacementFor?: string) {
+  // Согласование и предупреждения относятся к исходному заданию. Резерв записывается на новое.
+  const taskIndex = new Map(tasks.map((task) => [replacementFor ?? task.id, task]))
+  const candidates = replacementFor ? tasks.map(task => ({ ...task, id: replacementFor })) : tasks
   const day = today()
   const data = await readAppSnapshot()
   const inventory = assemblyStock(data)
-  const preview = previewAssemblyReservation(tasks, { ...data, inventory }, date, day)
+  const preview = previewAssemblyReservation(candidates, { ...data, inventory }, date, day)
   const issue = preview.shortages[0]
   if (issue) throw new ReservationPlanError(issue.reason === 'unmatched' || issue.reason === 'ambiguous' ? 'unmatched' : 'shortage', describeShortage(issue), issue.demand.taskId)
   if (preview.expected.length) {
@@ -816,9 +818,7 @@ export async function updateAssemblyTask(taskId: string, input: AssemblyTaskEdit
         throw new Error('Завершённое или отменённое задание нельзя изменить. Создайте новое задание в плане сборки.')
       }
       const settings = await getSettings()
-      const composition = task.compositionKind === 'x16' || task.compositionKind === 'x30'
-        ? await db.importedCompositions.get(input.compositionId)
-        : await db.manualCompositions.get(input.compositionId)
+      const composition = await db.importedCompositions.get(input.compositionId) ?? await db.manualCompositions.get(input.compositionId)
       if (!composition?.enabled || ('removed' in composition && composition.removed)) throw new Error('Состав отключён или обновлён. Выберите актуальный состав')
       const name = requireCompositionProductLinks(composition, settings.moySkladCatalog)
       const reports = await db.assemblyReports.where('taskId').equals(taskId).toArray()
@@ -889,7 +889,7 @@ export async function updateAssemblyTask(taskId: string, input: AssemblyTaskEdit
         comment, productionDate, createdAt: new Date().toISOString(), isDemo: task.isDemo,
       }
       await db.assemblyTasks.add(nextTask)
-      const preview = await reserveAssemblyTasks([nextTask], productionDate, approval.moves, approval.expected)
+      const preview = await reserveAssemblyTasks([nextTask], productionDate, approval.moves, approval.expected, task.id)
       await audit('create', 'assembly', nextTask.id,
         `Создано задание «${name}» на остаток ${remainder} наб. после изменения задания «${task.name}»${preview.expected.length ? ' · резерв под ожидаемый выпуск' : ''}`, task.isDemo)
     })

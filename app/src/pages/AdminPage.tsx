@@ -282,8 +282,12 @@ function warningLink(warning: Warning, data: ReturnType<typeof useAppData>) {
   if (taskId && data.productionTasks.some((task) => task.id === taskId)) {
     return { to: `/today?production=1&task=${encodeURIComponent(taskId)}`, label: 'Задача изготовления' }
   }
-  if (taskId && data.assemblyTasks.some((task) => task.id === taskId)) {
-    return { to: `/assembly#task-${encodeURIComponent(taskId)}`, label: 'Задание сборки' }
+  const task = data.assemblyTasks.find(row => row.id === taskId)
+  if (task) {
+    if (task.status === 'pending' || task.status === 'draft') {
+      return { to: `/assembly#plan-${encodeURIComponent(task.planId)}`, label: 'Черновик плана' }
+    }
+    return { to: `/assembly#task-${encodeURIComponent(task.id)}`, label: 'Задание сборки' }
   }
   if (warning.lotId && data.lots.some((lot) => lot.id === warning.lotId)) {
     return { to: `/today?production=1&lot=${encodeURIComponent(warning.lotId)}`, label: 'Лот' }

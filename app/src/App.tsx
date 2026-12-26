@@ -159,7 +159,7 @@ function Shell() {
     </div>
     <nav className="bottom-nav" aria-label="Мобильная навигация">{navItems(mobileNavigation)}<button type="button" className={inMobileMenu ? 'active' : undefined} aria-haspopup="dialog" aria-expanded={mobileMenu} onClick={() => setMobileMenu(true)}><Menu size={20} aria-hidden="true" /><span>Ещё</span></button></nav>
     {mobileMenu && <Modal title="Все разделы" onClose={() => setMobileMenu(false)}><div className="mobile-menu-grid">{visibleManagement.map(({ to, label, icon: Icon }) => <button type="button" key={to} aria-current={to === location.pathname ? 'page' : undefined} onClick={() => { navigate(to); setMobileMenu(false) }}><Icon size={21} aria-hidden="true" /><span>{label}</span></button>)}</div></Modal>}
-    <Toaster position="top-right" richColors closeButton />
+    <div data-modal-announcements><Toaster position="top-right" richColors closeButton /></div>
   </div>
 }
 

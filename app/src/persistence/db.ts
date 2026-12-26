@@ -280,10 +280,12 @@ export function validateBackup(input: unknown): BackupData {
 
   // The amount recorded on each lot must cover exactly its open reservations.
   const stock = new Map((backup.data.inventory as InventoryLot[]).map((lot) => [lot.id, lot]))
+  const tasks = new Map((backup.data.assemblyTasks as AssemblyTask[]).map(row => [row.id, row]))
   const reserved = new Map<string, number>()
   for (const entry of backup.data.reservations as StockReservation[]) {
     if (entry.status !== 'active') continue
     if (!stock.has(entry.inventoryLotId)) throw new Error('В копии есть активный резерв для отсутствующей партии')
+    if (!tasks.has(entry.assemblyTaskId)) throw new Error('В копии есть активный резерв для отсутствующего задания сборки')
     const balance = entry.quantity - entry.consumedQuantity
     reserved.set(entry.inventoryLotId, (reserved.get(entry.inventoryLotId) ?? 0) + balance)
   }
@@ -294,7 +296,6 @@ export function validateBackup(input: unknown): BackupData {
   }
   const claims = (backup.data.expectedReservations ?? []) as ExpectedReservation[]
   if (claims.length) {
-    const tasks = new Map((backup.data.assemblyTasks as AssemblyTask[]).map((row) => [row.id, row]))
     const productionTasks = new Set((backup.data.productionTasks as ProductionTask[]).map(({ id }) => id))
     const reports = new Map((backup.data.assemblyReports as AssemblyReport[]).map((row) => [row.id, row]))
     for (const claim of claims) {

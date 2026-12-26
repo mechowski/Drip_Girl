@@ -75,8 +75,8 @@ function LoginScreen({ onLocalLogin, passwordless = false }: { onLocalLogin?: (r
   return <main className="auth-layout"><form className="surface auth-card" onSubmit={submit}>
     <header><span className="brand-mark"><Coffee size={23} aria-hidden="true" /></span><h1>Вход в Дриповщицу</h1></header>
     <Field label="Роль"><select className="field-control" value={role} onChange={event => setRole(event.target.value as ServerRole)}><option value="operator">Оператор</option><option value="admin">Администратор</option></select></Field>
-    {!onLocalLogin && !passwordless && <Field label="Пароль" error={passwordless ? '' : error}><Input type="password" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} /></Field>}
-    {onLocalLogin && error && <p role="alert">{error}</p>}
+    {!onLocalLogin && !passwordless && <Field label="Пароль" error={error}><Input type="password" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} /></Field>}
+    {(onLocalLogin || passwordless) && error && <p role="alert">{error}</p>}
     <Button disabled={busy}><LogIn size={17} aria-hidden="true" />{busy ? 'Вход…' : 'Войти'}</Button>
     {onLocalLogin && <p className="text-sm text-muted">В локальном режиме роль выбирается при входе. Выйти можно в верхней панели.</p>}
   </form></main>

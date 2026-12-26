@@ -54,8 +54,10 @@ async function openPlan(page: import('@playwright/test').Page, view: AppSettings
 }
 
 test('план подписывает позиции по товару МС и показывает остаток, отсутствие остатка и отсутствие товара', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-01T12:00:00Z'))
   const valid = settings(moySkladStockScope(settings('probe')))
   await openPlan(page, valid)
+  await expect(page.getByRole('status').filter({ hasText: 'Последний успешный снимок' })).toContainText('01.12.2026, 13:00')
   await expect(page.locator('.plan-card li').filter({ hasText: 'Эфиопия / Гуджи' }).getByText('5 шт. в наборе · 12 шт. доступно', { exact: true })).toBeVisible()
   await expect(page.locator('.plan-card li').filter({ hasText: 'Колумбия / Уила' }).getByText('5 шт. в наборе · нет остатка по товару Моего склада', { exact: true })).toBeVisible()
   await expect(page.locator('.plan-card li').filter({ hasText: 'Кения / Ньери' }).getByText('5 шт. в наборе · товар Моего склада не выбран', { exact: true })).toBeVisible()

@@ -1,12 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ChevronDown, PackageOpen, X } from 'lucide-react'
 
-export function Button({ children, variant = 'primary', size = 'md', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' | 'danger'; size?: 'sm' | 'md' }) {
+export function Button({ children, variant = 'primary', size = 'md', className = '', ...props }: ComponentPropsWithRef<'button'> & { variant?: 'primary' | 'secondary' | 'ghost' | 'danger'; size?: 'sm' | 'md' }) {
   return <button className={`button button-${variant} button-${size} ${className}`} {...props}>{children}</button>
 }
 
-export function Input({ autoFocus, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ autoFocus, ...props }: ComponentPropsWithRef<'input'>) {
   return <input className="field-control" data-autofocus={autoFocus || undefined} {...props} />
 }
 
@@ -77,23 +77,72 @@ export function Empty({ title, text, action, headingLevel = 3 }: { title: string
   return <div className="empty-state"><div className="empty-mark" aria-hidden="true"><PackageOpen size={22} strokeWidth={1.5} absoluteStrokeWidth /></div>{headingLevel === 2 ? <h2>{title}</h2> : <h3>{title}</h3>}<p>{text}</p>{action}</div>
 }
 
+const modalLayers = new Set<HTMLElement>()
+const maskedModalBackground = new Set<HTMLElement>()
+let modalObserver: MutationObserver | undefined
+
+function activeModal() {
+  return Array.from(document.querySelectorAll<HTMLElement>('.modal')).filter(element => modalLayers.has(element)).at(-1)
+}
+
+function syncModalBackground() {
+  const mask = new Set<HTMLElement>()
+  for (let branch = activeModal()?.parentElement; branch && branch !== document.body; branch = branch.parentElement) {
+    for (const sibling of branch.parentElement?.children ?? []) {
+      if (sibling instanceof HTMLElement && sibling !== branch && !sibling.hasAttribute('data-modal-announcements')) mask.add(sibling)
+    }
+  }
+  for (const element of maskedModalBackground) {
+    if (mask.has(element)) continue
+    element.inert = false
+    maskedModalBackground.delete(element)
+  }
+  for (const element of mask) {
+    if (element.inert) continue
+    element.inert = true
+    maskedModalBackground.add(element)
+  }
+}
+
 export function Modal({ title, children, onClose, wide = false }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
   const dialog = useRef<HTMLElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = dialog.current
+    if (!element) return
     const previous = document.activeElement
-    if (!element?.contains(previous)) {
-      const initialControl = element?.querySelector<HTMLElement>('[data-autofocus]:not(:disabled)') ?? element
-      initialControl?.focus()
+    modalLayers.add(element)
+    syncModalBackground()
+    if (activeModal() === element && !element.contains(previous)) {
+      const initialControl = element.querySelector<HTMLElement>('[data-autofocus]:not(:disabled)') ?? element
+      initialControl.focus()
+    }
+    if (!modalObserver) {
+      modalObserver = new MutationObserver(syncModalBackground)
+      modalObserver.observe(document.body, { childList: true, subtree: true })
     }
     return () => {
-      if (previous instanceof HTMLElement && previous.isConnected && !element?.contains(previous)) previous.focus()
+      modalLayers.delete(element)
+      syncModalBackground()
+      if (!modalLayers.size) {
+        modalObserver?.disconnect()
+        modalObserver = undefined
+      }
+      requestAnimationFrame(() => {
+        if (modalLayers.has(element)) return
+        const top = activeModal()
+        if (top?.contains(document.activeElement)) return
+        if (previous instanceof HTMLElement && previous.isConnected && !previous.closest('[inert]') && (!top || top.contains(previous))) {
+          previous.focus()
+        } else if (document.activeElement === document.body || top) {
+          (top ?? document.getElementById('main-content'))?.focus()
+        }
+      })
     }
   }, [])
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       const element = dialog.current
-      if (!element || Array.from(document.querySelectorAll('.modal[aria-modal="true"]')).at(-1) !== element) return
+      if (!element || activeModal() !== element) return
       if (event.key === 'Escape') onClose()
       if (event.key !== 'Tab') return
       const controls = Array.from(element.querySelectorAll<HTMLElement>(

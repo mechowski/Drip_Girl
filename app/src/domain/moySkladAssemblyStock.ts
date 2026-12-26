@@ -31,10 +31,18 @@ export function moySkladStockSnapshotState(settings: AppSettings): 'ok' | 'stale
   return snapshot.scope === moySkladStockScope(settings) ? 'ok' : 'stale'
 }
 
+export function isMoySkladSnapshotOverdue(fetchedAt: string, now = Date.now()) {
+  return now - Date.parse(fetchedAt) >= 2 * 60 * 60 * 1000
+}
+
 export function assemblyStock(data: StockData) {
   const batches = data.inventory.filter(lot => !lot.moySkladSkuPool)
   const { moySkladSkuSnapshot: snapshot, moySkladCatalog: catalog, moySkladSources: sources } = data.settings
-  if (!snapshot || snapshot.scope !== moySkladStockScope(data.settings) || !sources?.drips.storeIds.length || !sources.drips.groups.length) return batches
+  if (!snapshot || snapshot.scope !== moySkladStockScope(data.settings)) return batches
+  const warehouseCategories = (['drips', 'smols'] as const).filter(category => {
+    const source = sources?.[category]
+    return source?.groups.length && source.storeIds.length
+  })
 
   const byBatch = new Map(data.inventory.map(lot => [lot.id, lot]))
   const lots = new Map(data.lots.map(lot => [lot.id, lot.moySkladProductId]))
@@ -77,7 +85,7 @@ export function assemblyStock(data: StockData) {
 
   for (const product of catalog?.products ?? []) {
     const physical = quantities.get(product.id)
-    if (!product.categories.includes('drips') || physical == null) continue
+    if (physical == null || !warehouseCategories.some(category => product.categories.includes(category))) continue
     const id = `moysklad-sku:${product.id}`
     const old = byBatch.get(id)
     const quantity = Math.max(0, physical + (movements.get(product.id) ?? 0))

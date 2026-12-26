@@ -2,7 +2,7 @@ import Dexie from 'dexie'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, SCHEMA_VERSION, type AppSettings, type MoySkladSources } from '@/domain/types'
 import { MOYSKLAD_SOURCE_KINDS, MOYSKLAD_SOURCE_LABELS, MOYSKLAD_SOURCE_SHORT_LABELS, buildMoySkladDirectoryTree, completeMoySkladSources, hasLotCatalog, moySkladSourceGroupConflicts } from '@/domain/moySkladSources'
-import { moySkladStockScope, moySkladStockSnapshotState } from '@/domain/moySkladAssemblyStock'
+import { isMoySkladSnapshotOverdue, moySkladStockScope, moySkladStockSnapshotState } from '@/domain/moySkladAssemblyStock'
 import { db } from '@/persistence/db'
 import { migrateStoredData } from '@/persistence/migrations'
 import { moySkladSkuReport } from '@/persistence/moySkladSku'
@@ -10,6 +10,12 @@ import { readAppSnapshot } from '@/persistence/snapshot'
 
 const group = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 const storeId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+
+it('помечает задержку снимка после двух часов', () => {
+  const fetchedAt = '2026-12-26T10:00:00Z'
+  expect(isMoySkladSnapshotOverdue(fetchedAt, Date.parse('2026-12-26T11:59:59Z'))).toBe(false)
+  expect(isMoySkladSnapshotOverdue(fetchedAt, Date.parse('2026-12-26T12:00:00Z'))).toBe(true)
+})
 
 const oldMoySkladSources = {
   drips: { groups: [{ id: group, includeSubgroups: true }], storeIds: [storeId] },

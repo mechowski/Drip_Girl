@@ -211,6 +211,37 @@ it('показывает остаток локальных партий неза
   expect(moySkladSkuReport(await readAppSnapshot())).toMatchObject({ staleSnapshot: true, rows: [{ physical: 20, stores: undefined }] })
 })
 
+it('резервирует СМОЛ со склада МоегоСклада без настроенного источника обычных дрипов', async () => {
+  const smol = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+  const set = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+  const storeId = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
+  const group = { id: 'dddddddd-dddd-dddd-dddd-dddddddddddd', includeSubgroups: false }
+  const settings = { ...DEFAULT_SETTINGS,
+    moySkladSources: {
+      drips: { groups: [], storeIds: [] }, sets: { groups: [], storeIds: [] },
+      smols: { groups: [group], storeIds: [storeId] }, smolProducts: { groups: [], storeIds: [] },
+    },
+    moySkladCatalog: { updatedAt: time(9).toISOString(), products: (['smols', 'sets'] as const).map((category, index) => ({
+      id: index ? set : smol, name: index ? 'СМОЛ ×6' : 'СМОЛ 30 г', article: '', group: '', unit: 'шт.', type: 'product', categories: [category], active: true,
+    })) },
+  }
+  await db.settings.put(settings)
+  await acceptMoySkladSkuSnapshot({
+    startedAt: time(10).toISOString(), fetchedAt: time(10).toISOString(), rows: [{ id: smol, quantity: 60 }],
+  }, settings)
+  await addManualComposition('smol6', [
+    { id: 'part', country: 'МойСклад', coffeeName: 'СМОЛ 30 г', formatId: 'smol30', moySkladProductId: smol, quantityPerSet: 6 },
+  ], set)
+  const [composition] = await db.manualCompositions.toArray()
+  const planId = await createAssemblyPlan([{ composition, quantity: 1 }], day)
+  await confirmAssemblyPlan(planId)
+  const task = (await db.assemblyTasks.where('planId').equals(planId).first())!
+  const smolBalance = async () => moySkladSkuReport(await readAppSnapshot()).rows.find(row => row.id === smol)
+  expect(await smolBalance()).toMatchObject({ available: 54, reserved: 6 })
+  await cancelAssemblyTask(task.id, 'Проверка освобождения резерва СМОЛ')
+  expect(await smolBalance()).toMatchObject({ available: 60, reserved: 0 })
+})
+
 it('резервирует и списывает складские дрипы без локального выпуска и без двойного списания после проведения', async () => {
   const drip = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
   const set = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'

@@ -42,6 +42,11 @@ describe('резервная копия IndexedDB', () => {
       purpose: 'x16', quantity: 10, reserved: 5, manufacturedAt: stamp, createdAt: stamp, inBU: false,
     })
     await expect(importBackup(mismatch)).rejects.toThrow('не сходится резерв')
+    mismatch.data.reservations.push({
+      id: 'reservation', inventoryLotId: 'stock', assemblyTaskId: 'missing-task', compositionId: 'old-composition',
+      quantity: 5, consumedQuantity: 0, status: 'active', createdAt: stamp,
+    })
+    await expect(importBackup(mismatch)).rejects.toThrow('для отсутствующего задания сборки')
     expect((await exportBackup()).data).toEqual(original.data)
   })
 

@@ -134,6 +134,31 @@ describe('редактирование задания сборки', () => {
     expect((await db.auditEvents.toArray()).some(({ description }) => description.includes('Создано задание'))).toBe(true)
   })
 
+  it('принимает согласование переназначения по исходному заданию и резервирует остаток на новом', async () => {
+    const { composition, employee, task, planId } = await confirmedPlan(2)
+    await reportAssembly(task.id, employee.id, 1)
+    const [existing] = await db.inventory.toArray()
+    await db.inventory.add({ ...existing, id: 'legacy-stock', purpose: 'x16', quantity: 6, reserved: 0, shared: false })
+    const data = await readAppSnapshot()
+    const preview = previewAssemblyReservation([{ ...task, plannedQuantity: 3 }], {
+      ...data,
+      inventory: data.inventory.map(lot => lot.id === existing.id ? { ...lot, reserved: 0 } : lot),
+    }, planDate, planDate)
+    expect(preview.physical.moves.map(({ quantity }) => quantity)).toEqual([4])
+    const input = { compositionId: composition.id, quantity: 4, date: planDate }
+    await expect(updateAssemblyTask(task.id, input)).rejects.toThrow('подтвердите использование')
+    expect(await db.warnings.filter(row => row.type === 'reassign' && row.taskId === task.id).count()).toBe(1)
+    expect(await db.assemblyTasks.where('planId').equals(planId).count()).toBe(1)
+    await updateAssemblyTask(task.id, input, { moves: preview.physical.approvalKey })
+    const tasks = await db.assemblyTasks.where('planId').equals(planId).toArray()
+    expect(tasks.find(row => row.id === task.id)).toMatchObject({ status: 'completed', plannedQuantity: 1 })
+    const replacement = tasks.find(row => row.id !== task.id)!
+    expect(replacement).toMatchObject({ status: 'confirmed', plannedQuantity: 3 })
+    const active = await db.reservations.where('assemblyTaskId').equals(replacement.id).filter(row => row.status === 'active').toArray()
+    expect(active.reduce((sum, row) => sum + row.quantity, 0)).toBe(18)
+    expect(await db.assemblyReports.where('taskId').equals(task.id).count()).toBe(1)
+  })
+
   it('не даёт уменьшить количество ниже уже собранного и не меняет завершённое задание', async () => {
     const { composition, employee, task } = await confirmedPlan(2)
     await reportAssembly(task.id, employee.id, 2)
@@ -201,5 +226,22 @@ describe('редактирование задания сборки', () => {
     expect(await db.assemblyTasks.get(task.id)).toMatchObject({ plannedQuantity: 3, status: 'confirmed' })
     expect(await db.expectedReservations.toArray()).toMatchObject([{ assemblyTaskId: task.id, quantity: 14, purpose: 'x16' }])
     expect((await db.reservations.where('assemblyTaskId').equals(task.id).toArray()).filter(({ status }) => status === 'active').map(({ quantity }) => quantity)).toEqual([4])
+
+    await produce(productionTask.id, 12, employee.id)
+    await reportAssembly(task.id, employee.id, 1)
+    const partial = await readAppSnapshot()
+    const released = assemblyStock(partial).map(row => {
+      const reserved = partial.reservations.filter(item => item.assemblyTaskId === task.id && item.inventoryLotId === row.id && item.status === 'active')
+      return { ...row, reserved: row.reserved - reserved.reduce((sum, item) => sum + item.quantity - item.consumedQuantity, 0) }
+    })
+    const replacement = previewAssemblyReservation([updatedTask], {
+      ...partial, inventory: released, expectedReservations: partial.expectedReservations.filter(row => row.assemblyTaskId !== task.id),
+    }, planDate, planDate)
+    expect(replacement.expected.map(({ quantity }) => quantity)).toEqual([8])
+    await updateAssemblyTask(task.id, { ...input, quantity: 4 }, { expected: replacement.approvalKey })
+    const nextTask = (await db.assemblyTasks.where('planId').equals(planId).toArray()).find(row => row.id !== task.id)!
+    expect(nextTask).toMatchObject({ plannedQuantity: 3, completedQuantity: 0 })
+    expect(await db.expectedReservations.toArray()).toMatchObject([{ assemblyTaskId: nextTask.id, quantity: 8 }])
+    expect(await db.assemblyReports.where('taskId').equals(task.id).count()).toBe(1)
   })
 })

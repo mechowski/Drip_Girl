@@ -14,7 +14,7 @@ import { groupCompositions, matchesCompositionSearch } from '@/domain/compositio
 import { workshopToday } from '@/domain/workshopDay'
 import { deleteComposition, cancelAssemblyTask, confirmAssemblyPlan, createAssemblyPlan, updateAssemblyTask, warnAdmin } from '@/persistence/actions'
 import { allocateStock, compositionCapacity, describeShortage, describeStockMatch, formatNumber, matchDemands, taskDemands } from '@/domain/calculations'
-import { assemblyStock, moySkladStockSnapshotState } from '@/domain/moySkladAssemblyStock'
+import { assemblyStock, isMoySkladSnapshotOverdue, moySkladStockSnapshotState } from '@/domain/moySkladAssemblyStock'
 import { compositionKindLabel, moySkladSetName } from '@/domain/compositions'
 import { purposeName } from '@/domain/purposes'
 import { previewAssemblyReservation } from '@/domain/expectedOutput'
@@ -85,12 +85,15 @@ export default function AssemblyPage() {
 
   const inventory = assemblyStock(data)
   const stockSnapshotState = moySkladStockSnapshotState(data.settings)
+  const stockFetchedAt = data.settings.moySkladSkuSnapshot?.fetchedAt
   const stockSources = data.settings.moySkladSources ? Object.values(data.settings.moySkladSources) : []
   const stockNotice = stockSnapshotState === 'stale'
     ? 'Остатки Моего склада не обновлены после изменения источников — обновите их в «Админка → МойСклад». Пока доступность считается только по локальному стоку.'
     : stockSnapshotState === 'missing' && stockSources.some((source) => source.groups.length > 0 && source.storeIds.length > 0)
       ? 'Остатки Моего склада ещё не загружены — обновите их в «Админка → МойСклад». Пока доступность считается только по локальному стоку.'
-      : undefined
+      : stockSnapshotState === 'ok' && stockFetchedAt && isMoySkladSnapshotOverdue(stockFetchedAt)
+        ? `Остатки МоегоСклада давно не обновлялись. Последний успешный снимок — ${formatDateTimeRu(stockFetchedAt)} МСК. Проверьте остатки перед подтверждением плана.`
+        : undefined
   const today = workshopToday()
   const loading = data.loading
   useEffect(() => {
@@ -189,7 +192,7 @@ export default function AssemblyPage() {
       const structural = composition.id !== task.compositionId || input.quantity !== task.plannedQuantity || input.jointAssembly !== Boolean(task.jointAssembly)
       if (!structural) return { inplace: true as const }
       const remainder = input.quantity - task.completedQuantity
-      if (remainder > 0) target = { ...base, id: 'preview-new-task', plannedQuantity: remainder, completedQuantity: 0, status: 'confirmed', createdAt: new Date().toISOString() }
+      if (remainder > 0) target = { ...base, plannedQuantity: remainder, completedQuantity: 0, status: 'confirmed' }
     } else {
       target = { ...base, status: 'confirmed', plannedQuantity: input.quantity, completedQuantity: 0 }
     }
@@ -229,6 +232,7 @@ export default function AssemblyPage() {
       return
     }
     const input: EditInput = { compositionId: editForm.compositionId, quantity: Number(editForm.quantity), jointAssembly: editForm.jointAssembly, comment: editForm.comment, date: editForm.date }
+    if (editTask.status === 'pending') { void saveEdit(input); return }
     const prepared = buildEditPreview(editTask, input)
     if ('error' in prepared) { setEditError(prepared.error ?? 'Не удалось проверить изменение'); return }
     if ('inplace' in prepared || 'closeOnly' in prepared) { void saveEdit(input); return }

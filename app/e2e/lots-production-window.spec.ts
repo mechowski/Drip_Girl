@@ -267,6 +267,7 @@ test('вложенные диалоги, фокус, Escape, «Назад» и �
   await taskLink.click()
   const taskDialog = page.getByRole('dialog', { name: 'Задача производства' })
   await expect(taskDialog).toBeVisible()
+  await expect(page.locator('.modal[aria-label="Производство дрипов"]').locator('xpath=..')).toHaveAttribute('inert', '')
   await expect(page).toHaveURL(/\/today\?production=1&task=/)
   await page.goBack()
   await expect(taskDialog).toHaveCount(0)

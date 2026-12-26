@@ -3,7 +3,7 @@ import { expect, type Page } from '@playwright/test'
 // Закрывает верхние диалоги по Escape, дожидаясь окончания анимации закрытия.
 export async function closeDialogs(page: Page) {
   for (let guard = 0; guard < 20; guard++) {
-    const dialogs = page.getByRole('dialog')
+    const dialogs = page.locator('.modal')
     const count = await dialogs.count()
     if (!count) return
     await page.keyboard.press('Escape')
