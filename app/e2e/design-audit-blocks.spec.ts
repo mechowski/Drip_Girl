@@ -58,6 +58,29 @@ async function serveServerShell(page: Page, paths: string[]) {
   }
 }
 
+test('медленный снимок сервера принимается после очередного тика обновления', async ({ page }) => {
+  await page.clock.install({ time: FIXED_NOW })
+  await serveServerShell(page, ['/today'])
+  let requests = 0
+  let releaseSnapshot!: () => void
+  const delayed = new Promise<void>(resolve => { releaseSnapshot = resolve })
+  await page.route('**/api/repository/snapshot', async route => {
+    requests++
+    await delayed
+    await route.fulfill({ json: emptySnapshot(DEFAULT_SETTINGS) })
+  })
+  try {
+    await page.goto('/today')
+    await expect.poll(() => requests).toBe(1)
+    await page.clock.fastForward(6_000)
+    releaseSnapshot()
+    await expect(page.getByRole('heading', { name: 'Сегодня', exact: true })).toBeVisible()
+    expect(requests).toBe(1)
+  } finally {
+    releaseSnapshot()
+  }
+})
+
 async function unlockAdmin(page: Page) {
   if (await page.getByRole('link', { name: 'Админка' }).isVisible().catch(() => false)) return
   await loginAsAdmin(page)

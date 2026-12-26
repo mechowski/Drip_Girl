@@ -154,9 +154,14 @@ export function createRepositoryApi({ pool, repository, store, origin, passwordl
     const role = activeSession?.role ?? 'operator'
     if (path === '/api/repository/session' && req.method === 'GET') return reply(200, { role })
     if (path === '/api/repository/snapshot' && req.method === 'GET') {
-      const snapshot = await repository.readAppSnapshot()
-      const { adminPassword: _password, ...settings } = snapshot.settings
-      return reply(200, { ...snapshot, settings, role })
+      try {
+        const snapshot = await repository.readAppSnapshot()
+        const { adminPassword: _password, ...settings } = snapshot.settings
+        return reply(200, { ...snapshot, settings, role })
+      } catch (error) {
+        console.error('Не удалось прочитать снимок приложения:', error.message)
+        return reply(503, { error: 'Данные временно недоступны. Попробуйте снова.' })
+      }
     }
     if (path === '/api/repository/set-forecast' && req.method === 'GET') {
       if (role !== 'admin') return reply(403, { error: 'Требуются права администратора' })
@@ -199,6 +204,11 @@ export function createRepositoryApi({ pool, repository, store, origin, passwordl
         client => store.runWrite(client, () => repository[command](...args), isAdmin))
       return reply(200, result)
     } catch (error) {
+      if (command === 'confirmAssemblyPlan' || command === 'updateAssemblyTask') {
+        await repository.recordReservationWarning?.(error).catch(failure => {
+          console.error('Не удалось записать предупреждение о резерве:', failure.message)
+        })
+      }
       if (command === 'correctProductionEntry' && Array.isArray(error.taskIds) && Array.isArray(error.reportIds)) {
         return reply(409, { error: error.message, taskIds: error.taskIds, reportIds: error.reportIds })
       }

@@ -4,7 +4,7 @@ export { readAppSnapshot } from '../src/persistence/snapshot'
 export {
   addEmployee, createLot, updateLot, deleteLot, updateLotDegassing, approveSchedule,
   markBU, produce, writeOffProduction, adjustInventory, reassignInventory, addPurpose, renamePurpose,
-  createAssemblyPlan, confirmAssemblyPlan, updateAssemblyTask, reportAssembly, cancelAssemblyTask,
+  createAssemblyPlan, confirmAssemblyPlan, updateAssemblyTask, reportAssembly, cancelAssemblyTask, recordReservationWarning,
   closeProductionDay, correctAssemblyReport, setMoySkladDripExcluded, updateSettings, updateStockFact,
 } from '../src/persistence/repository'
 export { correctProductionEntry } from '../src/persistence/productionCorrection'

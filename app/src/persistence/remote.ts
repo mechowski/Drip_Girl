@@ -35,13 +35,14 @@ async function request<T>(path: string, body?: unknown, key?: string, signal?: A
 }
 
 export type ServerRole = 'operator' | 'admin'
-export const loginServer = (role: ServerRole, password?: string) => request<{ role: ServerRole }>('login', { role, password })
+export const loginServer = (role: ServerRole, password?: string, signal?: AbortSignal) =>
+  request<{ role: ServerRole }>('login', { role, password }, undefined, signal)
 export const logoutServer = () => request<void>('logout', {})
 export const readServerSetForecast = <T>(refresh: boolean, signal: AbortSignal) =>
   request<T>(refresh ? 'set-forecast?refresh=1' : 'set-forecast', undefined, undefined, signal)
 
-export async function readServerSnapshot() {
-  const snapshot = await request<Awaited<ReturnType<typeof readAppSnapshot>> & { role: ServerRole }>('snapshot')
+export async function readServerSnapshot(signal?: AbortSignal) {
+  const snapshot = await request<Awaited<ReturnType<typeof readAppSnapshot>> & { role: ServerRole }>('snapshot', undefined, undefined, signal)
   return { ...snapshot, settings: { ...snapshot.settings, adminPassword: '' } as AppSettings }
 }
 

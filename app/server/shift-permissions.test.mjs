@@ -3,9 +3,54 @@ import { createServer } from 'node:http'
 import test from 'node:test'
 import { randomUUID } from 'node:crypto'
 import { createRepositoryApi } from './repository-api.mjs'
+import { createPostgresStore } from './postgres-store.mjs'
 
 const OPERATOR_PASSWORD = 'test-operator-password'
 const ADMIN_PASSWORD = 'test-admin-password'
+
+test('предупреждение о неудачном резерве записывается после отката команды', async () => {
+  const events = []
+  const client = {
+    async query(sql) {
+      events.push(sql.startsWith('INSERT INTO operation_receipts') ? 'receipt' : sql)
+      return { rowCount: 1 }
+    },
+    release() { events.push('release') },
+  }
+  const pool = { async connect() { return client } }
+  const store = createPostgresStore(pool, [])
+  const rejection = new Error('Недостаточно стока')
+  const origin = 'http://localhost:3001'
+  const repository = {
+    async confirmAssemblyPlan() {
+      assert.equal(store.hasOuterWriteTransaction(), true)
+      throw rejection
+    },
+    async recordReservationWarning(error) {
+      assert.equal(error, rejection)
+      assert.equal(store.hasOuterWriteTransaction(), false)
+      assert.deepEqual(events.slice(-2), ['ROLLBACK', 'release'])
+      events.push('warning')
+    },
+  }
+  const api = createRepositoryApi({
+    pool, store, repository, origin, passwordless: true,
+    json(response, status, body) { Object.assign(response, { status, body }) },
+  })
+  const request = (body, headers = {}) => ({
+    method: 'POST',
+    headers: { origin, host: 'localhost:3001', ...headers },
+    socket: {},
+    async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(body)) },
+  })
+  const login = { setHeader(_name, value) { this.cookie = value.split(';')[0] } }
+  await api(request({ role: 'admin' }), login, '/api/repository/login')
+  assert.equal(login.status, 200)
+  const response = {}
+  await api(request(['plan'], { cookie: login.cookie, 'idempotency-key': randomUUID() }), response, '/api/repository/command/confirmAssemblyPlan')
+  assert.deepEqual(response, { status: 422, body: { error: rejection.message } })
+  assert.equal(events.at(-1), 'warning')
+})
 
 function json(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })

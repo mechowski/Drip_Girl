@@ -1,7 +1,7 @@
 import { moySkladCatalogSchema, moySkladExcludedSchema, moySkladSourcesSchema, moySkladUnitsSchema, stockFactsSchema } from './backupSchema'
 import { addDays, format } from 'date-fns'
 import { formatDateRu } from '@/domain/dateFormat'
-import { db, tableNames } from './db'
+import { db, hasOuterWriteTransaction, tableNames } from './db'
 import { consumeReservedInventory, releaseExpectedReservations, reportAgainstExpected, reserveInventory, restoreExpectedDeduction, settleExpectedReservations } from './stockReservations'
 import { assemblyStock } from '@/domain/moySkladAssemblyStock'
 import { readAppSnapshot } from './snapshot'
@@ -742,7 +742,9 @@ async function reserveAssemblyTasks(tasks: AssemblyTask[], date: string, approve
   return preview
 }
 
-async function recordReservationWarning(error: ReservationPlanError) {
+export async function recordReservationWarning(error: unknown) {
+  // Сервер вызывает этот обработчик повторно после отката внешней транзакции.
+  if (!(error instanceof ReservationPlanError) || hasOuterWriteTransaction()) return
   await db.transaction('rw', db.warnings, async () => {
     const known = await db.warnings.filter((item) => !item.read && item.type === error.warning && item.taskId === error.taskId && item.message === error.message).first()
     if (!known) await warn(error.warning, error.message, { taskId: error.taskId })
@@ -778,7 +780,7 @@ export async function confirmAssemblyPlan(planId: string, approvedMoves?: string
       await audit('confirm', 'assembly', planId, preview.expected.length ? 'План подтверждён под ожидаемый выпуск' : 'План подтверждён, сток зарезервирован', plan.isDemo)
     })
   } catch (error) {
-    if (error instanceof ReservationPlanError) await recordReservationWarning(error)
+    await recordReservationWarning(error)
     throw error
   }
 }
@@ -892,7 +894,7 @@ export async function updateAssemblyTask(taskId: string, input: AssemblyTaskEdit
         `Создано задание «${name}» на остаток ${remainder} наб. после изменения задания «${task.name}»${preview.expected.length ? ' · резерв под ожидаемый выпуск' : ''}`, task.isDemo)
     })
   } catch (error) {
-    if (error instanceof ReservationPlanError) await recordReservationWarning(error)
+    await recordReservationWarning(error)
     throw error
   }
 }

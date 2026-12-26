@@ -93,21 +93,28 @@ function ServerDataSubscription({ children, localRole }: { children: ReactNode; 
       setSnapshot(undefined)
       return
     }
-    let sequence = 0
-    const refresh = () => {
-      const current = ++sequence
-      void readServerSnapshot().then(async value => {
-        if (current !== sequence) return
+    let activeRequest: AbortController | undefined
+    let stopped = false
+    let queued = false
+    const refresh = async () => {
+      if (activeRequest || stopped) return
+      const request = new AbortController()
+      activeRequest = request
+      const timeout = window.setTimeout(() => request.abort(), 20_000)
+      queued = false
+      try {
+        const value = await readServerSnapshot(request.signal)
+        if (stopped) return
         // После входа администратора в беспарольном режиме роль на сервере
         // подтверждает выбранную роль; иначе просим войти заново.
         if (passwordless && localRole) {
           if (value.role !== localRole) {
             try {
-              await loginServer(localRole)
-              if (current === sequence) window.dispatchEvent(new Event(storageChanged))
+              await loginServer(localRole, undefined, request.signal)
+              queued = true
               return
             } catch {
-              logoutLocal()
+              if (!stopped) logoutLocal()
               return
             }
           }
@@ -115,24 +122,33 @@ function ServerDataSubscription({ children, localRole }: { children: ReactNode; 
         setSnapshot(value)
         setNeedsLogin(false)
         setError('')
-      }).catch(reason => {
-        if (current !== sequence) return
+      } catch (reason) {
+        if (stopped) return
         if (!passwordless && reason instanceof ServerError && reason.status === 401) {
           setSnapshot(undefined)
           setNeedsLogin(true)
         } else {
           setError(reason instanceof ServerError ? reason.message : 'Нет связи с сервером. Попробуйте снова.')
         }
-      })
+      } finally {
+        window.clearTimeout(timeout)
+        activeRequest = undefined
+        if (queued) void refresh()
+      }
     }
-    window.addEventListener(storageChanged, refresh)
-    window.addEventListener('focus', refresh)
-    const timer = window.setInterval(() => { if (!needsLogin) refresh() }, 5000)
-    if (!needsLogin && !(gatedLocally && !localRole)) refresh()
+    const requestRefresh = () => {
+      if (activeRequest) queued = true
+      else void refresh()
+    }
+    window.addEventListener(storageChanged, requestRefresh)
+    window.addEventListener('focus', requestRefresh)
+    const timer = window.setInterval(() => { if (!needsLogin) void refresh() }, 5000)
+    if (!needsLogin) void refresh()
     return () => {
-      sequence++
-      window.removeEventListener(storageChanged, refresh)
-      window.removeEventListener('focus', refresh)
+      stopped = true
+      activeRequest?.abort()
+      window.removeEventListener(storageChanged, requestRefresh)
+      window.removeEventListener('focus', requestRefresh)
       window.clearInterval(timer)
     }
   }, [gatedLocally, localRole, needsLogin, passwordless])

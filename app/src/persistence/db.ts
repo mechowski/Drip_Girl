@@ -375,6 +375,10 @@ export async function importBackup(input: unknown): Promise<void> {
   })
 }
 
+export function hasOuterWriteTransaction() {
+  return false
+}
+
 export async function resetAppData(): Promise<void> {
   await db.transaction('rw', db.tables, async () => {
     for (const table of db.tables) {

@@ -134,7 +134,8 @@ describe('Импорт и последняя рабочая версия', () =>
 
   it('применяет актуальные позиции таблицы и сохраняет удаление состава после обновления', async () => {
     const connection = { ...standardSheets, selectedSheets: ['×16::1'] }
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(csv(4))))
+    let names = ['Утренний', 'Вечерний']
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(csv(4, names))))
     await refreshPublicSheets(connection, null)
     const [edited, removed] = await db.importedCompositions.orderBy('id').toArray()
     const items = edited.items.map((item, index) => index === 0 ? { ...item, coffeeName: 'Правильный лот' } : item)
@@ -147,6 +148,15 @@ describe('Импорт и последняя рабочая версия', () =>
     expect(refreshed?.items.map((item) => item.coffeeName)).toEqual(['Лот 1', 'Лот 2', 'Лот 3', 'Лот 4'])
     expect(await db.importedCompositions.get(removed.id)).toMatchObject({ removed: true, enabled: false })
     expect(await db.importedCompositions.count()).toBe(2)
+    names = [edited.name]
+    const partial = (await db.sheetConnections.get(connection.id))!
+    await refreshPublicSheets(partial, partial)
+    expect(await db.importedCompositions.get(removed.id)).toMatchObject({ removed: true, enabled: false })
+    names = ['Утренний', 'Вечерний']
+    const restored = (await db.sheetConnections.get(connection.id))!
+    await refreshPublicSheets(restored, restored)
+    expect(await db.importedCompositions.toArray()).toHaveLength(2)
+    expect(await db.importedCompositions.get(removed.id)).toMatchObject({ removed: true, enabled: false })
   })
 
   it('подставляет уникальные товары при фоновом обновлении, предупреждает о невыбранной позиции и закрывает предупреждение после выбора', async () => {

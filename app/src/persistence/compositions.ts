@@ -268,7 +268,8 @@ export async function saveImportedCompositions(connectionId: string, composition
     const resolved = merged.map((composition) => composition.removed
       ? composition
       : autoPickCompositionLinks(composition, settings?.moySkladCatalog, settings?.moySkladExcludedProducts))
-    const removed = old.filter((item) => unused.has(item.id) && (!options.retainOtherSheets || compositions.some((composition) => sameSheet(item, composition))))
+    const removed = old.filter((item) => (options.replaceSource || !item.removed) && unused.has(item.id) &&
+      (!options.retainOtherSheets || compositions.some((composition) => sameSheet(item, composition))))
     await db.importedCompositions.bulkDelete(removed.map((item) => item.id))
     await db.importedCompositions.bulkPut(resolved)
     const removedIds = new Set(removed.map((item) => item.id))

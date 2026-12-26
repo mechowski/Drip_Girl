@@ -102,6 +102,10 @@ export function createPostgresStore(pool, names) {
       return useTransaction(client, true, operation, isAdmin)
     },
     hasAdminSession: () => transactions.getStore()?.isAdmin === true,
+    hasOuterWriteTransaction() {
+      const scope = transactions.getStore()
+      return scope?.pool === pool && scope.writable
+    },
     async transaction(mode, ...args) {
       const operation = args.at(-1)
       const writable = mode === 'rw'

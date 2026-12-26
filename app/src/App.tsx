@@ -36,6 +36,7 @@ const managementNavigation = [
   { to: '/admin', label: 'Админка', icon: ShieldCheck, adminOnly: true },
 ]
 const mobileNavigation = [...productionNavigation]
+const browserThemeKey = 'drip-girl-theme'
 
 // Старые закладки производства и корня ведут на «Сегодня» с окном
 // «Производство дрипов» и нужным вложенным диалогом.
@@ -71,17 +72,26 @@ function LegacyCalendarRedirect() {
 
 function Shell() {
   const data = useAppData(); const location = useLocation(); const navigate = useNavigate(); const { unlocked, loggingOut, logout } = useAdmin()
+  const isServer = serverMode()
+  const [browserTheme, setBrowserTheme] = useState(() => {
+    if (!isServer) return undefined
+    try {
+      const saved = localStorage.getItem(browserThemeKey)
+      return saved === 'light' || saved === 'dark' ? saved : undefined
+    } catch { return undefined }
+  })
+  const currentTheme = browserTheme ?? data.settings.theme
   const [mobileMenu, setMobileMenu] = useState(false)
   const unread = unlocked ? data.warnings.filter((item) => !item.read).length : 0
   const visibleManagement = managementNavigation.filter((item) => unlocked || !item.adminOnly)
   const activeSection = productionNavigation.find((item) => item.to === location.pathname)
   const activePage = activeSection ?? visibleManagement.find((item) => item.to === location.pathname)
   const inMobileMenu = !!activePage && !mobileNavigation.some((item) => item.to === activePage.to)
-  useEffect(() => { document.documentElement.classList.toggle('dark', data.settings.theme === 'dark'); document.documentElement.style.colorScheme = data.settings.theme }, [data.settings.theme])
+  useEffect(() => { document.documentElement.classList.toggle('dark', currentTheme === 'dark'); document.documentElement.style.colorScheme = currentTheme }, [currentTheme])
   useSheetRefresh(data.sheetConnections)
   useMoySkladRefresh()
   const toggleTheme = () => {
-    const theme = data.settings.theme === 'dark' ? 'light' : 'dark'
+    const theme = currentTheme === 'dark' ? 'light' : 'dark'
     const style = document.createElement('style')
     style.append(document.createTextNode('*,*::before,*::after{transition:none !important}'))
     document.head.append(style)
@@ -89,6 +99,11 @@ function Shell() {
     document.documentElement.style.colorScheme = theme
     void document.body.offsetHeight
     requestAnimationFrame(() => requestAnimationFrame(() => style.remove()))
+    if (isServer) {
+      setBrowserTheme(theme)
+      try { localStorage.setItem(browserThemeKey, theme) } catch { /* Выбор действует до выхода или перезагрузки. */ }
+      return
+    }
     void updateSettings({ theme }).catch(() => {
       document.documentElement.classList.toggle('dark', data.settings.theme === 'dark')
       document.documentElement.style.colorScheme = data.settings.theme
@@ -112,7 +127,7 @@ function Shell() {
         <button className="brand mobile-brand" type="button" onClick={() => navigate('/today')}><span className="brand-mark"><Coffee size={19} aria-hidden="true" /></span><strong>Дриповщица</strong></button>
         <div className="topbar-context">{activePage && <><span>{activeSection ? 'Рабочая смена' : 'Управление'}</span><ChevronRight size={14} aria-hidden="true" /><strong>{activePage.label}</strong></>}</div>
         <div className="topbar-actions">
-          <button className="icon-button topbar-icon" type="button" disabled={data.loading} onClick={toggleTheme} aria-label={data.settings.theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}>{data.settings.theme === 'dark' ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}</button>
+          <button className="icon-button topbar-icon" type="button" disabled={data.loading} onClick={toggleTheme} aria-label={currentTheme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}>{currentTheme === 'dark' ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}</button>
           {unlocked && <WarningsDropdown key={location.key} warnings={data.warnings} unread={unread} />}
         </div>
         <div className="topbar-role">

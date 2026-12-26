@@ -17,3 +17,7 @@ export function configureStore(pool) {
 export function hasAdminSession() {
   return db.hasAdminSession()
 }
+
+export function hasOuterWriteTransaction() {
+  return db.hasOuterWriteTransaction()
+}
