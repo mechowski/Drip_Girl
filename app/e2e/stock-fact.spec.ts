@@ -77,7 +77,7 @@ test('вводит факт в цеху, считает дальний скла�
   await expect(page.getByText('Факт в цеху сохранён')).toBeVisible()
   await expect(row.locator('td[data-label="Кол-во дальний"]')).toHaveText('5 шт.')
   await expect(row.locator('td[data-label="Итого на утро"]')).toHaveText('19 шт.')
-  expect(updates[0]).toEqual([products[0].id, { workshopQuantity: 14 }])
+  expect(updates[0]).toEqual([products[0].id, { workshopQuantity: 14 }, {}])
 
   await page.getByRole('button', { name: 'Открыть карточку товара: Набор дрипов Кения Кайнамуи' }).click()
   const dialog = page.getByRole('dialog', { name: 'Набор дрипов Кения Кайнамуи' })
@@ -92,7 +92,7 @@ test('вводит факт в цеху, считает дальний скла�
   expect((await saved).postDataJSON()).toEqual([products[0].id, {
     workshopQuantity: 14, workshopDate: '2026-12-06', workshopAddress: 'A2',
     warehouseDate: '2026-12-07', warehouseAddress: 'EA4',
-  }])
+  }, { workshopQuantity: 14 }])
   await expect(dialog).toHaveCount(0)
   await expect(row.locator('td[data-label="Дата · цех"]')).toHaveText('06.12.2026')
   await expect(row.locator('td[data-label="Адрес · цех"]')).toHaveText('A2')

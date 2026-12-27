@@ -137,7 +137,10 @@ export const rowSchemas = {
     ...created, entityType: z.enum(['inventory', 'report', 'production']), entityId: id,
     previousValue: z.number(), newValue: z.number(), reason: label, author: label.optional(), comment: text.optional(),
   }),
-  auditEvents: z.looseObject({ ...created, action: label, entityType: label, entityId: id, description: label }),
+  auditEvents: z.looseObject({
+    ...created, action: label, entityType: label, entityId: id, description: label,
+    actor: z.object({ role: z.enum(['operator', 'admin']), sessionId: z.uuid().optional() }).optional(),
+  }),
   settings: z.looseObject({
     id: z.literal('settings'), schemaVersion: positiveCount, theme: z.enum(['light', 'dark']), adminPassword: text, updatedAt: timestamp, moySkladSyncedAt: timestamp.optional(), moySkladSnapshotId: id.optional(), moySkladSources: moySkladSourcesSchema.optional(), moySkladCatalog: moySkladCatalogSchema.optional(), moySkladUnitsPerItem: moySkladUnitsSchema.optional(), moySkladSkuSnapshot: moySkladSkuSnapshotSchema.optional(), moySkladExcludedProducts: moySkladExcludedSchema.optional(), stockFacts: stockFactsSchema.optional(),
     formats: z.array(z.looseObject({ id: formatId, name: label, coefficient, unit: z.literal('шт.') })).length(4)

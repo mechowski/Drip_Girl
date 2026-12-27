@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { hasAdminSession } from '@/domain/adminSession'
 import { formatNumber, nowIso, uid } from '@/domain/calculations'
-import { assemblyStock, moySkladStockScope } from '@/domain/moySkladAssemblyStock'
+import { assemblyStock, moySkladStockScope, stockConflicts } from '@/domain/moySkladAssemblyStock'
 import { moySkladAppliedQuantity, moySkladPostedQuantity } from '@/domain/moySkladPosting'
 import type { AppSettings, AssemblyTask, MoySkladSkuSnapshot } from '@/domain/types'
 import { db } from './db'
@@ -79,8 +79,10 @@ export async function acceptMoySkladSkuSnapshot(input: MoySkladSkuSnapshot, prev
     const settings = { ...data.settings, moySkladSkuSnapshot: { ...snapshot, scope }, updatedAt: nowIso() }
     const previousPools = data.inventory.filter(lot => lot.moySkladSkuPool)
     if (previousPools.length) {
-      const next = new Map(assemblyStock({ ...data, settings }).filter(lot => lot.moySkladSkuPool).map(lot => [lot.id, lot]))
+      const conflicts = stockConflicts({ ...data, settings })
+      const next = new Map(assemblyStock({ ...data, settings }, conflicts).filter(lot => lot.moySkladSkuPool).map(lot => [lot.id, lot]))
       const deficits = previousPools.flatMap(lot => {
+        if (conflicts.has(lot.moySkladProductId ?? '')) return []
         const quantity = next.get(lot.id)?.quantity ?? 0
         return quantity < lot.reserved
           ? [`${lot.coffeeName}: остаток ${formatNumber(quantity)} шт. меньше резерва ${formatNumber(lot.reserved)} шт.`]
@@ -88,6 +90,7 @@ export async function acceptMoySkladSkuSnapshot(input: MoySkladSkuSnapshot, prev
       })
       if (deficits.length) throw new MoySkladSnapshotRejected(`Снимок МоегоСклада не покрывает активный резерв сборки: ${deficits.join('; ')}`)
       for (const lot of previousPools) {
+        if (conflicts.has(lot.moySkladProductId ?? '')) continue
         const quantity = next.get(lot.id)?.quantity ?? 0
         if (quantity !== lot.quantity) await db.inventory.update(lot.id, { quantity })
       }

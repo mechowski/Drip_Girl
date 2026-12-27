@@ -710,7 +710,7 @@ test('04 · даты в «Факте», «Остатках на дату и об
   await card.getByRole('button', { name: 'Сохранить карточку', exact: true }).click()
   await expect(card).toHaveCount(0)
   await expect.poll(() => stockUpdates.length).toBe(1)
-  expect(stockUpdates[0]).toEqual([setsProduct.id, { workshopDate: '2026-12-06', warehouseDate: '2026-12-07' }])
+  expect(stockUpdates[0]).toEqual([setsProduct.id, { workshopDate: '2026-12-06', warehouseDate: '2026-12-07' }, {}])
   await expect(row.locator('td[data-label="Дата · цех"]')).toHaveText('06.12.2026')
   await expect(row.locator('td[data-label="Дата · дальний"]')).toHaveText('07.12.2026')
 
@@ -1544,4 +1544,18 @@ test('Очередь и журнал · роль, форматы и доступ
   await expect(page.getByRole('button', { name: 'Фильтры · 1' })).toBeVisible()
   await page.getByRole('button', { name: 'Сбросить фильтры' }).click()
   await expect(page.locator('.stock-pool')).toHaveCount(4)
+})
+
+test('ответ дольше интервала опроса открывает смену без параллельного запроса', async ({ page }) => {
+  await serveServerShell(page, ['/today'])
+  let requests = 0
+  await page.route('**/api/repository/snapshot', async route => {
+    requests++
+    await new Promise(resolve => setTimeout(resolve, 5600))
+    await route.fulfill({ json: emptySnapshot(DEFAULT_SETTINGS) })
+  })
+  await page.goto('/today')
+  await expect(page.getByText('Подключение к серверу…')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Сегодня', exact: true })).toBeVisible({ timeout: 9000 })
+  expect(requests).toBe(1)
 })

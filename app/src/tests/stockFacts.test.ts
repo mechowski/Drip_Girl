@@ -45,6 +45,16 @@ describe('факт по товарам', () => {
     expect(() => normalizeStockFact(null)).toThrow('данные карточки')
   })
 
+  it('объединяет независимые поля и отклоняет конфликт в одном поле', async () => {
+    const id = await testCatalogProduct('Тест', 'sets')
+    const original = { workshopAddress: 'А', workshopQuantity: 5 }
+    await updateStockFact(id, original)
+    await updateStockFact(id, { ...original, workshopAddress: 'Б' }, original)
+    await updateStockFact(id, { ...original, workshopQuantity: 7 }, original)
+    await expect(updateStockFact(id, { ...original, workshopQuantity: 9 }, original)).rejects.toThrow('уже изменили')
+    expect((await db.settings.get('settings'))?.stockFacts?.[id]).toEqual({ workshopAddress: 'Б', workshopQuantity: 7 })
+  })
+
   it('сохраняет и очищает карточку в настройках и резервной копии', async () => {
     const productId = await testCatalogProduct('Набор дрипов Кения Кайнамуи', 'sets')
     await updateStockFact(productId, {

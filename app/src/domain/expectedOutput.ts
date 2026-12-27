@@ -69,7 +69,7 @@ export function previewAssemblyReservation(tasks: AssemblyTask[], data: OutputDa
   }
   // Старые задания без товара МС получают товар ожидаемой партии только
   // для расчёта и только при однозначном совпадении по названию кофе.
-  const resolvedTasks = tasks.map((task) => {
+  const resolvedTasks = [...tasks].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)).map((task) => {
     let changed = false
     const compositionSnapshot = task.compositionSnapshot.map((item) => {
       if (item.moySkladProductId) return item

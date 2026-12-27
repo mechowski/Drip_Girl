@@ -285,7 +285,12 @@ export function validateBackup(input: unknown): BackupData {
   for (const entry of backup.data.reservations as StockReservation[]) {
     if (entry.status !== 'active') continue
     if (!stock.has(entry.inventoryLotId)) throw new Error('В копии есть активный резерв для отсутствующей партии')
-    if (!tasks.has(entry.assemblyTaskId)) throw new Error('В копии есть активный резерв для отсутствующего задания сборки')
+    const task = tasks.get(entry.assemblyTaskId)
+    if (!task) throw new Error('В копии нарушена связь активного резерва для отсутствующего задания сборки')
+    if (task.compositionId !== entry.compositionId ||
+      (entry.compositionItemId && !task.compositionSnapshot.some(item => item.id === entry.compositionItemId))) {
+      throw new Error('В копии нарушена связь активного резерва с заданием или позицией состава')
+    }
     const balance = entry.quantity - entry.consumedQuantity
     reserved.set(entry.inventoryLotId, (reserved.get(entry.inventoryLotId) ?? 0) + balance)
   }
@@ -387,4 +392,8 @@ export async function resetAppData(): Promise<void> {
     }
     await db.settings.add(DEFAULT_SETTINGS)
   })
+}
+
+export function assemblyReportsForDate(date: string) {
+  return db.assemblyReports.filter(row => row.productionDate === date && !row.isDemo).toArray()
 }

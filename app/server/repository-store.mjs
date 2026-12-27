@@ -21,3 +21,7 @@ export function hasAdminSession() {
 export function hasOuterWriteTransaction() {
   return db.hasOuterWriteTransaction()
 }
+
+export function assemblyReportsForDate(date) {
+  return db.assemblyReportsForDate(date)
+}

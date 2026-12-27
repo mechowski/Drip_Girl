@@ -35,8 +35,36 @@ export function isMoySkladSnapshotOverdue(fetchedAt: string, now = Date.now()) {
   return now - Date.parse(fetchedAt) >= 2 * 60 * 60 * 1000
 }
 
-export function assemblyStock(data: StockData) {
-  const batches = data.inventory.filter(lot => !lot.moySkladSkuPool)
+export function stockConflicts(data: StockData) {
+  const conflicts = new Map<string, string>()
+  if (moySkladStockSnapshotState(data.settings) !== 'ok') return conflicts
+  const remaining = new Map<string, number>()
+  for (const batch of data.inventory) {
+    if (batch.isDemo || batch.moySkladSkuPool || batch.moySkladKey) continue
+    const key = batch.productionEntryId ?? batch.productionTaskId + '/' + batch.manufacturedAt
+    remaining.set(key, (remaining.get(key) ?? 0) + batch.quantity)
+  }
+  const lots = new Map(data.lots.map(lot => [lot.id, lot]))
+  const posted = new Map<string, number>()
+  const physical = new Map(data.settings.moySkladSkuSnapshot!.rows.map(row => [row.id, row.quantity]))
+  for (const entry of data.productionEntries) {
+    const lot = lots.get(entry.lotId)
+    const id = lot?.moySkladProductId
+    if (!id || entry.isDemo) continue
+    const legacy = entry.taskId + '/' + entry.createdAt
+    const left = (remaining.get(entry.id) ?? 0) + (remaining.get(legacy) ?? 0)
+    const quantity = (posted.get(id) ?? 0) + Math.min(left, moySkladAppliedQuantity(entry))
+    posted.set(id, quantity)
+    const stock = physical.get(id)
+    if (stock != null && quantity > 0 && stock < quantity) {
+      conflicts.set(id, `«${lot.name}» — в МоёмСкладе ${stock} шт., в проведённых партиях ${quantity} шт. Сверьте остатки перед новым резервом.`)
+    }
+  }
+  return conflicts
+}
+
+export function assemblyStock(data: StockData, conflicts = stockConflicts(data)) {
+  const batches = data.inventory.filter(lot => !lot.moySkladSkuPool && !conflicts.has(lot.moySkladProductId ?? ''))
   const { moySkladSkuSnapshot: snapshot, moySkladCatalog: catalog, moySkladSources: sources } = data.settings
   if (!snapshot || snapshot.scope !== moySkladStockScope(data.settings)) return batches
   const warehouseCategories = (['drips', 'smols'] as const).filter(category => {
@@ -85,7 +113,7 @@ export function assemblyStock(data: StockData) {
 
   for (const product of catalog?.products ?? []) {
     const physical = quantities.get(product.id)
-    if (physical == null || !warehouseCategories.some(category => product.categories.includes(category))) continue
+    if (conflicts.has(product.id) || physical == null || !warehouseCategories.some(category => product.categories.includes(category))) continue
     const id = `moysklad-sku:${product.id}`
     const old = byBatch.get(id)
     const quantity = Math.max(0, physical + (movements.get(product.id) ?? 0))

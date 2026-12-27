@@ -70,6 +70,12 @@ export function compositionItemIdentity(item: Pick<CompositionItem, 'moySkladPro
   return item.moySkladProductId ? `product:${item.moySkladProductId}` : `name:${exactCoffeeKey(item.country, item.coffeeName)}`
 }
 
+export function checkDistinctProducts(kind: string, items: CompositionItem[]) {
+  if (!['subscription', 'x16', 'x30'].includes(kind)) return
+  const ids = items.flatMap(item => item.moySkladProductId ? [item.moySkladProductId] : [])
+  if (new Set(ids).size !== ids.length) throw new Error('Для этого набора выберите разные товары МоегоСклада')
+}
+
 export function validateManualComposition(name: string, kind: ManualComposition['kind'], items: CompositionItem[]): void {
   if (!name.trim()) throw new Error('Укажите название набора')
   const error = validateCompositionItems(items)

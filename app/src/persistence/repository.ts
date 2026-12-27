@@ -1,38 +1,27 @@
 import { moySkladCatalogSchema, moySkladExcludedSchema, moySkladSourcesSchema, moySkladUnitsSchema, stockFactsSchema } from './backupSchema'
 import { addDays, format } from 'date-fns'
-import { formatDateRu } from '@/domain/dateFormat'
-import { db, hasOuterWriteTransaction, tableNames } from './db'
-import { consumeReservedInventory, releaseExpectedReservations, reportAgainstExpected, reserveInventory, restoreExpectedDeduction, settleExpectedReservations } from './stockReservations'
-import { assemblyStock } from '@/domain/moySkladAssemblyStock'
+import { db, tableNames } from './db'
 import { readAppSnapshot } from './snapshot'
 import { autoPickCompositionLinks, syncMatchingWarnings } from './compositions'
-import { fitsExpectedReservations, previewAssemblyReservation } from '@/domain/expectedOutput'
+import { fitsExpectedReservations } from '@/domain/expectedOutput'
 import { hasAdminSession } from '@/domain/adminSession'
-import { assemblyParticipantIds, assemblyParticipantNames, type ShiftCloseDecision } from '@/domain/assemblyReports'
+import { type ShiftCloseDecision } from '@/domain/assemblyReports'
 import { summarizeAssemblyDay } from '@/domain/shiftReport'
-export { addManualComposition, saveImportedCompositions, toggleComposition, updateManualComposition } from './compositions'
-import { available, buildProductionTasks, coffeeDiscrepancy, coffeeKey, compareStockFifo, describeShortage, isPrivateLabel, kilograms, lotHasProductionActivity, matchesTaskAllocation, needsStockReassignment, normalizeCoffeeName, plannedOutput, plannedTaskSchedule, productionScheduleWarning, productionTaskKey, purposesForFormat, remainingCoffee, sameSchedule, splitProductionReceipt, uid, validateAllocations } from '@/domain/calculations'
+import { buildProductionTasks, kilograms, lotHasProductionActivity, matchesTaskAllocation, normalizeCoffeeName, plannedOutput, plannedTaskSchedule, productionScheduleWarning, productionTaskKey, purposesForFormat, remainingCoffee, sameSchedule, uid, validateAllocations } from '@/domain/calculations'
 import { moySkladSetName } from '@/domain/compositions'
 import { assertDegassingDays, isCalendarDate, parseCalendarSource, scheduleDegassing } from '@/domain/calendar'
-import { assertAllowedAssemblyReportDate, workshopToday } from '@/domain/workshopDay'
-import { DEFAULT_SETTINGS, SCHEMA_VERSION, type AppSettings, type AssemblyTask, type CalendarSource, type CoffeeLot, type DailyReport, type AssemblyReport, type CompositionItem, type Employee, type FormatId, type ImportedComposition, type InventoryLot, type LotAllocation, type ManualComposition, type MoySkladProduct, type ProductionEntry, type ProductionTask, type StockFact } from '@/domain/types'
+import { SCHEMA_VERSION, type AppSettings, type AssemblyTask, type CalendarSource, type CoffeeLot, type DailyReport, type AssemblyReport, type CompositionItem, type Employee, type FormatId, type ImportedComposition, type InventoryLot, type LotAllocation, type ManualComposition, type MoySkladProduct, type ProductionTask, type StockFact } from '@/domain/types'
 import { normalizeStockFact, stockFactIsEmpty } from '@/domain/stockFacts'
 import { purposeLabeler, purposeUsage, validatePurposeName, type PurposeUsage } from '@/domain/purposes'
+import { allTables, today, audit, warn, getSettings } from './repositoryShared'
+import { produce } from './production'
 
-const allTables = () => db.tables
-const today = () => workshopToday()
-
-async function audit(action: string, entityType: string, entityId: string, description: string, isDemo = false) {
-  await db.auditEvents.add({ id: uid(), action, entityType, entityId, description, createdAt: new Date().toISOString(), isDemo })
-}
-
-async function warn(type: import('@/domain/types').WarningType, message: string, ids: { lotId?: string; taskId?: string; reportId?: string } = {}, isDemo = false) {
-  await db.warnings.add({ id: uid(), type, message, read: false, createdAt: new Date().toISOString(), ...ids, isDemo })
-}
-
-export async function getSettings(): Promise<AppSettings> {
-  return (await db.settings.get('settings')) ?? DEFAULT_SETTINGS
-}
+export { addManualComposition, saveImportedCompositions, toggleComposition, updateManualComposition } from './compositions'
+export { getSettings } from './repositoryShared'
+export { correctAssemblyReport, reportAssembly } from './assemblyFacts'
+export { adjustInventory, reassignInventory } from './inventory'
+export { createAssemblyPlan, recordReservationWarning, confirmAssemblyPlan, type AssemblyTaskEditInput, type AssemblyTaskEditApproval, updateAssemblyTask, cancelAssemblyTask } from './assemblyPlans'
+export { produce, writeOffProduction } from './production'
 
 export async function setMoySkladDripExcluded(productId: string, excluded: boolean) {
   if (typeof excluded !== 'boolean' || !moySkladExcludedSchema.safeParse([productId]).success) {
@@ -51,7 +40,7 @@ export async function setMoySkladDripExcluded(productId: string, excluded: boole
   })
 }
 
-export async function updateStockFact(productId: string, input: unknown) {
+export async function updateStockFact(productId: string, input: unknown, original?: StockFact) {
   if (typeof productId !== 'string' || !productId.trim()) throw new Error('Укажите товар')
   const id = productId.trim()
   const fact: StockFact = normalizeStockFact(input)
@@ -60,6 +49,17 @@ export async function updateStockFact(productId: string, input: unknown) {
     const product = settings.moySkladCatalog?.products.find(row => row.id === id)
     if (!product) throw new Error('Товар отсутствует в словаре МоегоСклада')
     const facts = { ...(settings.stockFacts ?? {}) }
+    if (original !== undefined) {
+      const base = normalizeStockFact(original)
+      const current = facts[id] ?? {}
+      const fields = new Set([...Object.keys(base), ...Object.keys(current), ...Object.keys(fact)] as (keyof StockFact)[])
+      for (const field of fields) {
+        if (current[field] === base[field] || current[field] === fact[field]) continue
+        if (fact[field] !== base[field]) throw new Error('Это поле уже изменили. Откройте карточку заново и проверьте данные.')
+        if (current[field] === undefined) delete fact[field]
+        else Object.assign(fact, { [field]: current[field] })
+      }
+    }
     const next = stockFactIsEmpty(fact) ? undefined : fact
     if (JSON.stringify(facts[id] ?? null) === JSON.stringify(next ?? null)) return
     if (next) facts[id] = next
@@ -343,7 +343,8 @@ export async function updateLot(lotId: string, input: Pick<NewLotInput, 'country
           ...schedule, approved, status, inBU: old?.inBU ?? false, responsibleId: lot.responsibleId, isDemo: lot.isDemo,
         }
         const claims = expectedRows.filter((row) => row.productionTaskId === (old?.id ?? task.id))
-        if (claims.length && !fitsExpectedReservations(nextTask, settings, allocations, taskEntries, claims)) {
+        if (claims.length && (!old || nextTask.plannedDate > old.plannedDate || !nextTask.approved ||
+          (nextTask.scheduleDecision === 'bu' && !nextTask.inBU) || !fitsExpectedReservations(nextTask, settings, allocations, taskEntries, claims))) {
           const names = [...new Set(claims.map((claim) => assemblyNames.get(claim.assemblyTaskId) ?? 'Задание сборки'))]
           throw new Error(`Подтверждённые ожидаемые резервы сборки не выполняются: ${names.map((name) => `«${name}»`).join(', ')} по задаче «${taskTitle(nextTask)}». Сначала пересмотрите резерв или измените раскладку.`)
         }
@@ -418,6 +419,9 @@ async function rescheduleProductionTask(task: ProductionTask, lot: CoffeeLot, al
   }
   if (schedule.readyDate === task.readyDate && schedule.plannedDate === task.plannedDate && schedule.buDate === task.buDate && schedule.scheduleDecision === task.scheduleDecision) return
   const approved = schedule.scheduleDecision === 'none'
+  if ((!approved || schedule.plannedDate > task.plannedDate) && await db.expectedReservations.where('productionTaskId').equals(task.id).first()) {
+    throw new Error('Сначала пересмотрите ожидаемый резерв сборки перед переносом выпуска')
+  }
   await db.productionTasks.update(task.id, { ...schedule, approved })
   await readScheduleWarnings(task.id, ['calendar', 'bu'])
   await warnAboutSchedule(lot, { ...task, ...schedule, approved }, settings)
@@ -503,572 +507,6 @@ export async function markBU(taskId: string) {
   })
 }
 
-export async function produce(taskId: string, quantity: number, responsibleId: string, comment = '', isDemo = false) {
-  if (!Number.isSafeInteger(quantity) || quantity <= 0) throw new Error('Количество должно быть целым положительным числом')
-  return db.transaction('rw', allTables(), async () => {
-    const task = await db.productionTasks.get(taskId)
-    if (!task || task.status !== 'open') throw new Error('Задача недоступна')
-    if (!task.approved) throw new Error('Сначала подтвердите производственную дату')
-    if (task.scheduleDecision === 'bu' && !task.inBU) throw new Error('Сначала отметьте, что кофе запакован в Б/у')
-    const currentDay = today()
-    if (task.plannedDate > currentDay) throw new Error('Задача ещё не доступна для выпуска')
-    const employee = await db.employees.get(responsibleId)
-    if (!employee?.active) throw new Error('Выберите активного ответственного')
-    const lot = await db.lots.get(task.lotId)
-    const settings = await getSettings()
-    const format = settings.formats.find((item) => item.id === task.formatId)
-    if (!lot || !format) throw new Error('Данные лота или формата повреждены')
-
-    const producedQuantity = task.producedQuantity + quantity
-    if (!Number.isSafeInteger(producedQuantity)) throw new Error('Слишком большое количество продукции')
-    const createdAt = new Date().toISOString()
-    const demo = isDemo || task.isDemo
-    const previousEntries = await db.productionEntries.where('taskId').equals(taskId).toArray()
-    const relevant = await db.allocations.where('lotId').equals(lot.id).filter((item) => matchesTaskAllocation(task, item)).toArray()
-    const coefficientSnapshot = task.coefficientSnapshot ?? previousEntries[0]?.coefficientSnapshot ?? format.coefficient
-    const purposeQuantities = task.purpose === undefined
-      ? splitProductionReceipt(quantity, relevant, coefficientSnapshot, task.producedQuantity, previousEntries)
-      : { [task.purpose]: quantity }
-    const entry: ProductionEntry = { id: uid(), taskId, lotId: lot.id, quantity, responsibleId, coefficientSnapshot: format.coefficient, purposeQuantities, productionDate: currentDay, createdAt, comment, isDemo: demo }
-    await db.productionEntries.add(entry)
-    for (const [purpose, part] of Object.entries(purposeQuantities)) {
-      const inventoryLot: InventoryLot = { id: uid(), sourceLotId: lot.id, moySkladProductId: lot.moySkladProductId, productionTaskId: taskId, productionEntryId: entry.id, country: lot.country, coffeeName: lot.name, formatId: task.formatId, purpose, shared: !isPrivateLabel(purpose), quantity: part, reserved: 0, manufacturedAt: createdAt, createdAt, inBU: task.inBU, isDemo: demo }
-      await db.inventory.add(inventoryLot)
-      await db.inventoryTransactions.add({ id: uid(), inventoryLotId: inventoryLot.id, type: 'receipt', quantity: part, previousQuantity: 0, newQuantity: part, author: `${employee.lastName} ${employee.firstName}`, createdAt, isDemo: demo })
-      await settleExpectedReservations(inventoryLot)
-    }
-    const entries = [...previousEntries, entry]
-    const changed = { ...task, producedQuantity, coefficientSnapshot, responsibleId }
-    const remainder = remainingCoffee(changed, format, entries)
-    const status: ProductionTask['status'] = producedQuantity >= task.plannedQuantity || remainder <= 1e-9 ? 'completed' : 'open'
-    await db.productionTasks.update(taskId, { producedQuantity, coefficientSnapshot, status, responsibleId })
-    if (coffeeDiscrepancy(changed, format, entries)) await warn('discrepancy', `${lot.country} / ${lot.name}: фактический расход превысил расчётный остаток`, { lotId: lot.id, taskId }, demo)
-    await audit('produce', 'production', taskId, `Изготовлено ${quantity} шт. (${format.name})`, demo)
-    return { task: { ...changed, status }, remainder, received: quantity }
-  })
-}
-
-export async function writeOffProduction(taskId: string, weightKg: number, reason: string) {
-  if (!Number.isFinite(weightKg) || weightKg <= 0 || !reason.trim()) throw new Error('Укажите положительный вес и причину списания')
-  await db.transaction('rw', allTables(), async () => {
-    const task = await db.productionTasks.get(taskId)
-    if (!task || task.status === 'cancelled') throw new Error('Задача не найдена или отменена')
-    const settings = await getSettings()
-    const format = settings.formats.find((item) => item.id === task.formatId)
-    if (!format) throw new Error('Формат задачи не найден')
-    const entries = await db.productionEntries.where('taskId').equals(taskId).toArray()
-    const remaining = remainingCoffee(task, format, entries)
-    if (weightKg > remaining + 1e-9) throw new Error('Нельзя списать больше расчётного остатка')
-    const deduction = Math.min(weightKg, remaining)
-    if (deduction <= 0) throw new Error('Остаток кофе уже исчерпан')
-    const writtenOffKg = task.writtenOffKg + deduction
-    const nextRemaining = remainingCoffee({ ...task, writtenOffKg }, format, entries)
-    const claims = await db.expectedReservations.where('productionTaskId').equals(taskId).toArray()
-    if (claims.length) {
-      const allocations = await db.allocations.where('lotId').equals(task.lotId).toArray()
-      if (!fitsExpectedReservations({ ...task, writtenOffKg }, settings, allocations, entries, claims)) {
-        throw new Error('После списания выпуска не хватит на подтверждённый резерв сборки')
-      }
-    }
-    const status = nextRemaining <= 1e-9 ? 'completed' : task.status
-    await db.productionTasks.update(taskId, { writtenOffKg, status })
-    await db.adjustments.add({ id: uid(), entityType: 'production', entityId: task.id, previousValue: remaining, newValue: nextRemaining, reason: reason.trim(), createdAt: new Date().toISOString(), isDemo: task.isDemo })
-    await audit('writeoff', 'production', taskId, `Списано ${deduction} кг: ${reason.trim()}`, task.isDemo)
-  })
-}
-
-export async function adjustInventory(inventoryLotId: string, newQuantity: number, reason: string, comment = '', expectedQuantity?: number, operation: 'adjust' | 'writeoff' = 'adjust') {
-  if (!Number.isSafeInteger(newQuantity) || newQuantity < 0 || !reason.trim()) throw new Error('Укажите неотрицательное целое количество и причину')
-  await db.transaction('rw', allTables(), async () => {
-    const lot = await db.inventory.get(inventoryLotId)
-    if (!lot || lot.moySkladSkuPool) throw new Error('Позиция локального стока не найдена')
-    if (expectedQuantity !== undefined && lot.quantity !== expectedQuantity) throw new Error('Остаток изменился. Проверьте текущее количество перед корректировкой')
-    if (newQuantity < lot.reserved) throw new Error('Количество меньше активного резерва')
-    if (newQuantity === lot.quantity) throw new Error('Количество не изменилось')
-    if (operation === 'writeoff' && newQuantity > lot.quantity) throw new Error('При списании количество должно уменьшаться')
-    await db.inventory.update(inventoryLotId, { quantity: newQuantity })
-    await db.inventoryTransactions.add({ id: uid(), inventoryLotId, type: operation, quantity: newQuantity - lot.quantity, previousQuantity: lot.quantity, newQuantity, reason, comment, author: 'Администратор', createdAt: new Date().toISOString(), isDemo: lot.isDemo })
-    await db.adjustments.add({ id: uid(), entityType: 'inventory', entityId: inventoryLotId, previousValue: lot.quantity, newValue: newQuantity, reason, comment, createdAt: new Date().toISOString(), isDemo: lot.isDemo })
-    await warn('adjustment', `${lot.country} / ${lot.coffeeName}: остаток изменён с ${lot.quantity} до ${newQuantity}`, { lotId: lot.sourceLotId }, lot.isDemo)
-    await audit(operation, 'inventory', inventoryLotId, `Корректировка: ${lot.quantity} → ${newQuantity}`, lot.isDemo)
-  })
-}
-
-export async function reassignInventory(inventoryLotId: string, purpose: string, quantity: number) {
-  if (!purpose.trim() || !Number.isSafeInteger(quantity) || quantity <= 0) throw new Error('Укажите назначение и положительное количество')
-  await db.transaction('rw', allTables(), async () => {
-    const lot = await db.inventory.get(inventoryLotId)
-    if (!lot || quantity > available(lot)) throw new Error('Недостаточно доступного остатка')
-    const settings = await getSettings()
-    if (!purposesForFormat(lot.formatId, settings.purposes).includes(purpose.trim())) throw new Error('Назначение недоступно для этого формата')
-    if (lot.moySkladKey || lot.moySkladSkuPool) throw new Error('Назначение внешнего остатка меняется в настройках сопоставления')
-    if (isPrivateLabel(lot.purpose)) throw new Error('Сток СТМ хранится отдельно и не переназначается')
-    if (lot.purpose === purpose.trim()) throw new Error('Назначение не изменилось')
-    await recordReassignment(lot, purpose.trim(), quantity, undefined, settings)
-  })
-}
-
-async function recordReassignment(lot: InventoryLot, purpose: string, quantity: number, taskId: string | undefined, settings: AppSettings): Promise<InventoryLot> {
-  if (quantity > available(lot)) throw new Error('Недостаточно доступного остатка для переназначения')
-  const entireLot = !lot.moySkladKey && quantity === lot.quantity
-  const destination = entireLot ? { ...lot, purpose } : { ...lot, id: uid(), purpose, quantity, reserved: 0, moySkladKey: undefined, moySkladBase: undefined }
-  const newQuantity = entireLot ? lot.quantity : lot.quantity - quantity
-  const label = purposeLabeler(settings.purposes)
-  const reason = `${label(lot.purpose)} → ${label(purpose)}`
-  const event = {
-    type: 'reassign' as const, reason, fromPurpose: lot.purpose, toPurpose: purpose, assemblyTaskId: taskId,
-    author: 'Администратор', createdAt: new Date().toISOString(), isDemo: lot.isDemo,
-  }
-  await db.inventory.update(lot.id, entireLot ? { purpose } : { quantity: newQuantity })
-  await db.inventoryTransactions.add({
-    ...event, id: uid(), inventoryLotId: lot.id, quantity: entireLot ? 0 : -quantity,
-    previousQuantity: lot.quantity, newQuantity, relatedInventoryLotId: entireLot ? undefined : destination.id,
-  })
-  if (!entireLot) {
-    await db.inventory.add(destination)
-    await db.inventoryTransactions.add({
-      ...event, id: uid(), inventoryLotId: destination.id, quantity, previousQuantity: 0,
-      newQuantity: quantity, relatedInventoryLotId: lot.id,
-    })
-  }
-  await audit('reassign', 'inventory', lot.id, `Переназначено ${quantity} шт. (${reason})`, lot.isDemo)
-  if (taskId) await warn('reassign', `${lot.country} / ${lot.coffeeName}: ${quantity} шт. переназначено (${reason})`, { lotId: lot.sourceLotId, taskId }, lot.isDemo)
-  return destination
-}
-
-// Единая проверка перед планом и изменением задания: у набора и каждой
-// позиции должен быть выбран товар Моего склада. Исключений для демо нет.
-function requireCompositionProductLinks(
-  composition: Pick<ManualComposition | ImportedComposition, 'name' | 'moySkladProductId' | 'items'>,
-  catalog: AppSettings['moySkladCatalog'],
-): string {
-  if (!composition.moySkladProductId) {
-    throw new Error(`Выберите товар Моего склада для готового набора «${composition.name}»`)
-  }
-  const missing = composition.items.find((item) => !item.moySkladProductId)
-  if (missing) {
-    throw new Error(`Выберите товар Моего склада для позиции «${missing.country} / ${missing.coffeeName}» состава «${composition.name}»`)
-  }
-  return moySkladSetName(composition, catalog) ?? composition.name
-}
-
-export async function createAssemblyPlan(entries: Array<{ composition: ManualComposition | ImportedComposition; quantity: number; comment?: string; jointAssembly?: boolean }>, date = today(), isDemo = false, replacePlanId?: string) {
-  if (!isCalendarDate(date)) throw new Error('Укажите корректную дату плана')
-  if (!entries.length) throw new Error('Добавьте хотя бы один состав в план')
-  if (entries.some((entry) => !Number.isSafeInteger(entry.quantity) || entry.quantity <= 0)) throw new Error('Количество наборов должно быть целым положительным числом')
-  const planId = replacePlanId ?? uid()
-  await db.transaction('rw', allTables(), async () => {
-    const productionDate = date
-    if (replacePlanId) {
-      const plan = await db.assemblyPlans.get(replacePlanId)
-      if (plan?.status !== 'draft') throw new Error('Только черновик можно пересчитать')
-      await db.assemblyTasks.where('planId').equals(planId).filter(({ status }) => status === 'pending').modify({ status: 'cancelled' })
-      await db.assemblyPlans.update(planId, { date: productionDate })
-    } else {
-      await db.assemblyPlans.add({ id: planId, date: productionDate, status: 'draft', createdAt: new Date().toISOString(), isDemo })
-    }
-    const { moySkladCatalog } = await getSettings()
-    for (const entry of entries) {
-      const table = 'sheetConnectionId' in entry.composition ? db.importedCompositions : db.manualCompositions
-      const composition = await table.get(entry.composition.id)
-      if (!composition?.enabled || ('removed' in composition && composition.removed)) throw new Error(`Состав «${entry.composition.name}» отключён или обновился. Добавьте актуальный состав`)
-      const name = requireCompositionProductLinks(composition, moySkladCatalog)
-      await db.assemblyTasks.add({ id: uid(), planId, compositionId: composition.id, compositionKind: composition.kind, moySkladProductId: composition.moySkladProductId, compositionSnapshot: composition.items, jointAssembly: entry.jointAssembly, name, plannedQuantity: entry.quantity, completedQuantity: 0, status: 'pending', productionDate, comment: entry.comment?.trim(), createdAt: new Date().toISOString(), isDemo: isDemo || Boolean(composition.isDemo) })
-    }
-    await audit(replacePlanId ? 'update' : 'create', 'assembly', planId, `План сборки: ${entries.length} заданий`, isDemo)
-  })
-  return planId
-}
-
-function itemMatchesLot(item: CompositionItem, lot: InventoryLot): boolean {
-  if (item.formatId !== lot.formatId) return false
-  if (item.moySkladProductId) return item.moySkladProductId === lot.moySkladProductId
-  return coffeeKey(item.country, item.coffeeName) === coffeeKey(lot.country, lot.coffeeName)
-}
-
-class ReservationPlanError extends Error {
-  readonly warning: 'unmatched' | 'shortage' | 'reassign'
-  readonly taskId?: string
-
-  constructor(warning: ReservationPlanError['warning'], message: string, taskId?: string) {
-    super(message)
-    this.warning = warning
-    this.taskId = taskId
-  }
-}
-
-async function reserveAssemblyTasks(tasks: AssemblyTask[], date: string, approvedMoves?: string, approvedExpected?: string, replacementFor?: string) {
-  // Согласование и предупреждения относятся к исходному заданию. Резерв записывается на новое.
-  const taskIndex = new Map(tasks.map((task) => [replacementFor ?? task.id, task]))
-  const candidates = replacementFor ? tasks.map(task => ({ ...task, id: replacementFor })) : tasks
-  const day = today()
-  const data = await readAppSnapshot()
-  const inventory = assemblyStock(data)
-  const preview = previewAssemblyReservation(candidates, { ...data, inventory }, date, day)
-  const issue = preview.shortages[0]
-  if (issue) throw new ReservationPlanError(issue.reason === 'unmatched' || issue.reason === 'ambiguous' ? 'unmatched' : 'shortage', describeShortage(issue), issue.demand.taskId)
-  if (preview.expected.length) {
-    if (!hasAdminSession()) throw new Error('Резерв под ожидаемый выпуск может подтвердить только администратор')
-    if (preview.approvalKey !== approvedExpected) throw new Error('Проверьте и подтвердите актуальное покрытие ожидаемым выпуском')
-  }
-  if (preview.physical.moves.length && preview.physical.approvalKey !== approvedMoves) {
-    throw new ReservationPlanError('reassign', 'Проверьте и подтвердите использование остатков другого назначения', preview.physical.moves[0].demand.taskId)
-  }
-  const createdAt = new Date().toISOString()
-  const settings = await getSettings()
-  const pools = new Map(preview.physical.allocations.filter(({ lot }) => lot.moySkladSkuPool).map(({ lot }) => [lot.id, lot]))
-  for (const { demand, lot } of preview.physical.allocations) {
-    if (!lot.moySkladSkuPool) continue
-    const task = demand.taskId ? taskIndex.get(demand.taskId) : undefined
-    if (task?.isDemo) throw new Error('В тестовой сборке нельзя резервировать рабочий остаток МоегоСклада')
-    if (!task?.moySkladProductId || task.compositionSnapshot.some(item => !item.moySkladProductId)) {
-      throw new Error(`Для сборки со стока МоегоСклада привяжите набор и все дрипы состава «${demand.name}»`)
-    }
-  }
-  if (pools.size) await db.inventory.bulkPut([...pools.values()])
-  for (const { demand, lot, quantity } of preview.physical.allocations) {
-    const task = demand.taskId && taskIndex.get(demand.taskId)
-    const current = await db.inventory.get(lot.id)
-    if (!task || !current || quantity > available(current)) throw new Error('Сток изменился. Пересчитайте план')
-    const stock = demand.purpose && needsStockReassignment(demand, current) ? await recordReassignment(current, demand.purpose, quantity, task.id, settings) : current
-    await reserveInventory(stock, task, demand.item.id, quantity, createdAt)
-  }
-  for (const { demand, lot, quantity } of preview.expected) {
-    const task = demand.taskId && taskIndex.get(demand.taskId)
-    if (!task) throw new Error('Задание сборки не найдено')
-    await db.expectedReservations.add({
-      id: uid(), assemblyTaskId: task.id, compositionItemId: demand.item.id, productionTaskId: lot.productionTaskId,
-      purpose: lot.purpose, quantity, reported: [], createdAt, isDemo: task.isDemo,
-    })
-  }
-  return preview
-}
-
-export async function recordReservationWarning(error: unknown) {
-  // Сервер вызывает этот обработчик повторно после отката внешней транзакции.
-  if (!(error instanceof ReservationPlanError) || hasOuterWriteTransaction()) return
-  await db.transaction('rw', db.warnings, async () => {
-    const known = await db.warnings.filter((item) => !item.read && item.type === error.warning && item.taskId === error.taskId && item.message === error.message).first()
-    if (!known) await warn(error.warning, error.message, { taskId: error.taskId })
-  })
-}
-
-export async function confirmAssemblyPlan(planId: string, approvedMoves?: string, approvedExpected?: string) {
-  try {
-    await db.transaction('rw', allTables(), async () => {
-      const plan = await db.assemblyPlans.get(planId)
-      const tasks = await db.assemblyTasks.where('planId').equals(planId).filter(({ status }) => status !== 'cancelled').toArray()
-      if (!plan || plan.status !== 'draft' || !tasks.length || tasks.some(({ status, compositionSnapshot }) => status !== 'pending' || !compositionSnapshot.length)) throw new Error('План уже подтверждён или пуст')
-      const settings = await getSettings()
-      const { moySkladCatalog } = settings
-      for (const task of tasks) {
-        const composition = task.compositionKind === 'x16' || task.compositionKind === 'x30'
-          ? await db.importedCompositions.get(task.compositionId)
-          : await db.manualCompositions.get(task.compositionId)
-        if (!composition?.enabled || ('removed' in composition && composition.removed) || composition.kind !== task.compositionKind) {
-          throw new Error(`Состав «${task.name}» изменился или отключён. Пересчитайте план`)
-        }
-        const catalogName = requireCompositionProductLinks(composition, moySkladCatalog)
-        if (catalogName !== task.name ||
-          composition.moySkladProductId !== task.moySkladProductId ||
-          JSON.stringify(composition.items.map(stockIdentity)) !== JSON.stringify(task.compositionSnapshot.map(stockIdentity))) {
-          throw new Error(`Состав «${task.name}» изменился или отключён. Пересчитайте план`)
-        }
-      }
-      const date = plan.date
-      const preview = await reserveAssemblyTasks(tasks, date, approvedMoves, approvedExpected)
-      for (const task of tasks) await db.assemblyTasks.update(task.id, { status: 'confirmed', productionDate: date })
-      await db.assemblyPlans.update(planId, { status: 'confirmed', date })
-      await audit('confirm', 'assembly', planId, preview.expected.length ? 'План подтверждён под ожидаемый выпуск' : 'План подтверждён, сток зарезервирован', plan.isDemo)
-    })
-  } catch (error) {
-    await recordReservationWarning(error)
-    throw error
-  }
-}
-
-export interface AssemblyTaskEditInput {
-  compositionId: string
-  quantity: number
-  jointAssembly?: boolean
-  comment?: string
-  date: string
-}
-
-export interface AssemblyTaskEditApproval {
-  moves?: string
-  expected?: string
-}
-
-// Административное редактирование задания сборки. Черновик плана меняется
-// обычным пересчётом; подтверждённое задание без отчётов освобождает свои
-// резервы и проверяется по актуальному стоку заново; задание с отчётами
-// закрывает остаток и создаёт новое задание на несобранное количество.
-export async function updateAssemblyTask(taskId: string, input: AssemblyTaskEditInput, approval: AssemblyTaskEditApproval = {}) {
-  if (!hasAdminSession()) throw new Error('Изменить задание сборки может только администратор')
-  if (!input || typeof input !== 'object') throw new Error('Некорректные параметры задания')
-  if (typeof input.compositionId !== 'string' || !input.compositionId) throw new Error('Выберите состав')
-  if (!Number.isSafeInteger(input.quantity) || input.quantity <= 0) throw new Error('Количество наборов должно быть целым положительным числом')
-  if (!isCalendarDate(input.date)) throw new Error('Укажите корректную дату задания')
-  try {
-    await db.transaction('rw', allTables(), async () => {
-      const task = await db.assemblyTasks.get(taskId)
-      if (!task) throw new Error('Задание не найдено')
-      if (task.status === 'completed' || task.status === 'cancelled') {
-        throw new Error('Завершённое или отменённое задание нельзя изменить. Создайте новое задание в плане сборки.')
-      }
-      const settings = await getSettings()
-      const composition = await db.importedCompositions.get(input.compositionId) ?? await db.manualCompositions.get(input.compositionId)
-      if (!composition?.enabled || ('removed' in composition && composition.removed)) throw new Error('Состав отключён или обновлён. Выберите актуальный состав')
-      const name = requireCompositionProductLinks(composition, settings.moySkladCatalog)
-      const reports = await db.assemblyReports.where('taskId').equals(taskId).toArray()
-      const hasReports = task.completedQuantity > 0 || reports.length > 0
-      const productionDate = input.date
-      if (hasReports && input.quantity < task.completedQuantity) {
-        throw new Error(`Количество не может быть меньше уже собранного: собрано ${task.completedQuantity} шт.`)
-      }
-      const comment = input.comment?.trim() || undefined
-      const jointAssembly = Boolean(input.jointAssembly)
-      const auditParts: string[] = []
-      if (task.name !== name || task.compositionId !== composition.id) auditParts.push(`состав: «${task.name}» → «${name}»`)
-      if (task.plannedQuantity !== input.quantity) auditParts.push(`количество: ${task.plannedQuantity} → ${input.quantity}`)
-      if (Boolean(task.jointAssembly) !== jointAssembly) auditParts.push(`совместная сборка: ${task.jointAssembly ? 'да' : 'нет'} → ${jointAssembly ? 'да' : 'нет'}`)
-      if ((task.comment ?? '') !== (comment ?? '')) auditParts.push(`комментарий: «${task.comment ?? ''}» → «${comment ?? ''}»`)
-      if (task.productionDate !== productionDate) auditParts.push(`дата: ${formatDateRu(task.productionDate)} → ${formatDateRu(productionDate)}`)
-      const auditText = `Задание «${task.name}» изменено: ${auditParts.join('; ') || 'без изменений'}`
-
-      if (task.status === 'pending') {
-        // Черновик плана: резервов ещё нет, пересчитываем поля задания.
-        await db.assemblyTasks.put({
-          ...task, compositionId: composition.id, compositionKind: composition.kind, compositionSnapshot: composition.items,
-          moySkladProductId: composition.moySkladProductId, name, plannedQuantity: input.quantity, jointAssembly, comment, productionDate,
-        })
-        const plan = await db.assemblyPlans.get(task.planId)
-        if (plan?.status === 'draft' && plan.date !== productionDate) {
-          await db.assemblyPlans.update(plan.id, { date: productionDate })
-          const siblings = await db.assemblyTasks.where('planId').equals(plan.id).filter(({ status }) => status === 'pending').toArray()
-          for (const sibling of siblings) if (sibling.id !== task.id && sibling.productionDate !== productionDate) await db.assemblyTasks.update(sibling.id, { productionDate })
-        }
-        await audit('update', 'assembly', task.id, auditText, task.isDemo)
-        return
-      }
-
-      if (!hasReports) {
-        // Подтверждённое задание без отчётов: освобождаем только его резервы и резервируем заново.
-        await releaseTaskReservations(task, 'Изменение задания сборки')
-        const updated: AssemblyTask = {
-          ...task, compositionId: composition.id, compositionKind: composition.kind, compositionSnapshot: composition.items,
-          moySkladProductId: composition.moySkladProductId, name, plannedQuantity: input.quantity, jointAssembly, comment,
-          productionDate, status: 'confirmed',
-        }
-        await db.assemblyTasks.put(updated)
-        const preview = await reserveAssemblyTasks([updated], productionDate, approval.moves, approval.expected)
-        await db.assemblyTasks.update(task.id, { status: 'confirmed' })
-        await audit('update', 'assembly', task.id, `${auditText}${preview.expected.length ? ' · резерв под ожидаемый выпуск' : ''}`, task.isDemo)
-        return
-      }
-
-      const structural = composition.id !== task.compositionId || input.quantity !== task.plannedQuantity || jointAssembly !== Boolean(task.jointAssembly)
-      if (!structural) {
-        await db.assemblyTasks.update(task.id, { comment, productionDate })
-        await audit('update', 'assembly', task.id, auditText, task.isDemo)
-        return
-      }
-
-      // По заданию уже есть отчёты: закрываем остаток прежнего задания и создаём новое на несобранное количество.
-      const remainder = input.quantity - task.completedQuantity
-      await releaseTaskReservations(task, 'Закрыт остаток при изменении задания')
-      if (task.completedQuantity > 0) await db.assemblyTasks.update(task.id, { plannedQuantity: task.completedQuantity, status: 'completed' })
-      else await db.assemblyTasks.update(task.id, { status: 'cancelled' })
-      await audit('update', 'assembly', task.id, `${auditText}; прежнее задание закрыто по остатку (собрано ${task.completedQuantity} шт.)`, task.isDemo)
-      if (remainder <= 0) return
-      const nextTask: AssemblyTask = {
-        id: uid(), planId: task.planId, compositionId: composition.id, compositionKind: composition.kind,
-        compositionSnapshot: composition.items, moySkladProductId: composition.moySkladProductId,
-        jointAssembly, name, plannedQuantity: remainder, completedQuantity: 0, status: 'confirmed',
-        comment, productionDate, createdAt: new Date().toISOString(), isDemo: task.isDemo,
-      }
-      await db.assemblyTasks.add(nextTask)
-      const preview = await reserveAssemblyTasks([nextTask], productionDate, approval.moves, approval.expected, task.id)
-      await audit('create', 'assembly', nextTask.id,
-        `Создано задание «${name}» на остаток ${remainder} наб. после изменения задания «${task.name}»${preview.expected.length ? ' · резерв под ожидаемый выпуск' : ''}`, task.isDemo)
-    })
-  } catch (error) {
-    await recordReservationWarning(error)
-    throw error
-  }
-}
-
-function stockIdentity(item: CompositionItem) {
-  return [item.id, item.country, item.coffeeName, item.formatId, item.quantityPerSet, item.moySkladProductId]
-}
-
-async function consumeReport(task: AssemblyTask, quantity: number, report: Parameters<typeof consumeReservedInventory>[2]) {
-  const deductions: import('@/domain/types').DeductionDetail[] = []
-  const items = [...task.compositionSnapshot]
-  for (const item of items) {
-    let needed = item.quantityPerSet * quantity
-    const reservations = (await db.reservations.where('assemblyTaskId').equals(task.id).toArray()).filter((reservation) => reservation.status === 'active')
-    const pairs = []
-    for (const reservation of reservations) {
-      const lot = await db.inventory.get(reservation.inventoryLotId)
-      if (lot && (reservation.compositionItemId ? reservation.compositionItemId === item.id : itemMatchesLot(item, lot))) pairs.push({ reservation, lot })
-    }
-    pairs.sort((a, b) => compareStockFifo(a.lot, b.lot) || a.reservation.id.localeCompare(b.reservation.id))
-    for (const { reservation } of pairs) {
-      const left = reservation.quantity - reservation.consumedQuantity
-      const amount = Math.min(needed, left)
-      if (amount <= 0) continue
-      deductions.push(await consumeReservedInventory(reservation, amount, report))
-      needed -= amount
-      if (needed === 0) break
-    }
-    if (needed > 0) needed = await reportAgainstExpected(task.id, item.id, report.id, needed)
-    if (needed > 0) throw new Error(`Не хватает резерва для списания ${needed} шт.`)
-  }
-  return deductions
-}
-
-export async function correctAssemblyReport(reportId: string, newQuantity: number, correctionComment: string, options?: { expectedQuantity: number; participantIds?: string[] }) {
-  if (!Number.isSafeInteger(newQuantity) || newQuantity < 0 || !correctionComment.trim()) throw new Error('Укажите неотрицательное целое количество и комментарий исправления')
-  await db.transaction('rw', allTables(), async () => {
-    if (!hasAdminSession()) throw new Error('Исправить отчёт может только администратор')
-    const report = await db.assemblyReports.get(reportId)
-    if (!report) throw new Error('Отчёт не найден')
-    if (report.moySkladPostedQuantity || report.moySkladAppliedQuantity) throw new Error('Сначала сверьте техоперацию в МоемСкладе и снимите проведение отчёта')
-    const task = await db.assemblyTasks.get(report.taskId)
-    if (!task) throw new Error('Задание не найдено')
-    if (options && report.quantity !== options.expectedQuantity) throw new Error('Отчёт уже изменился. Откройте его заново')
-    const delta = newQuantity - report.quantity
-    if (delta === 0) throw new Error('Количество не изменилось')
-    let participantIds = assemblyParticipantIds(report)
-    if (newQuantity > 0 && !participantIds.length) {
-      participantIds = options?.participantIds ?? []
-      await validateReportParticipants(task, participantIds)
-    }
-    if (delta > 0 && delta > task.plannedQuantity - task.completedQuantity) throw new Error('Исправление превышает остаток задания')
-    const cancelled = task.status === 'cancelled'
-    if (delta > 0 && cancelled) {
-      const released = await db.reservations.where('assemblyTaskId').equals(task.id).filter(({ status }) => status === 'released').toArray()
-      for (const item of task.compositionSnapshot) {
-        let needed = item.quantityPerSet * delta
-        const candidates = []
-        for (const reservation of released) {
-          const batch = await db.inventory.get(reservation.inventoryLotId)
-          if (batch && (reservation.compositionItemId ? reservation.compositionItemId === item.id : itemMatchesLot(item, batch))) candidates.push(batch)
-        }
-        for (const batch of [...new Map(candidates.map((row) => [row.id, row])).values()].sort(compareStockFifo)) {
-          const amount = Math.min(needed, available(batch))
-          if (amount) await reserveInventory(batch, task, item.id, amount, new Date().toISOString())
-          needed -= amount
-          if (!needed) break
-        }
-        if (needed) throw new Error('Для увеличения факта не хватает остатка исходных партий. Сверьте последующие операции')
-      }
-    }
-    let deductions = [...report.deductions]
-    if (delta > 0) {
-      deductions = [...deductions, ...await consumeReport(task, delta, { id: report.id, author: 'Администратор', reason: correctionComment, isDemo: report.isDemo })]
-    } else {
-      const deductionsToRestore = report.deductions.map((item) => ({ ...item }))
-      const items = [...task.compositionSnapshot]
-      for (const item of items) {
-        let needed = await restoreExpectedDeduction(task, item.id, report.id, item.quantityPerSet * -delta)
-        if (!needed) continue
-        for (const deduction of [...deductionsToRestore].reverse()) {
-          const lot = await db.inventory.get(deduction.inventoryLotId)
-          const reservation = await db.reservations.get(deduction.reservationId)
-          if (!lot || !reservation) continue
-          if (reservation.compositionItemId ? reservation.compositionItemId !== item.id : !itemMatchesLot(item, lot)) continue
-          const amount = Math.min(needed, deduction.quantity)
-          if (amount <= 0) continue
-          if (amount > reservation.consumedQuantity) throw new Error('История резерва повреждена')
-          const reserved = lot.reserved + (cancelled ? 0 : amount)
-          await db.inventory.update(lot.id, { quantity: lot.quantity + amount, reserved })
-          await db.reservations.update(reservation.id, { consumedQuantity: reservation.consumedQuantity - amount, status: cancelled ? 'released' : 'active' })
-          await db.inventoryTransactions.add({ id: uid(), inventoryLotId: lot.id, type: 'adjust', quantity: amount, previousQuantity: lot.quantity, newQuantity: lot.quantity + amount, previousReserved: lot.reserved, newReserved: reserved, assemblyTaskId: task.id, reportId, reason: correctionComment, author: 'Администратор', createdAt: new Date().toISOString(), isDemo: report.isDemo })
-          deduction.quantity -= amount
-          needed -= amount
-          if (needed === 0) break
-        }
-        if (needed > 0) throw new Error('Не удалось восстановить резерв по детализации отчёта')
-      }
-      deductions = deductionsToRestore.filter((item) => item.quantity > 0)
-    }
-    const correctedAt = new Date().toISOString()
-    await db.assemblyReports.update(reportId, { quantity: newQuantity, employeeId: participantIds[0], participantIds, originalQuantity: report.originalQuantity ?? report.previousQuantity ?? report.quantity, previousQuantity: report.quantity, correctionComment, correctedAt, deductions })
-    const completedQuantity = task.completedQuantity + delta
-    const productionDate = task.productionDate
-    const status = cancelled ? 'cancelled' : completedQuantity === task.plannedQuantity ? 'completed' : completedQuantity === 0 ? 'confirmed' : 'partial'
-    await db.assemblyTasks.update(task.id, { completedQuantity, status, ...(!cancelled && status !== 'completed' ? { productionDate } : {}) })
-    await db.adjustments.add({ id: uid(), entityType: 'report', entityId: reportId, previousValue: report.quantity, newValue: newQuantity, reason: correctionComment.trim(), author: 'Администратор', createdAt: correctedAt, isDemo: report.isDemo })
-    const reason = `Отчёт «${task.name}» исправлен: ${report.quantity} → ${newQuantity}. ${correctionComment}`
-    await warn('adjustment', reason, { taskId: task.id, reportId }, report.isDemo)
-    await audit('correct', 'report', reportId, reason, report.isDemo)
-    await db.dailyReports.where('date').aboveOrEqual(report.productionDate).modify((daily) => {
-      const snapshot = daily.assembled.find(({ taskId }) => taskId === task.id)
-      if (!snapshot) return
-      snapshot.remaining = Math.max(0, snapshot.remaining - delta)
-      if (daily.date === report.productionDate) {
-        snapshot.fact += delta
-        snapshot.comments.push(reason)
-      } else {
-        snapshot.plan = Math.max(snapshot.fact, snapshot.plan - delta)
-      }
-    })
-  })
-}
-
-async function validateReportParticipants(task: AssemblyTask, participantIds: string[]) {
-  if (new Set(participantIds).size !== participantIds.length || (task.jointAssembly ? participantIds.length < 2 : participantIds.length !== 1)) {
-    throw new Error(task.jointAssembly ? 'Выберите минимум двух разных участников' : 'Выберите одного сборщика')
-  }
-  const employees = await db.employees.bulkGet(participantIds)
-  if (employees.some((employee) => !employee?.active)) throw new Error('Выберите активных сотрудников')
-  return employees.filter((employee) => employee !== undefined)
-}
-
-async function recordAssemblyFact(task: AssemblyTask, date: string, participantIds: string[], quantity: number, comment: string, isDemo: boolean, recordedBy?: AssemblyReport['recordedBy']) {
-  const zero = recordedBy === 'administrator' && quantity === 0
-  if (!Number.isSafeInteger(quantity) || quantity < 0 || (quantity === 0 && !zero)) throw new Error('Введите целое положительное количество')
-  if (zero && participantIds.length) throw new Error('Нулевой факт сохраняется без исполнителей')
-  const employees = zero ? [] : await validateReportParticipants(task, participantIds)
-  if (task.jointAssembly && await db.assemblyReports.where('taskId').equals(task.id).filter((report) => report.productionDate === date).first()) {
-    throw new Error('Совместный отчёт за эту смену уже отправлен')
-  }
-  const remaining = task.plannedQuantity - task.completedQuantity
-  if (quantity > remaining) throw new Error(`Осталось только ${remaining} наборов`)
-  const id = uid()
-  const report = {
-    id, taskId: task.id, employeeId: participantIds[0], participantIds, recordedBy, quantity, originalQuantity: quantity,
-    createdAt: new Date().toISOString(), comment: comment.trim(), productionDate: date, isDemo,
-  }
-  const author = recordedBy === 'administrator' ? 'Администратор'
-    : assemblyParticipantNames(report, employees).join(', ')
-  const deductions = zero ? [] : await consumeReport(task, quantity, { id, author, isDemo })
-  const entry = { ...report, deductions }
-  await db.assemblyReports.add(entry)
-  if (!zero) {
-    const completedQuantity = task.completedQuantity + quantity
-    await db.assemblyTasks.update(task.id, { completedQuantity, status: completedQuantity === task.plannedQuantity ? 'completed' : 'partial' })
-  }
-  await audit('report', 'assembly', task.id, `${author}: ${quantity} наборов`, isDemo)
-  return entry
-}
-
-export async function reportAssembly(taskId: string, participants: string | string[], quantity: number, comment = '', isDemo = false, reportDate = today()) {
-  if (!Number.isSafeInteger(quantity) || quantity <= 0) throw new Error('Введите целое положительное количество')
-  return db.transaction('rw', allTables(), async () => {
-    const task = await db.assemblyTasks.get(taskId)
-    if (!task || !['confirmed', 'partial', 'transferred'].includes(task.status)) throw new Error('Задание недоступно для отчёта')
-    const now = new Date()
-    const date = reportDate || workshopToday(now)
-    assertAllowedAssemblyReportDate(date, now)
-    if (task.productionDate > workshopToday(now)) throw new Error(`Следующая смена по этому заданию: ${formatDateRu(task.productionDate)}`)
-    return recordAssemblyFact(task, date, typeof participants === 'string' ? [participants] : participants, quantity, comment, isDemo || Boolean(task.isDemo))
-  })
-}
-
 export async function warnAdmin(taskId: string, message: string) {
   if (!message.trim()) throw new Error('Напишите сообщение администратору')
   await db.transaction('rw', [db.assemblyTasks, db.warnings], async () => {
@@ -1076,35 +514,6 @@ export async function warnAdmin(taskId: string, message: string) {
     if (!task || !['confirmed', 'partial', 'transferred'].includes(task.status)) throw new Error('Задание недоступно')
     await warn('employee', message.trim(), { taskId }, task.isDemo)
   })
-}
-
-export async function cancelAssemblyTask(taskId: string, reason: string) {
-  if (!reason.trim()) throw new Error('Укажите причину отмены')
-  await db.transaction('rw', allTables(), async () => {
-    const task = await db.assemblyTasks.get(taskId)
-    if (!task || ['completed', 'cancelled'].includes(task.status)) throw new Error('Задание уже завершено или отменено')
-    await releaseAssemblyRemainder(task, reason)
-  })
-}
-
-async function releaseTaskReservations(task: AssemblyTask, reason: string) {
-  const reservations = await db.reservations.where('assemblyTaskId').equals(task.id).toArray()
-  for (const reservation of reservations.filter((item) => item.status === 'active')) {
-    const lot = await db.inventory.get(reservation.inventoryLotId)
-    const amount = reservation.quantity - reservation.consumedQuantity
-    if (!lot || lot.reserved < amount) throw new Error('Резерв повреждён: операция отменена')
-    const reserved = lot.reserved - amount
-    await db.inventory.update(lot.id, { reserved })
-    await db.reservations.update(reservation.id, { status: 'released' })
-    await db.inventoryTransactions.add({ id: uid(), inventoryLotId: lot.id, type: 'release', quantity: amount, previousQuantity: lot.quantity, newQuantity: lot.quantity, previousReserved: lot.reserved, newReserved: reserved, assemblyTaskId: task.id, reason, author: 'Администратор', createdAt: new Date().toISOString(), isDemo: task.isDemo })
-  }
-  await releaseExpectedReservations(task.id)
-}
-
-async function releaseAssemblyRemainder(task: AssemblyTask, reason: string) {
-  await releaseTaskReservations(task, reason)
-  await db.assemblyTasks.update(task.id, { status: 'cancelled' })
-  await audit('cancel', 'assembly', task.id, `Задание отменено: ${reason}`, task.isDemo)
 }
 
 export function tasksToTransfer(tasks: AssemblyTask[], date: string) {

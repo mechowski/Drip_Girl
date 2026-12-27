@@ -5,7 +5,8 @@ import { allocateStock, taskDemands } from '@/domain/calculations'
 import { assemblyStock } from '@/domain/moySkladAssemblyStock'
 import { previewAssemblyReservation } from '@/domain/expectedOutput'
 import { DEFAULT_SETTINGS, type InventoryLot } from '@/domain/types'
-import { db } from '@/persistence/db'
+import { linkMoySkladComposition } from '@/persistence/compositions'
+import { db, exportBackup, importBackup } from '@/persistence/db'
 import { addEmployee, addManualComposition, cancelAssemblyTask, confirmAssemblyPlan, createAssemblyPlan, produce, reportAssembly, updateAssemblyTask } from '@/persistence/repository'
 import { readAppSnapshot } from '@/persistence/snapshot'
 
@@ -51,6 +52,43 @@ afterEach(() => {
 })
 
 describe('редактирование задания сборки', () => {
+  it('сохраняет товар и название уже собранного набора при смене привязки', async () => {
+    const { task, composition, employee } = await confirmedPlan(1)
+    await reportAssembly(task.id, employee.id, 1)
+    await linkMoySkladComposition(composition.id, await testCatalogProduct('Другой', 'sets'))
+    expect(await db.assemblyTasks.get(task.id)).toMatchObject({
+      status: 'completed', name: task.name, moySkladProductId: task.moySkladProductId,
+    })
+  })
+
+  it('не заменяет данные копией с резервом без задания', async () => {
+    const { task } = await confirmedPlan()
+    const backup = await exportBackup()
+    backup.data.assemblyTasks = []
+    await expect(importBackup(backup)).rejects.toThrow('активного резерва')
+    expect(await db.assemblyTasks.get(task.id)).toMatchObject({ status: 'confirmed' })
+  })
+
+  it('принимает null из JSON без дополнительного подтверждения', async () => {
+    const { task, composition } = await confirmedPlan()
+    await updateAssemblyTask(task.id, { compositionId: composition.id, quantity: 3, jointAssembly: false, date: planDate, comment: '' }, null)
+    expect((await db.inventory.toArray())[0].reserved).toBe(18)
+  })
+
+  it('отклоняет одинаковые товары в подписке при перепривязке и планировании', async () => {
+    const items = Array.from({ length: 6 }, (_, index) => ({
+      id: String(index), country: 'МС', coffeeName: String(index), quantityPerSet: 5,
+      formatId: 'drip' as const, moySkladProductId: fixtureProductId(String(index)),
+    }))
+    items[0].moySkladProductId = await testCatalogProduct('Первый', 'drips')
+    await addManualComposition('subscription', items, await testCatalogProduct('Подписка', 'sets'))
+    const [composition] = await db.manualCompositions.toArray()
+    await expect(linkMoySkladComposition(composition.id, items[0].moySkladProductId, '1')).rejects.toThrow('разные товары')
+    items[1].moySkladProductId = items[0].moySkladProductId
+    await db.manualCompositions.update(composition.id, { items })
+    await expect(createAssemblyPlan([{ composition, quantity: 1 }])).rejects.toThrow('разные товары')
+  })
+
   it('меняет состав, количество, совместную сборку, комментарий и дату в черновике плана', async () => {
     const { composition } = await prepare()
     const planId = await createAssemblyPlan([{ composition, quantity: 1 }], planDate)

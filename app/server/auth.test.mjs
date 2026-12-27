@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import test from 'node:test'
@@ -362,5 +363,42 @@ test('passwordless-режим работает без входа и отдаёт
     assert.equal(logout.status, 204)
   } finally {
     await api.close()
+  }
+})
+
+test('ключ сборки читает только один день и не наследует права браузера', async t => {
+  const token = randomBytes(32).toString('hex')
+  const path = '/api/repository/v1/assembly-reports'
+  const day = '2026-12-24'
+  const url = path + '?date=' + day
+  const headers = { Authorization: 'Bearer ' + token }
+  const disabled = await startTestApi()
+  t.after(disabled.close)
+  assert.equal((await disabled.request(url, { headers })).status, 401)
+  const api = await startTestApi({
+    passwordless: true,
+    assemblyReadToken: token,
+    repository: {
+      isCalendarDate: date => date === day || date === '2026-12-25',
+      readAssemblyDay: async date => {
+        if (date !== day) throw new Error('Внутренняя ошибка')
+        return { version: 1, date, reports: [] }
+      },
+    },
+  })
+  t.after(api.close)
+  const cookie = cookieOf(await api.login('admin'))
+  assert.equal((await api.request(url, { headers: { cookie } })).status, 401)
+  assert.equal((await api.request(url, { headers: { Authorization: 'Bearer wrong' } })).status, 401)
+  assert.deepEqual(await (await api.request(url, { headers })).json(), { version: 1, date: day, reports: [] })
+  for (const invalid of [path, url + '&date=' + day, url + '&employee=1', path + '?date=2026-02-30']) {
+    assert.equal((await api.request(invalid, { headers })).status, 400)
+  }
+  assert.equal((await api.request(path + '?date=2026-12-25', { headers })).status, 503)
+  const auth = { ...headers, cookie, Origin: api.origin }
+  assert.equal((await api.request(url, { headers: auth, method: 'POST' })).status, 405)
+  assert.equal((await api.request('/api/repository/snapshot', { headers: auth })).status, 403)
+  for (const name of ['reportAssembly', 'adjustInventory', 'exportServerBackup', 'addEmployee']) {
+    assert.equal((await api.request('/api/repository/command/' + name, { headers: auth, method: 'POST' })).status, 403)
   }
 })

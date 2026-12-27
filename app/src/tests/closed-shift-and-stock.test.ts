@@ -309,3 +309,34 @@ it('резервирует и списывает складские дрипы �
   const [mixedReport] = await db.assemblyReports.where('taskId').equals(mixedTask.id).toArray()
   expect(mixedReport.deductions.map(item => item.quantity)).toEqual([6, 3])
 })
+
+it('при расхождении проведённого выпуска блокирует новый резерв до сверки и сохраняет старый', async () => {
+  const { task, lot, employee } = await testLot()
+  const id = lot.moySkladProductId!
+  const settings = (await db.settings.get('settings'))!
+  const source = { groups: [{ id: crypto.randomUUID(), includeSubgroups: false }], storeIds: [crypto.randomUUID()] }
+  const empty = { groups: [], storeIds: [] }
+  settings.moySkladSources = { drips: source, sets: empty, smols: empty, smolProducts: empty }
+  await db.settings.put(settings)
+  await produce(task.id, 20, employee.id)
+  const [entry] = await db.productionEntries.toArray()
+  await updateMoySkladEntry(entry.id, 20, '')
+  const accept = (hour: number, quantity: number) => acceptMoySkladSkuSnapshot({
+    startedAt: time(hour).toISOString(), fetchedAt: time(hour).toISOString(), rows: [{ id, quantity }],
+  }, settings)
+  await accept(10, 20)
+  const composition: ManualComposition = {
+    id: 'coffee', kind: 'x6', name: 'Шесть', enabled: true, createdAt: time(9).toISOString(),
+    items: [{ id: 'a', formatId: 'drip', country: lot.country, coffeeName: lot.name, moySkladProductId: id, quantityPerSet: 6 }],
+  }
+  await db.manualCompositions.add(composition)
+  const plan = () => createAssemblyPlan([{ composition, quantity: 1 }], day)
+  await confirmAssemblyPlan(await plan())
+  await accept(11, 0)
+  const second = await plan()
+  await expect(confirmAssemblyPlan(second)).rejects.toThrow('Сверьте остатки')
+  expect((await db.inventory.toArray())[0]).toMatchObject({ quantity: 20, reserved: 6 })
+  await accept(12, 20)
+  await confirmAssemblyPlan(second)
+  expect((await db.inventory.toArray())[0].reserved).toBe(12)
+})

@@ -261,6 +261,7 @@ export interface SheetConnection {
 }
 
 export interface CompositionItem {
+  sourceCoffeeKey?: string
   moySkladProductId?: string
   id: string
   country: string
@@ -423,6 +424,7 @@ export interface AdminAdjustment {
 }
 
 export interface AuditEvent {
+  actor?: { role: 'operator' | 'admin'; sessionId?: string }
   id: string
   action: string
   entityType: string

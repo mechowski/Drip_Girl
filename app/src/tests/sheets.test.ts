@@ -182,6 +182,16 @@ describe('Импорт и последняя рабочая версия', () =>
     expect(updated.items[0]).toMatchObject({ moySkladProductId: replacement, coffeeName: 'Дрип Замена', country: 'МойСклад' })
     expect(updated.items[0]).not.toHaveProperty('inventoryLotId')
     expect(await db.warnings.get(warning!.id)).toMatchObject({ read: true })
+    const other = await testCatalogProduct('Вторая замена', 'drips')
+    await updateImportedComposition(saved.id, updated.items.map((item, index) => index === 1
+      ? { ...item, country: 'МойСклад', coffeeName: 'Вторая замена', moySkladProductId: other } : item))
+    const current = (await db.sheetConnections.get(connection.id))!
+    await refreshPublicSheets(current, current)
+    expect((await db.importedCompositions.get(saved.id))?.items.map(item => item.moySkladProductId)).toEqual([replacement, other, lot3, lot4])
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(changed.replace('Нужна замена', 'Другой кофе'))))
+    const latest = (await db.sheetConnections.get(connection.id))!
+    await refreshPublicSheets(latest, latest)
+    expect((await db.importedCompositions.get(saved.id))?.items[0].moySkladProductId).not.toBe(replacement)
   })
 
   it('отклоняет устаревшее обновление, если другая вкладка уже сохранила снимок', async () => {

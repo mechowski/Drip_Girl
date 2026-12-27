@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { isIP } from 'node:net'
 import { OperationConflict, runOperation } from './operations.mjs'
 
@@ -20,7 +20,7 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-export function createRepositoryApi({ pool, repository, store, origin, passwordless, operatorPassword, adminPassword, trustProxy = 0, json, refreshMoySklad, checkMoySklad, previewMoySklad, refreshCatalog, readHistory, readSetForecast, readSetForecastStatus, refreshSkuStock }) {
+export function createRepositoryApi({ pool, repository, store, origin, passwordless, assemblyReadToken, operatorPassword, adminPassword, trustProxy = 0, json, refreshMoySklad, checkMoySklad, previewMoySklad, refreshCatalog, readHistory, readSetForecast, readSetForecastStatus, refreshSkuStock }) {
   const sessions = new Map()
   const loginFailures = new Map()
   const clientAddress = req => {
@@ -47,61 +47,70 @@ export function createRepositoryApi({ pool, repository, store, origin, passwordl
   const passwords = passwordless ? null : { operator: digest(operatorPassword), admin: digest(adminPassword) }
   const { host, protocol } = new URL(origin)
   const secure = protocol === 'https:' ? '; Secure' : ''
+  if (assemblyReadToken && (!/^[a-f0-9]{64}$/.test(assemblyReadToken) ||
+    assemblyReadToken === adminPassword || assemblyReadToken === operatorPassword)) {
+    throw new Error('Для чтения сборки нужен отдельный ключ из 64 шестнадцатеричных символов')
+  }
+  const reader = assemblyReadToken && digest('Bearer ' + assemblyReadToken)
+  const permissions = {
+    operator: ['record', 'self'],
+    admin: ['record', 'self', 'correct', 'catalog', 'admin'],
+  }
   const commands = {
-    createLot: [1, true],
-    updateLot: [2, true],
-    deleteLot: [1, true],
-    updateLotDegassing: [3, true],
-    approveSchedule: [1, true],
-    markBU: [1, true],
-    produce: [5, false],
-    writeOffProduction: [3, true],
-    addEmployee: [2, true],
-    toggleEmployee: [1, true],
-    adjustInventory: [6, true],
-    reassignInventory: [3, true],
-    createAssemblyPlan: [4, true],
-    confirmAssemblyPlan: [3, true],
-    updateAssemblyTask: [3, true],
-    reportAssembly: [6],
-    cancelAssemblyTask: [2, true],
-    warnAdmin: [2],
-    closeProductionDay: [2, true],
-    correctAssemblyReport: [4, true],
-    correctProductionEntry: [4, true],
-    updateProductionCalendar: [1, true],
-    addManualComposition: [3, true],
-    updateManualComposition: [3, true],
-    updateImportedComposition: [2, true],
-    saveImportedCompositions: [4, true],
-    saveCsvCompositions: [3, true],
-    toggleComposition: [2, true],
-    linkMoySkladComposition: [3, true],
-    deleteComposition: [2, true],
-    updateMoySkladEntry: [3, true],
-    refreshMoySklad: [1, true],
-    checkMoySklad: [0, true],
-    refreshMoySkladCatalog: [0, true],
-    setMoySkladDripExcluded: [2, true],
-    readMoySkladHistory: [1, true],
-    readMoySkladSetForecast: [0, true],
-    readMoySkladSkuStock: [0, true],
-    refreshMoySkladSkuStock: [0, true],
-    markMoySkladAssembly: [3, true],
-    previewMoySklad: [1, true],
-    refreshPublicSheets: [2, true],
-    resetServerData: [0, true],
-    markWarning: [2, true],
-    clearDemoData: [0, true],
-    seedDemoData: [0, true],
-    exportServerBackup: [0, true],
-    importServerBackup: [1, true],
-    readProductivity: [1, true],
-    previewBackup: [1, true],
-    updateSettings: [1],
-    addPurpose: [1, true],
-    renamePurpose: [2, true],
-    updateStockFact: [2, true],
+    createLot: [1, 'admin'],
+    updateLot: [2, 'admin'],
+    deleteLot: [1, 'admin'],
+    updateLotDegassing: [3, 'admin'],
+    approveSchedule: [1, 'admin'],
+    markBU: [1, 'admin'],
+    produce: [5, 'record'],
+    writeOffProduction: [3, 'admin'],
+    addEmployee: [2, 'catalog'],
+    toggleEmployee: [1, 'catalog'],
+    adjustInventory: [6, 'correct'],
+    reassignInventory: [3, 'admin'],
+    createAssemblyPlan: [4, 'admin'],
+    confirmAssemblyPlan: [3, 'admin'],
+    updateAssemblyTask: [3, 'admin'],
+    reportAssembly: [6, 'record'],
+    cancelAssemblyTask: [2, 'admin'],
+    warnAdmin: [2, 'self'],
+    closeProductionDay: [2, 'admin'],
+    correctAssemblyReport: [4, 'correct'],
+    correctProductionEntry: [4, 'correct'],
+    updateProductionCalendar: [1, 'admin'],
+    addManualComposition: [3, 'catalog'],
+    updateManualComposition: [3, 'catalog'],
+    updateImportedComposition: [2, 'catalog'],
+    saveImportedCompositions: [4, 'catalog'],
+    saveCsvCompositions: [3, 'catalog'],
+    toggleComposition: [2, 'catalog'],
+    linkMoySkladComposition: [3, 'catalog'],
+    deleteComposition: [2, 'catalog'],
+    updateMoySkladEntry: [3, 'admin'],
+    refreshMoySklad: [1, 'admin'],
+    checkMoySklad: [0, 'admin'],
+    refreshMoySkladCatalog: [0, 'admin'],
+    setMoySkladDripExcluded: [2, 'admin'],
+    readMoySkladHistory: [1, 'admin'],
+    readMoySkladSetForecast: [0, 'admin'],
+    readMoySkladSkuStock: [0, 'admin'],
+    refreshMoySkladSkuStock: [0, 'admin'],
+    markMoySkladAssembly: [3, 'admin'],
+    previewMoySklad: [1, 'admin'],
+    refreshPublicSheets: [2, 'admin'],
+    resetServerData: [0, 'admin'],
+    markWarning: [2, 'admin'],
+    clearDemoData: [0, 'admin'],
+    seedDemoData: [0, 'admin'],
+    exportServerBackup: [0, 'admin'],
+    importServerBackup: [1, 'admin'],
+    readProductivity: [1, 'admin'],
+    previewBackup: [1, 'admin'],
+    updateSettings: [1, 'self'],
+    addPurpose: [1, 'catalog'],
+    renamePurpose: [2, 'catalog'],
+    updateStockFact: [3, 'correct'],
   }
 
   return async function route(req, res, path) {
@@ -111,6 +120,23 @@ export function createRepositoryApi({ pool, repository, store, origin, passwordl
     const session = sessions.get(token)
     if (passwordless && req.headers.host !== host) return reply(403, { error: 'Откройте приложение по локальному адресу' })
     if (req.method === 'POST' && req.headers.origin !== origin) return reply(403, { error: 'Недопустимый источник запроса' })
+
+    // Служебный ключ никогда не наследует cookie браузера или локальную роль.
+    if (path === '/api/repository/v1/assembly-reports' || /^Bearer\b/i.test(req.headers.authorization ?? '')) {
+      if (!reader || !timingSafeEqual(reader, digest(req.headers.authorization ?? ''))) {
+        return reply(401, { error: 'Требуется ключ чтения сборки' })
+      }
+      if (path !== '/api/repository/v1/assembly-reports') return reply(403, { error: 'Доступно только чтение сборки' })
+      if (req.method !== 'GET') return reply(405, { error: 'Разрешено только чтение' })
+      const params = new URL(req.url, origin).searchParams
+      const date = params.get('date')
+      if (params.size !== 1 || !date || !repository.isCalendarDate(date)) return reply(400, { error: 'Укажите дату цеха ГГГГ-ММ-ДД' })
+      try {
+        return reply(200, await repository.readAssemblyDay(date))
+      } catch {
+        return reply(503, { error: 'Не удалось прочитать отчёты сборки' })
+      }
+    }
 
     if (path === '/api/repository/logout' && req.method === 'POST') {
       sessions.delete(token)
@@ -144,7 +170,7 @@ export function createRepositoryApi({ pool, repository, store, origin, passwordl
       loginFailures.delete(attemptKey)
       if (token) sessions.delete(token)
       const next = randomBytes(32).toString('hex')
-      sessions.set(next, { role, expires: Date.now() + sessionDuration })
+      sessions.set(next, { role, auditId: randomUUID(), expires: Date.now() + sessionDuration })
       res.setHeader('Set-Cookie', `drip_session=${next}; HttpOnly; SameSite=Strict; Path=/api/repository/; Max-Age=28800${secure}`)
       return reply(200, { role })
     }
@@ -173,9 +199,9 @@ export function createRepositoryApi({ pool, repository, store, origin, passwordl
     const command = match?.[1]
     if (!command || !Object.hasOwn(commands, command)) return reply(404, { error: 'Команда не найдена' })
     if (req.method !== 'POST') return reply(405, { error: 'Метод не поддерживается' })
-    const [arity, adminOnly] = commands[command]
+    const [arity, permission] = commands[command]
     const isAdmin = role === 'admin'
-    if (adminOnly && !isAdmin) return reply(403, { error: 'Требуются права администратора' })
+    if (!permissions[role].includes(permission)) return reply(403, { error: 'Требуются права администратора' })
     const key = req.headers['idempotency-key']
     if (typeof key !== 'string' || !uuid.test(key)) return reply(400, { error: 'Укажите ключ операции' })
     const body = await readBody(req)
@@ -200,8 +226,10 @@ export function createRepositoryApi({ pool, repository, store, origin, passwordl
       if (command === 'refreshMoySklad') return reply(200, await refreshMoySklad(args[0] === true))
       if (command === 'refreshPublicSheets') return reply(200, await repository.refreshPublicSheets(...args))
       if (command === 'exportServerBackup' || command === 'previewBackup' || command === 'readProductivity' || command === 'readMoySkladSkuStock') return reply(200, await repository[command](...args))
+      const actor = { role, sessionId: activeSession?.auditId }
+      // Старые клиенты повторяют запрос после нового входа с прежним ключом роли.
       const result = await runOperation(pool, { actorId: role, key, command, body },
-        client => store.runWrite(client, () => repository[command](...args), isAdmin))
+        client => store.runWrite(client, () => repository[command](...args), isAdmin, actor))
       return reply(200, result)
     } catch (error) {
       if (command === 'confirmAssemblyPlan' || command === 'updateAssemblyTask') {

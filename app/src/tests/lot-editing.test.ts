@@ -118,6 +118,8 @@ describe('редактирование созданного лота', () => {
       purpose: 'x16', quantity: 15, reported: [], createdAt: new Date().toISOString(),
     }
     await db.expectedReservations.add(claim)
+    await expect(updateLot(lot.id, edit({ roastDate: '2025-10-07' }))).rejects.toThrow('резерв')
+    expect((await db.productionTasks.get(task.id))?.plannedDate).toBe('2025-10-09')
     await expect(updateLot(lot.id, edit({ weightKg: 0.121, allocations: [{ formatId: 'drip', purpose: 'x16', weightKg: 0.121 }] })))
       .rejects.toThrow(/Подтверждённые ожидаемые резервы сборки не выполняются.*Ожидаемый набор/)
     expect(await db.lots.get(lot.id)).toMatchObject({ weightKg: 0.242 })

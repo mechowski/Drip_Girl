@@ -73,8 +73,8 @@ async function harness() {
         return { rows: [row] }
       }
       if (sql.startsWith('UPDATE operation_receipts')) {
-        const row = [...receipts.entries()].at(-1)
-        if (row) row[1].result = params[2]
+        const row = receipts.get(`${params[0]}:${params[1]}`)
+        row.result = JSON.parse(params[2])
       }
       return { rowCount: 1 }
     },
@@ -172,4 +172,17 @@ test('старый клиент без даты сборки получает с
   } finally {
     await api.close()
   }
+})
+
+test('после нового входа повтор с тем же ключом возвращает квитанцию роли', async t => {
+  const api = await harness()
+  t.after(api.close)
+  const key = randomUUID()
+  const args = ['task', 'employee', 2]
+  const first = await api.command(await api.login('operator'), 'reportAssembly', args, key)
+  assert.equal(first.status, 200)
+  const next = await api.login('operator')
+  assert.deepEqual(await api.command(next, 'reportAssembly', args, key), first)
+  assert.equal((await api.command(next, 'reportAssembly', ['task', 'employee', 3], key)).status, 409)
+  assert.equal(api.calls.filter(call => call.name === 'reportAssembly').length, 1)
 })

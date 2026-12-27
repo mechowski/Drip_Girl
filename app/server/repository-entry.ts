@@ -1,3 +1,5 @@
+export { isCalendarDate } from '../src/domain/calendar'
+export { readAssemblyDay } from '../src/persistence/assemblyDay'
 export { configureStore } from './repository-store.mjs'
 export { migrateStoredData } from '../src/persistence/migrations'
 export { readAppSnapshot } from '../src/persistence/snapshot'

@@ -1,10 +1,10 @@
 import { createTestLot as createLot, createTestAssemblyPlan as createAssemblyPlan } from './catalogFixture'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminSessionKey } from '@/domain/adminSession'
-import { expectedOutput, previewAssemblyReservation } from '@/domain/expectedOutput'
+import { expectedOutput, previewAssemblyReservation, reportedExpected } from '@/domain/expectedOutput'
 import { DEFAULT_SETTINGS, type ManualComposition } from '@/domain/types'
 import { db, exportBackup, importBackup } from '@/persistence/db'
-import { addEmployee, cancelAssemblyTask, confirmAssemblyPlan, correctAssemblyReport, produce, reportAssembly, writeOffProduction } from '@/persistence/repository'
+import { addEmployee, cancelAssemblyTask, confirmAssemblyPlan, correctAssemblyReport, produce, reportAssembly, updateAssemblyTask, writeOffProduction } from '@/persistence/repository'
 import { readAppSnapshot } from '@/persistence/snapshot'
 
 const shiftDate = '2025-10-09'
@@ -48,6 +48,36 @@ describe('резерв под сегодняшний выпуск', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.useRealTimers()
+  })
+
+  it('подтверждает остаток после частичного отчёта, сохраняя долг старого задания', async () => {
+    admin()
+    const { composition, employee } = await prepare()
+    const plan = await draft(composition, 2)
+    await confirmAssemblyPlan(plan.id, undefined, plan.preview.approvalKey)
+    await reportAssembly(plan.task.id, employee.id, 1)
+    const data = await readAppSnapshot()
+    const expectedReservations = data.expectedReservations.map(row => ({ ...row, quantity: reportedExpected(row) }))
+    const preview = previewAssemblyReservation([plan.task], { ...data, expectedReservations }, shiftDate, shiftDate)
+    await updateAssemblyTask(plan.task.id, { compositionId: composition.id, quantity: 3, date: shiftDate, comment: '', jointAssembly: false },
+      { expected: preview.approvalKey })
+    const claims = await db.expectedReservations.toArray()
+    expect(claims.find(row => row.assemblyTaskId === plan.task.id)?.quantity).toBe(2)
+    expect(claims.find(row => row.assemblyTaskId !== plan.task.id)?.quantity).toBe(12)
+  })
+
+  it('одинаково распределяет один выпуск при разном порядке чтения заданий', async () => {
+    admin()
+    const { composition } = await prepare()
+    const id = await createAssemblyPlan([{ composition, quantity: 1 }, { composition, quantity: 1 }], shiftDate)
+    const [a, b] = await db.assemblyTasks.where('planId').equals(id).toArray()
+    b.createdAt = '2025-10-09T01:00:00Z'
+    await db.assemblyTasks.put(b)
+    const data = await readAppSnapshot()
+    const preview = previewAssemblyReservation([b, a], data, shiftDate, shiftDate)
+    expect(preview.expected[0].demand.taskId).toBe(b.id)
+    await confirmAssemblyPlan(id, undefined, preview.approvalKey)
+    expect((await db.reservations.toArray())[0].assemblyTaskId).toBe(b.id)
   })
 
   it('требует свежего согласия администратора и не обещает один выпуск дважды', async () => {

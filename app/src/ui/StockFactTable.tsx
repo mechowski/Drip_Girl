@@ -71,14 +71,17 @@ function FactSortHeader({ column, sort, onSort }: {
 }
 
 function WorkshopQuantityCell({ row, fact }: { row: StockRow; fact: StockFact }) {
+  const editing = useRef<StockFact | null>(null)
   const saved = fact.workshopQuantity
   const [draft, setDraft] = useState(saved === undefined ? '' : String(saved))
   const [busy, setBusy] = useState(false)
   const saving = useRef(false)
-  useEffect(() => { setDraft(saved === undefined ? '' : String(saved)) }, [saved])
+  useEffect(() => { if (!editing.current) setDraft(saved === undefined ? '' : String(saved)) }, [saved])
 
   async function save() {
     if (saving.current) return
+    const original = editing.current ?? fact
+    editing.current = null
     const text = draft.trim()
     let next: number | undefined
     if (text !== '') {
@@ -90,14 +93,14 @@ function WorkshopQuantityCell({ row, fact }: { row: StockRow; fact: StockFact })
       }
       next = value
     }
-    if (next === saved) {
-      setDraft(next === undefined ? '' : String(next))
+    if (next === original.workshopQuantity) {
+      setDraft(saved === undefined ? '' : String(saved))
       return
     }
     saving.current = true
     setBusy(true)
     try {
-      await updateStockFact(row.id, { ...fact, workshopQuantity: next })
+      await updateStockFact(row.id, { ...original, workshopQuantity: next }, original)
       toast.success('Факт в цеху сохранён')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Не удалось сохранить факт в цеху')
@@ -111,6 +114,7 @@ function WorkshopQuantityCell({ row, fact }: { row: StockRow; fact: StockFact })
   return <Input className="field-control compact stock-fact-input" type="number" min={0} step={1} inputMode="numeric"
     aria-label={`Факт в цеху: ${row.name}`} value={draft} disabled={busy}
     onChange={event => setDraft(event.target.value)}
+    onFocus={() => { editing.current = fact }}
     onBlur={() => void save()}
     onKeyDown={event => {
       if (event.key === 'Enter') {
@@ -132,9 +136,7 @@ function StockFactCard({ row, fact, amountMs, availability, onClose }: {
   const [warehouseDateValid, setWarehouseDateValid] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    setQuantity(fact.workshopQuantity === undefined ? '' : String(fact.workshopQuantity))
-  }, [fact.workshopQuantity])
+  const [original] = useState(fact)
   const previewQuantity = /^\d+$/.test(quantity.trim()) ? Number(quantity.trim()) : undefined
   const preview = stockFactAmounts(amountMs, previewQuantity)
 
@@ -158,7 +160,7 @@ function StockFactCard({ row, fact, amountMs, availability, onClose }: {
       const next = normalizeStockFact({
         workshopQuantity, workshopDate, workshopAddress, warehouseDate, warehouseAddress,
       })
-      await updateStockFact(row.id, next)
+      await updateStockFact(row.id, next, original)
       toast.success('Карточка товара сохранена')
       onClose()
     } catch (reason) {

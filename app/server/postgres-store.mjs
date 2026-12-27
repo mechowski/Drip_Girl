@@ -67,7 +67,10 @@ export function createPostgresStore(pool, names) {
         anyOf: values => collection(row => values.includes(row[field])),
         aboveOrEqual: value => collection(row => row[field] >= value),
       }),
-      add: row => write(row, false),
+      add(row) {
+        const actor = transactions.getStore()?.actor
+        return write(name === 'auditEvents' && actor ? { ...row, actor } : row, false)
+      },
       put: row => write(row, true),
       async update(id, changes) {
         const row = await get(id)
@@ -88,18 +91,25 @@ export function createPostgresStore(pool, names) {
   const tables = names.map(table)
   const byName = Object.fromEntries(tables.map(item => [item.name, item]))
 
-  async function useTransaction(client, writable, operation, isAdmin = false) {
-    const scope = { pool, client, writable, isAdmin, pending: Promise.resolve() }
+  async function useTransaction(client, writable, operation, isAdmin = false, actor) {
+    const scope = { pool, client, writable, isAdmin, actor, pending: Promise.resolve() }
     try { return await transactions.run(scope, operation) } finally { await scope.pending }
   }
 
   return {
     ...byName,
+    async assemblyReportsForDate(date) {
+      const { rows } = await pool.query(`SELECT id, data ->> 'taskId' AS "taskId",
+        data -> 'quantity' AS quantity, data ->> 'correctedAt' AS "correctedAt"
+        FROM assembly_reports WHERE data ->> 'productionDate' = $1
+          AND data ->> 'isDemo' IS DISTINCT FROM 'true' ORDER BY id COLLATE "C"`, [date])
+      return rows
+    },
     table: name => byName[name],
     tables,
-    async runWrite(client, operation, isAdmin) {
+    async runWrite(client, operation, isAdmin, actor) {
       await client.query('SELECT pg_advisory_xact_lock($1)', [writeLock])
-      return useTransaction(client, true, operation, isAdmin)
+      return useTransaction(client, true, operation, isAdmin, actor)
     },
     hasAdminSession: () => transactions.getStore()?.isAdmin === true,
     hasOuterWriteTransaction() {

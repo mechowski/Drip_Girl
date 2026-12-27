@@ -37,10 +37,9 @@ export async function goTo(page: Page, name: string) {
 // Выход теперь ведёт на экран входа; роль выбирается заново при входе.
 export async function loginAsRole(page: Page, role: 'operator' | 'admin') {
   const logout = page.getByRole('button', { name: 'Выйти', exact: true })
-  if (await logout.isVisible().catch(() => false)) {
-    await logout.click()
-  }
   const heading = page.getByRole('heading', { name: 'Вход в Дриповщицу' })
+  await expect(logout.or(heading)).toBeVisible()
+  if (await logout.isVisible()) await logout.click()
   await expect(heading).toBeVisible()
   await page.getByLabel('Роль').selectOption(role)
   await page.getByRole('button', { name: 'Войти', exact: true }).click()

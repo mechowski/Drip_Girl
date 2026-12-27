@@ -1,5 +1,5 @@
 import { exactCoffeeKey, strictCoffeeName, uid } from '@/domain/calculations'
-import { localCsvName, matchingCsvCompositions, moySkladSetName, singleLotSetName, validateImportedComposition, validateManualComposition, type CsvImportSelection } from '@/domain/compositions'
+import { checkDistinctProducts, localCsvName, matchingCsvCompositions, moySkladSetName, singleLotSetName, validateImportedComposition, validateManualComposition, type CsvImportSelection } from '@/domain/compositions'
 import { matchMoySkladItem, matchMoySkladSet, moySkladItemCategory } from '@/domain/moySkladMatching'
 import type { CompositionItem, ImportedComposition, ManualComposition, MoySkladCatalog, MoySkladProduct, SheetConnection } from '@/domain/types'
 import { db } from './db'
@@ -51,12 +51,20 @@ export async function updateManualComposition(id: string, kind: ManualCompositio
   })
 }
 
+function sourceCoffeeKey(item: CompositionItem) {
+  return item.sourceCoffeeKey ?? exactCoffeeKey(item.country, item.coffeeName)
+}
+
 export async function updateImportedComposition(id: string, items: CompositionItem[]) {
   await db.transaction('rw', [db.importedCompositions, db.warnings], async () => {
     const composition = await db.importedCompositions.get(id)
     if (!composition || composition.removed) throw new Error('Состав не найден')
     const title = composition.name
-    const nextItems = items.map(withoutInventoryLot)
+    const nextItems = items.map(item => {
+      const prior = composition.items.find(row => row.id === item.id)
+      const clean = withoutInventoryLot(item)
+      return prior ? { ...clean, sourceCoffeeKey: sourceCoffeeKey(prior) } : clean
+    })
     validateImportedComposition(title, composition.kind, nextItems)
     const updated = { ...composition, sourceName: composition.sourceName ?? composition.name, name: title, items: nextItems }
     await db.importedCompositions.put(updated)
@@ -78,6 +86,7 @@ async function requireMoySkladProduct(productId: string, category: MoySkladProdu
 async function syncCompositionTaskName(compositionId: string, name: string, productId?: string) {
   const tasks = await db.assemblyTasks.filter((task) => task.compositionId === compositionId).toArray()
   for (const task of tasks) {
+    if (task.moySkladProductId && task.moySkladProductId !== productId) continue
     const patch: { name?: string; moySkladProductId?: string } = {}
     if (task.name !== name) patch.name = name
     // Заполняем только отсутствующую привязку: смена товара у задания требует пересчёта плана.
@@ -100,8 +109,10 @@ export async function linkMoySkladComposition(id: string, productId: string, ite
       const category: MoySkladProductCategory = moySkladItemCategory(item.formatId, settings?.moySkladCatalog?.products)
       const product = await requireMoySkladProduct(productId, category)
       const items = composition.items.map(row => row.id === itemId
-        ? { ...row, moySkladProductId: productId, country: 'МойСклад', coffeeName: product.name }
+        ? { ...row, ...(imported && { sourceCoffeeKey: sourceCoffeeKey(row) }),
+          moySkladProductId: productId, country: 'МойСклад', coffeeName: product.name }
         : row)
+      checkDistinctProducts(composition.kind, items)
       if (imported) await db.importedCompositions.update(id, { items })
       else await db.manualCompositions.update(id, { items })
     } else {
@@ -218,7 +229,7 @@ export function autoPickCompositionLinks<T extends AutoLinkComposition>(composit
 
 function mergeImportedComposition(composition: ImportedComposition, previous: ImportedComposition | undefined, importedAt: string, authoritativeLinks = false) {
   const items = composition.items.map(item => {
-    const prior = previous?.items.find(entry => exactCoffeeKey(entry.country, entry.coffeeName) === exactCoffeeKey(item.country, item.coffeeName))
+    const prior = previous?.items.find(entry => sourceCoffeeKey(entry) === exactCoffeeKey(item.country, item.coffeeName))
     const clean = withoutInventoryLot(item)
     return {
       ...clean, id: prior?.id ?? item.id,

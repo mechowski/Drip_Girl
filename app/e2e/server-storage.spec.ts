@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { catalogProduct, chooseCatalogProduct } from './catalog-fixture'
+import { addCalendarDays, workshopToday } from '../src/domain/workshopDay'
 import { SCHEMA_VERSION } from '../src/domain/types'
 import { closeDialogs, goTo, loginAsRole, openProduction } from './navigation'
 
@@ -121,10 +122,52 @@ test('два профиля видят выпуск, а последний ос�
     expect(shared.reservations.filter((row: { assemblyTaskId: string }) => row.assemblyTaskId === pending.id)).toHaveLength(0)
     expect(shared.warnings.filter((row: { taskId?: string; type: string }) => row.taskId === pending.id && row.type === 'shortage')).toHaveLength(1)
     const worker = await employee.json()
-    expect((await command(admin.request, 'reportAssembly', [assembly.id, worker.id, 10])).status()).toBe(200)
+    const key = randomUUID()
+    const yesterday = addCalendarDays(workshopToday(), -1)
+    const args = [assembly.id, worker.id, 4, '', false, yesterday]
+    const firstReport = await command(operator.request, 'reportAssembly', args, key)
+    expect(firstReport.status()).toBe(200)
+    const report = await firstReport.json()
+    const retry = await command(operator.request, 'reportAssembly', args, key)
+    expect(await retry.json()).toEqual(report)
+    expect((await command(operator.request, 'reportAssembly', [assembly.id, worker.id, 3], key)).status()).toBe(409)
+    const partial = await (await admin.request.get('/api/repository/snapshot')).json()
+    expect(partial.assemblyReports).toHaveLength(1)
+    expect(partial.assemblyReports[0].productionDate).toBe(yesterday)
+    const event = partial.auditEvents.find((row: { action: string }) => row.action === 'report')
+    expect(event.actor).toEqual({ role: 'operator', sessionId: expect.stringMatching(/^[0-9a-f-]{36}$/) })
+    expect(partial.inventoryTransactions.filter((row: { type: string }) => row.type === 'consume')).toHaveLength(1)
+    expect(partial.inventory[0]).toMatchObject({ quantity: 6, reserved: 6 })
+    const readKey = process.env.DRIP_ASSEMBLY_READ_TOKEN
+    async function readDay(date: string) {
+      const result = await operator.request.get('/api/repository/v1/assembly-reports?date=' + date, {
+        headers: { Authorization: 'Bearer ' + readKey },
+      })
+      expect(result.status()).toBe(200)
+      return result.json()
+    }
+    if (readKey) {
+      expect((await readDay(yesterday)).reports).toEqual([{ id: report.id, taskId: assembly.id, quantity: 4 }])
+    }
+    const fix = [report.id, 2, 'Пересчёт', { expectedQuantity: 4 }]
+    expect((await command(operator.request, 'correctAssemblyReport', fix)).status()).toBe(403)
+    expect((await command(admin.request, 'correctAssemblyReport', fix)).status()).toBe(200)
+    expect((await command(operator.request, 'reportAssembly', [assembly.id, worker.id, 8])).status()).toBe(200)
     expect([403, 422]).toContain((await command(admin.request, 'closeProductionDay')).status())
     expect((await command(admin.request, 'closeProductionDay')).status()).toBe(422)
     const archived = await (await admin.request.get('/api/repository/snapshot')).json()
+    if (readKey) {
+      expect((await readDay(yesterday)).reports).toEqual([
+        { id: report.id, taskId: assembly.id, quantity: 2, correctedAt: expect.any(String) },
+      ])
+      expect((await readDay(workshopToday())).reports).toEqual([
+        { id: expect.any(String), taskId: assembly.id, quantity: 8 },
+      ])
+    }
+    expect(archived.assemblyReports).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: report.id, quantity: 2, productionDate: yesterday }),
+      expect.objectContaining({ taskId: assembly.id, quantity: 8, productionDate: workshopToday() }),
+    ]))
     expect(archived.dailyReports.some((row: { assembled: Array<{ taskId: string }> }) => row.assembled.some(entry => entry.taskId === assembly.id))).toBe(false)
     expect(archived.inventory.find((row: { sourceLotId: string }) => row.sourceLotId === lot.id).quantity).toBe(0)
     expect(shared.settings).not.toHaveProperty('adminPassword')

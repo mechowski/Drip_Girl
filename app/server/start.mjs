@@ -174,6 +174,7 @@ if (serverStorage) {
   }
   repositoryApi = createRepositoryApi({
     pool, repository, store, json, origin, passwordless, operatorPassword, adminPassword,
+    assemblyReadToken: process.env.DRIP_ASSEMBLY_READ_TOKEN,
     trustProxy: parseTrustProxy(process.env.DRIP_TRUST_PROXY),
     refreshMoySklad,
     refreshCatalog, refreshSkuStock, readSetForecast, readSetForecastStatus,

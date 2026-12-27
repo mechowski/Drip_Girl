@@ -1,11 +1,12 @@
+import { readAssemblyDay } from '@/persistence/assemblyDay'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminSessionKey } from '@/domain/adminSession'
 import { buildShiftDayReport } from '@/domain/shiftReport'
-import { DEFAULT_SETTINGS, type AssemblyReport, type AssemblyTask, type DailyReport, type InventoryLot, type ManualComposition, type ProductionEntry } from '@/domain/types'
+import { DEFAULT_SETTINGS, type AssemblyReport, type AssemblyTask, type DailyReport, type ManualComposition, type ProductionEntry } from '@/domain/types'
 import { addCalendarDays, assemblyReportDateBounds, isAllowedAssemblyReportDate, productionEntryDay, workshopToday } from '@/domain/workshopDay'
 import { db } from '@/persistence/db'
-import { addEmployee, approveSchedule, closeProductionDay, confirmAssemblyPlan, produce, reportAssembly } from '@/persistence/repository'
-import { createTestAssemblyPlan as createAssemblyPlan, createTestLot as createLot, fixtureProductId } from './catalogFixture'
+import { addEmployee, approveSchedule, closeProductionDay, confirmAssemblyPlan, correctAssemblyReport, produce, reportAssembly } from '@/persistence/repository'
+import { createTestAssemblyPlan as createAssemblyPlan, createTestLot as createLot } from './catalogFixture'
 
 const at = (iso: string) => new Date(iso)
 const assertAdmin = () => vi.stubGlobal('sessionStorage', { getItem: (key: string) => key === adminSessionKey ? 'yes' : null })
@@ -94,42 +95,114 @@ describe('смена без закрытия', () => {
   })
 })
 
-async function assemblyFixture() {
+async function assemblyFixture(quantity = 10, jointAssembly = false) {
   const employee = await addEmployee('Анна', 'Иванова')
   const now = new Date().toISOString()
-  const productId = fixtureProductId('Гуджи')
-  const stock: InventoryLot = {
-    id: 'stock', sourceLotId: 'stock', productionTaskId: 'manufacture', country: 'Эфиопия', coffeeName: 'Гуджи',
-    formatId: 'drip', purpose: 'x6', quantity: 120, reserved: 0, manufacturedAt: now, createdAt: now, inBU: false,
-    moySkladProductId: productId,
-  }
-  await db.inventory.add(stock)
+  const lot = await createLot({
+    country: 'Эфиопия', name: 'Гуджи', roastDate: '2026-12-20', degassingDays: 3, weightKg: 1.452,
+    allocations: [{ formatId: 'drip', purpose: 'x6', weightKg: 1.452 }],
+  })
+  const production = (await db.productionTasks.where('lotId').equals(lot.id).first())!
+  if (!production.approved) await approveSchedule(production.id)
+  await produce(production.id, 120, employee.id)
+  const [stock] = await db.inventory.toArray()
+  const productId = stock.moySkladProductId
   const composition: ManualComposition = {
     id: 'composition', name: 'Гуджи ×6', kind: 'x6', enabled: true, createdAt: now,
     items: [{ id: 'guji', country: 'Эфиопия', coffeeName: 'Гуджи', formatId: 'drip', quantityPerSet: 6, moySkladProductId: productId }],
   }
   await db.manualCompositions.put(composition)
-  const planId = await createAssemblyPlan([{ composition, quantity: 10 }], '2026-12-24')
+  const planId = await createAssemblyPlan([{ composition, quantity, jointAssembly }], '2026-12-24')
   const task = (await db.assemblyTasks.where('planId').equals(planId).first())!
   await confirmAssemblyPlan(planId)
   return { employee, task, stock }
 }
 
 describe('дата сборки и отчёт дня', () => {
+  it('сохраняет движения и резерв при исправлении вчерашнего факта и продолжении сегодня', async () => {
+    assertAdmin()
+    vi.setSystemTime(at('2026-12-24T07:00:00Z'))
+    const { task, employee, stock } = await assemblyFixture()
+    expect(await db.inventoryTransactions.toArray()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'receipt', quantity: 120 }),
+      expect.objectContaining({ type: 'reserve', quantity: 60 }),
+    ]))
+    const before = await db.inventoryTransactions.count()
+    const failure = vi.spyOn(db.assemblyReports, 'add').mockRejectedValueOnce(new Error('Ошибка записи'))
+    try {
+      await expect(reportAssembly(task.id, employee.id, 4)).rejects.toThrow('Ошибка записи')
+    } finally {
+      failure.mockRestore()
+    }
+    expect(await db.inventoryTransactions.count()).toBe(before)
+    expect(await db.inventory.get(stock.id)).toMatchObject({ quantity: 120, reserved: 60 })
+    expect(await db.assemblyReports.count()).toBe(0)
+    const first = await reportAssembly(task.id, employee.id, 4)
+    vi.setSystemTime(at('2026-12-25T07:00:00Z'))
+    await correctAssemblyReport(first.id, 2, 'Пересчёт', { expectedQuantity: 4 })
+    await expect(correctAssemblyReport(first.id, 1, 'Поздняя правка', { expectedQuantity: 4 })).rejects.toThrow('уже изменился')
+    await reportAssembly(task.id, employee.id, 3)
+    expect(await db.assemblyReports.orderBy('createdAt').toArray()).toMatchObject([
+      { productionDate: '2026-12-24', quantity: 2, previousQuantity: 4 },
+      { productionDate: '2026-12-25', quantity: 3 },
+    ])
+    expect(await db.assemblyTasks.get(task.id)).toMatchObject({ completedQuantity: 5, status: 'partial' })
+    expect(await db.inventory.get(stock.id)).toMatchObject({ quantity: 90, reserved: 30 })
+    expect(await db.reservations.toArray()).toMatchObject([{ quantity: 60, consumedQuantity: 30, status: 'active' }])
+    expect(await db.auditEvents.filter(row => row.action === 'correct' && row.entityId === first.id).count()).toBe(1)
+  })
+
+  it('сверяет совместную сборку за два дня с отчётом и заменяет исправленный день целиком', async () => {
+    assertAdmin()
+    vi.setSystemTime(at('2026-12-24T07:00:00Z'))
+    const { task, employee } = await assemblyFixture(15, true)
+    const participants = [employee.id, (await addEmployee('Яна', 'Петрова')).id]
+    const first = await reportAssembly(task.id, participants, 10, 'Личные данные')
+    const days = new Map<string, number>()
+    async function refresh(date: string) {
+      const result = await readAssemblyDay(date)
+      const total = result.reports.reduce((sum, row) => sum + row.quantity, 0)
+      const ui = buildShiftDayReport({
+        assemblyTasks: await db.assemblyTasks.toArray(), assemblyReports: await db.assemblyReports.toArray(),
+        dailyReports: [], productionEntries: [], warnings: [],
+      }, date)
+      expect(total).toBe(ui.assembled.reduce((sum, row) => sum + row.fact, 0))
+      days.set(date, total)
+      return result
+    }
+    const yesterday = '2026-12-24'
+    expect(await refresh(yesterday)).toEqual({
+      version: 1, date: yesterday, generatedAt: new Date().toISOString(),
+      reports: [{ id: first.id, taskId: task.id, quantity: 10 }],
+    })
+    vi.setSystemTime(at('2026-12-25T07:00:00Z'))
+    await reportAssembly(task.id, participants, 3)
+    await correctAssemblyReport(first.id, 8, 'Пересчёт')
+    for (const date of [yesterday, '2026-12-25']) await refresh(date)
+    expect((await refresh(yesterday)).reports[0].correctedAt).toBe(new Date().toISOString())
+    expect([...days.values()]).toEqual([8, 3])
+    await correctAssemblyReport(first.id, 0, 'Отмена')
+    await refresh(yesterday)
+    expect(days.get(yesterday)).toBe(0)
+    await db.assemblyReports.add({ ...first, id: 'demo', isDemo: true, productionDate: '2026-12-26' })
+    expect((await readAssemblyDay('2026-12-26')).reports).toEqual([])
+    await expect(readAssemblyDay('2026-02-30')).rejects.toThrow('дата')
+  })
+
   it('принимает сборку за вчера, отделяет время ввода и отклоняет невозможные даты', async () => {
     vi.setSystemTime(at('2026-12-25T07:00:00.000Z'))
-    const { employee, task } = await assemblyFixture()
+    const { employee, task, stock } = await assemblyFixture()
     await expect(reportAssembly(task.id, employee.id, 1, '', false, '2026-12-26')).rejects.toThrow('сегодняшней или вчерашней')
     await expect(reportAssembly(task.id, employee.id, 1, '', false, '2026-12-23')).rejects.toThrow('сегодняшней или вчерашней')
     await expect(reportAssembly(task.id, employee.id, 1, '', false, '2026-13-01')).rejects.toThrow('корректную дату')
     expect(await db.assemblyReports.count()).toBe(0)
     expect((await db.assemblyTasks.get(task.id))?.completedQuantity).toBe(0)
-    expect((await db.inventory.get('stock'))?.reserved).toBe(60)
+    expect((await db.inventory.get(stock.id))?.reserved).toBe(60)
 
     const report = await reportAssembly(task.id, employee.id, 2, '', false, '2026-12-24')
     expect(report.productionDate).toBe('2026-12-24')
     expect(report.createdAt).toBe('2026-12-25T07:00:00.000Z')
-    expect((await db.inventory.get('stock'))).toMatchObject({ quantity: 108, reserved: 48 })
+    expect((await db.inventory.get(stock.id))).toMatchObject({ quantity: 108, reserved: 48 })
     expect((await db.assemblyTasks.get(task.id))?.completedQuantity).toBe(2)
 
     vi.setSystemTime(at('2026-12-25T15:00:00.000Z'))
@@ -137,7 +210,7 @@ describe('дата сборки и отчёт дня', () => {
     expect(again.createdAt).toBe('2026-12-25T15:00:00.000Z')
     const reports = await db.assemblyReports.toArray()
     expect(reports.filter((row) => row.productionDate === '2026-12-24')).toHaveLength(2)
-    expect((await db.inventory.get('stock'))).toMatchObject({ quantity: 90, reserved: 30 })
+    expect((await db.inventory.get(stock.id))).toMatchObject({ quantity: 90, reserved: 30 })
     const dayReport = buildShiftDayReport({
       productionEntries: [], assemblyTasks: await db.assemblyTasks.toArray(), assemblyReports: reports,
       dailyReports: [], warnings: [],
@@ -159,14 +232,14 @@ describe('дата сборки и отчёт дня', () => {
 
   it('в новогоднюю границу вчерашняя сборка попадает в декабрь, а не в январь', async () => {
     vi.setSystemTime(at('2027-01-01T00:30:00+03:00'))
-    const { employee, task } = await assemblyFixture()
+    const { employee, task, stock } = await assemblyFixture()
     const report = await reportAssembly(task.id, employee.id, 2, '', false, '2026-12-31')
     expect(report.productionDate).toBe('2026-12-31')
     expect(report.createdAt).toBe('2026-12-31T21:30:00.000Z')
     const reports = await db.assemblyReports.toArray()
     expect(reports.filter((row) => row.productionDate === '2026-12-31')).toHaveLength(1)
     expect(reports.filter((row) => row.productionDate === '2027-01-01')).toHaveLength(0)
-    expect((await db.inventory.get('stock'))).toMatchObject({ quantity: 108, reserved: 48 })
+    expect((await db.inventory.get(stock.id))).toMatchObject({ quantity: 108, reserved: 48 })
     const december = buildShiftDayReport({ productionEntries: [], assemblyTasks: await db.assemblyTasks.toArray(), assemblyReports: reports, dailyReports: [], warnings: [] }, '2026-12-31')
     expect(december.assembled[0].fact).toBe(2)
   })

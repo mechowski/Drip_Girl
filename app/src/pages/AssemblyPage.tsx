@@ -14,10 +14,10 @@ import { groupCompositions, matchesCompositionSearch } from '@/domain/compositio
 import { workshopToday } from '@/domain/workshopDay'
 import { deleteComposition, cancelAssemblyTask, confirmAssemblyPlan, createAssemblyPlan, updateAssemblyTask, warnAdmin } from '@/persistence/actions'
 import { allocateStock, compositionCapacity, describeShortage, describeStockMatch, formatNumber, matchDemands, taskDemands } from '@/domain/calculations'
-import { assemblyStock, isMoySkladSnapshotOverdue, moySkladStockSnapshotState } from '@/domain/moySkladAssemblyStock'
+import { assemblyStock, stockConflicts, isMoySkladSnapshotOverdue, moySkladStockSnapshotState } from '@/domain/moySkladAssemblyStock'
 import { compositionKindLabel, moySkladSetName } from '@/domain/compositions'
 import { purposeName } from '@/domain/purposes'
-import { previewAssemblyReservation } from '@/domain/expectedOutput'
+import { previewAssemblyReservation, reportedExpected } from '@/domain/expectedOutput'
 import { QuickViewLink } from '@/ui/QuickViewLink'
 import { AssemblyGroupList } from '@/ui/AssemblyGroupList'
 import type { AssemblyTask, ImportedComposition, ManualComposition, PurposeDefinition } from '@/domain/types'
@@ -83,7 +83,8 @@ export default function AssemblyPage() {
   const [editApproval, setEditApproval] = useState<{ taskId: string; input: EditInput; preview: ReturnType<typeof previewAssemblyReservation> }>()
   const [editError, setEditError] = useState('')
 
-  const inventory = assemblyStock(data)
+  const conflicts = stockConflicts(data)
+  const inventory = assemblyStock(data, conflicts)
   const stockSnapshotState = moySkladStockSnapshotState(data.settings)
   const stockFetchedAt = data.settings.moySkladSkuSnapshot?.fetchedAt
   const stockSources = data.settings.moySkladSources ? Object.values(data.settings.moySkladSources) : []
@@ -192,7 +193,7 @@ export default function AssemblyPage() {
       const structural = composition.id !== task.compositionId || input.quantity !== task.plannedQuantity || input.jointAssembly !== Boolean(task.jointAssembly)
       if (!structural) return { inplace: true as const }
       const remainder = input.quantity - task.completedQuantity
-      if (remainder > 0) target = { ...base, plannedQuantity: remainder, completedQuantity: 0, status: 'confirmed' }
+      if (remainder > 0) target = { ...base, plannedQuantity: remainder, completedQuantity: 0, status: 'confirmed', createdAt: new Date().toISOString() }
     } else {
       target = { ...base, status: 'confirmed', plannedQuantity: input.quantity, completedQuantity: 0 }
     }
@@ -202,8 +203,9 @@ export default function AssemblyPage() {
     for (const reservation of data.reservations.filter((row) => row.assemblyTaskId === task.id && row.status === 'active')) {
       freed.set(reservation.inventoryLotId, (freed.get(reservation.inventoryLotId) ?? 0) + (reservation.quantity - reservation.consumedQuantity))
     }
-    const previewInventory = assemblyStock(data).map((lot) => freed.has(lot.id) ? { ...lot, reserved: Math.max(0, lot.reserved - (freed.get(lot.id) ?? 0)) } : lot)
-    const previewData = { ...data, inventory: previewInventory, expectedReservations: data.expectedReservations.filter((row) => row.assemblyTaskId !== task.id) }
+    const previewInventory = inventory.map((lot) => freed.has(lot.id) ? { ...lot, reserved: Math.max(0, lot.reserved - (freed.get(lot.id) ?? 0)) } : lot)
+    const previewData = { ...data, inventory: previewInventory, expectedReservations: data.expectedReservations.map(row =>
+      row.assemblyTaskId === task.id ? { ...row, quantity: reportedExpected(row) } : row) }
     return { target, preview: previewAssemblyReservation([target], previewData, date, today) }
   }
 
@@ -212,7 +214,7 @@ export default function AssemblyPage() {
     setBusy(true)
     setEditError('')
     try {
-      await updateAssemblyTask(editTask.id, input, approval)
+      await updateAssemblyTask(editTask.id, input, approval ?? {})
       toast.success('Задание обновлено')
       setEditApproval(undefined)
       setEditTask(undefined)
@@ -336,6 +338,7 @@ export default function AssemblyPage() {
           </Popover.Root>
         </div>
         {!!compositions.length && !visible.length && <Empty title="Ничего не найдено" text="Измените запрос." />}
+        {Array.from(conflicts, ([id, message]) => <p key={id} role="status" className="notice my-3">{message}</p>)}
         {stockNotice && <p className="notice my-3" role="status">{stockNotice}{' '}<Link to="/admin?section=moysklad" className="underline">Открыть МойСклад</Link></p>}
         {!compositions.length ? <Empty title="Нет активных составов" text="Создайте или включите состав в одноимённом разделе." /> :
           <div className="grid gap-6">{availableGroups.map((group) => <section key={group.kind} className="grid gap-3" aria-labelledby={`available-group-${group.kind}`}>

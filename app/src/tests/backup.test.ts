@@ -22,6 +22,16 @@ afterEach(async () => {
 })
 
 describe('резервная копия IndexedDB', () => {
+  it('сохраняет роль и идентификатор сеанса только у событий с автором', async () => {
+    const actor = { role: 'operator' as const, sessionId: crypto.randomUUID() }
+    const event = { id: 'legacy', action: 'report', entityType: 'assembly', entityId: 'task', description: 'Факт', createdAt: stamp }
+    await db.auditEvents.bulkAdd([event, { ...event, id: 'current', actor }])
+    const backup = await exportBackup()
+    await importBackup(backup)
+    expect(await db.auditEvents.get('legacy')).toEqual(event)
+    expect((await db.auditEvents.get('current'))?.actor).toEqual(actor)
+  })
+
   it('проверяет поля, полноту и резервы до записи', async () => {
     await db.open()
     await addEmployee('Анна', 'Иванова')
