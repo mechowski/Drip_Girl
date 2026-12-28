@@ -1,3 +1,4 @@
+import { taskPriority } from '@/domain/priority'
 import { formatDateRu } from '@/domain/dateFormat'
 import { db, hasOuterWriteTransaction } from './db'
 import { releaseExpectedReservations, reserveInventory } from './stockReservations'
@@ -27,7 +28,7 @@ function requireCompositionProductLinks(
   return moySkladSetName(composition, catalog) ?? composition.name
 }
 
-export async function createAssemblyPlan(entries: Array<{ composition: ManualComposition | ImportedComposition; quantity: number; comment?: string; jointAssembly?: boolean }>, date = today(), isDemo = false, replacePlanId?: string) {
+export async function createAssemblyPlan(entries: Array<{ composition: ManualComposition | ImportedComposition; quantity: number; priority?: number; comment?: string; jointAssembly?: boolean }>, date = today(), isDemo = false, replacePlanId?: string) {
   if (!isCalendarDate(date)) throw new Error('Укажите корректную дату плана')
   if (!entries.length) throw new Error('Добавьте хотя бы один состав в план')
   if (entries.some((entry) => !Number.isSafeInteger(entry.quantity) || entry.quantity <= 0)) throw new Error('Количество наборов должно быть целым положительным числом')
@@ -48,7 +49,7 @@ export async function createAssemblyPlan(entries: Array<{ composition: ManualCom
       const composition = await table.get(entry.composition.id)
       if (!composition?.enabled || ('removed' in composition && composition.removed)) throw new Error(`Состав «${entry.composition.name}» отключён или обновился. Добавьте актуальный состав`)
       const name = requireCompositionProductLinks(composition, moySkladCatalog)
-      await db.assemblyTasks.add({ id: uid(), planId, compositionId: composition.id, compositionKind: composition.kind, moySkladProductId: composition.moySkladProductId, compositionSnapshot: composition.items, jointAssembly: entry.jointAssembly, name, plannedQuantity: entry.quantity, completedQuantity: 0, status: 'pending', productionDate, comment: entry.comment?.trim(), createdAt: new Date().toISOString(), isDemo: isDemo || Boolean(composition.isDemo) })
+      await db.assemblyTasks.add({ id: uid(), priority: taskPriority(entry.priority), planId, compositionId: composition.id, compositionKind: composition.kind, moySkladProductId: composition.moySkladProductId, compositionSnapshot: composition.items, jointAssembly: entry.jointAssembly, name, plannedQuantity: entry.quantity, completedQuantity: 0, status: 'pending', productionDate, comment: entry.comment?.trim(), createdAt: new Date().toISOString(), isDemo: isDemo || Boolean(composition.isDemo) })
     }
     await audit(replacePlanId ? 'update' : 'create', 'assembly', planId, `План сборки: ${entries.length} заданий`, isDemo)
   })
@@ -166,6 +167,7 @@ export async function confirmAssemblyPlan(planId: string, approvedMoves?: string
 export interface AssemblyTaskEditInput {
   compositionId: string
   quantity: number
+  priority?: number
   jointAssembly?: boolean
   comment?: string
   date: string
@@ -193,6 +195,15 @@ export async function updateAssemblyTask(taskId: string, input: AssemblyTaskEdit
       if (task.status === 'completed' || task.status === 'cancelled') {
         throw new Error('Завершённое или отменённое задание нельзя изменить. Создайте новое задание в плане сборки.')
       }
+      const priority = taskPriority(input.priority === undefined ? task.priority : input.priority)
+      const priorityChange = priority !== taskPriority(task.priority) ? `приоритет: ${taskPriority(task.priority)} → ${priority}` : ''
+      if (priorityChange && task.compositionId === input.compositionId && task.plannedQuantity === input.quantity &&
+        task.productionDate === input.date && Boolean(task.jointAssembly) === Boolean(input.jointAssembly) &&
+        (task.comment ?? '') === (input.comment?.trim() ?? '')) {
+        await db.assemblyTasks.update(taskId, { priority })
+        await audit('update', 'assembly', taskId, priorityChange, task.isDemo)
+        return
+      }
       const settings = await getSettings()
       const composition = await db.importedCompositions.get(input.compositionId) ?? await db.manualCompositions.get(input.compositionId)
       if (!composition?.enabled || ('removed' in composition && composition.removed)) throw new Error('Состав отключён или обновлён. Выберите актуальный состав')
@@ -205,7 +216,7 @@ export async function updateAssemblyTask(taskId: string, input: AssemblyTaskEdit
       }
       const comment = input.comment?.trim() || undefined
       const jointAssembly = Boolean(input.jointAssembly)
-      const auditParts: string[] = []
+      const auditParts: string[] = priorityChange ? [priorityChange] : []
       if (task.name !== name || task.compositionId !== composition.id) auditParts.push(`состав: «${task.name}» → «${name}»`)
       if (task.plannedQuantity !== input.quantity) auditParts.push(`количество: ${task.plannedQuantity} → ${input.quantity}`)
       if (Boolean(task.jointAssembly) !== jointAssembly) auditParts.push(`совместная сборка: ${task.jointAssembly ? 'да' : 'нет'} → ${jointAssembly ? 'да' : 'нет'}`)
@@ -216,7 +227,7 @@ export async function updateAssemblyTask(taskId: string, input: AssemblyTaskEdit
       if (task.status === 'pending') {
         // Черновик плана: резервов ещё нет, пересчитываем поля задания.
         await db.assemblyTasks.put({
-          ...task, compositionId: composition.id, compositionKind: composition.kind, compositionSnapshot: composition.items,
+          ...task, priority, compositionId: composition.id, compositionKind: composition.kind, compositionSnapshot: composition.items,
           moySkladProductId: composition.moySkladProductId, name, plannedQuantity: input.quantity, jointAssembly, comment, productionDate,
         })
         const plan = await db.assemblyPlans.get(task.planId)
@@ -233,7 +244,7 @@ export async function updateAssemblyTask(taskId: string, input: AssemblyTaskEdit
         // Подтверждённое задание без отчётов: освобождаем только его резервы и резервируем заново.
         await releaseTaskReservations(task, 'Изменение задания сборки')
         const updated: AssemblyTask = {
-          ...task, compositionId: composition.id, compositionKind: composition.kind, compositionSnapshot: composition.items,
+          ...task, priority, compositionId: composition.id, compositionKind: composition.kind, compositionSnapshot: composition.items,
           moySkladProductId: composition.moySkladProductId, name, plannedQuantity: input.quantity, jointAssembly, comment,
           productionDate, status: 'confirmed',
         }
@@ -246,7 +257,7 @@ export async function updateAssemblyTask(taskId: string, input: AssemblyTaskEdit
 
       const structural = composition.id !== task.compositionId || input.quantity !== task.plannedQuantity || jointAssembly !== Boolean(task.jointAssembly)
       if (!structural) {
-        await db.assemblyTasks.update(task.id, { comment, productionDate })
+        await db.assemblyTasks.update(task.id, { priority, comment, productionDate })
         await audit('update', 'assembly', task.id, auditText, task.isDemo)
         return
       }
@@ -261,7 +272,7 @@ export async function updateAssemblyTask(taskId: string, input: AssemblyTaskEdit
       const nextTask: AssemblyTask = {
         id: uid(), planId: task.planId, compositionId: composition.id, compositionKind: composition.kind,
         compositionSnapshot: composition.items, moySkladProductId: composition.moySkladProductId,
-        jointAssembly, name, plannedQuantity: remainder, completedQuantity: 0, status: 'confirmed',
+        priority, jointAssembly, name, plannedQuantity: remainder, completedQuantity: 0, status: 'confirmed',
         comment, productionDate, createdAt: new Date().toISOString(), isDemo: task.isDemo,
       }
       await db.assemblyTasks.add(nextTask)

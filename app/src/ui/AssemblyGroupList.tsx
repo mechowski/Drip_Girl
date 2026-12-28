@@ -21,9 +21,9 @@ interface AssemblyGroupListProps<T> {
 export function AssemblyGroupList<T>({ groups, cancelled = [], renderItem, itemKey, cancelledLabel = 'Отменено' }: AssemblyGroupListProps<T>) {
   const baseId = useId()
   return <div className="grid gap-6">
-    {groups.map((group) => {
-      const headingId = `${baseId}-${group.kind}`
-      return <section key={group.kind} aria-labelledby={headingId} className="grid gap-3">
+    {groups.map((group, index) => {
+      const headingId = `${baseId}-${group.kind}-${index}`
+      return <section key={headingId} aria-labelledby={headingId} className="grid gap-3">
         <h3 id={headingId} className="m-0 text-lg font-bold leading-tight tracking-tight">{group.label} · {group.tasks.length}</h3>
         <div className="grid gap-4">
           {group.tasks.map((item) => <Fragment key={itemKey(item)}>{renderItem(item)}</Fragment>)}

@@ -1,3 +1,4 @@
+import { taskPriority } from '@/domain/priority'
 import { moySkladCatalogSchema, moySkladExcludedSchema, moySkladSourcesSchema, moySkladUnitsSchema, stockFactsSchema } from './backupSchema'
 import { addDays, format } from 'date-fns'
 import { db, tableNames } from './db'
@@ -184,6 +185,7 @@ export async function toggleEmployee(id: string) {
 }
 
 export interface NewLotInput {
+  priority?: number
   moySkladProductId?: string
   country: string
   name: string
@@ -240,6 +242,7 @@ export async function createLot(input: NewLotInput, isDemo = false): Promise<Cof
       .map((task) => ({ ...task, responsibleId: lot.responsibleId, isDemo }))
     await db.lots.add(lot)
     await db.allocations.bulkAdd(allocations)
+    for (const task of tasks) task.priority = taskPriority(input.priority)
     await db.productionTasks.bulkAdd(tasks)
     for (const task of tasks) await warnAboutSchedule(lot, task, settings)
     await audit('create', 'lot', lot.id, `Создан лот ${lot.country} / ${lot.name}, ${lot.weightKg} кг`, isDemo)
@@ -338,7 +341,7 @@ export async function updateLot(lotId: string, input: Pick<NewLotInput, 'country
           }
         }
         const nextTask: ProductionTask = {
-          ...task, coefficientSnapshot: coefficient, plannedQuantity, id: old?.id ?? task.id, createdAt: old?.createdAt ?? task.createdAt,
+          ...task, priority: taskPriority(old?.priority ?? input.priority), coefficientSnapshot: coefficient, plannedQuantity, id: old?.id ?? task.id, createdAt: old?.createdAt ?? task.createdAt,
           producedQuantity: old?.producedQuantity ?? 0, writtenOffKg: old?.writtenOffKg ?? 0,
           ...schedule, approved, status, inBU: old?.inBU ?? false, responsibleId: lot.responsibleId, isDemo: lot.isDemo,
         }
@@ -481,6 +484,18 @@ export async function updateProductionCalendar(change: CalendarSource | { day: s
       const lot = lots.get(task.lotId)
       if (lot) await rescheduleProductionTask(task, lot, allocations.get(lot.id) ?? [], settings)
     }
+  })
+}
+
+export async function setProductionPriority(taskId: string, value: number) {
+  if (!hasAdminSession()) throw new Error('Изменить приоритет может только администратор')
+  const priority = taskPriority(value)
+  await db.transaction('rw', allTables(), async () => {
+    const task = await db.productionTasks.get(taskId)
+    if (!task || task.status !== 'open') throw new Error('Задача недоступна')
+    if (taskPriority(task.priority) === priority) return
+    await db.productionTasks.update(taskId, { priority })
+    await audit('update', 'production', taskId, `Приоритет: ${taskPriority(task.priority)} → ${priority}`, task.isDemo)
   })
 }
 

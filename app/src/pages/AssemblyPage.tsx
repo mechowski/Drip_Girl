@@ -1,3 +1,5 @@
+import { byPriority } from '@/domain/priority'
+import { PriorityField } from '@/ui/PriorityField'
 import { displayLot } from '@/ui/lotLabel'
 import { assemblyParticipantNames } from '@/domain/assemblyReports'
 import { canReportAssembly } from '@/ui/assemblyReportAvailability'
@@ -29,9 +31,9 @@ import { AssemblyReportDialog } from '@/ui/AssemblyReportDialog'
 import { ShiftCorrectionDialog, type ShiftCorrection } from '@/ui/ShiftCorrectionDialog'
 
 type Composition = ImportedComposition | ManualComposition
-type EditInput = { compositionId: string; quantity: number; jointAssembly: boolean; comment: string; date: string }
+type EditInput = { compositionId: string; quantity: number; priority: number; jointAssembly: boolean; comment: string; date: string }
 const draftKey = 'assembly-cart-v1-' + (serverMode() ? 'server' : 'local')
-interface DraftItem { id: string; comment?: string; jointAssembly?: boolean }
+interface DraftItem { priority?: number; id: string; comment?: string; jointAssembly?: boolean }
 const statusLabels = { draft: 'Черновик', pending: 'Ожидает подтверждения', confirmed: 'Подтверждено', partial: 'Выполнено частично', completed: 'Выполнено', transferred: 'Перенесено', cancelled: 'Отменено' }
 const reportable = ['confirmed', 'partial', 'transferred']
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Ошибка операции'
@@ -79,7 +81,7 @@ export default function AssemblyPage() {
   const [cancelReason, setCancelReason] = useState('')
   const [correction, setCorrection] = useState<ShiftCorrection>()
   const [editTask, setEditTask] = useState<AssemblyTask>()
-  const [editForm, setEditForm] = useState<{ compositionId: string; quantity: string; jointAssembly: boolean; comment: string; date: string }>()
+  const [editForm, setEditForm] = useState<{ compositionId: string; quantity: string; priority: number; jointAssembly: boolean; comment: string; date: string }>()
   const [editApproval, setEditApproval] = useState<{ taskId: string; input: EditInput; preview: ReturnType<typeof previewAssemblyReservation> }>()
   const [editError, setEditError] = useState('')
 
@@ -114,14 +116,14 @@ export default function AssemblyPage() {
     const composition = compositions.find(entry => entry.id === item.id)
     return composition ? [{ ...item, composition }] : []
   })
-  const planEntries = plan.map(({ composition, comment, jointAssembly }) => ({
-    composition, comment, jointAssembly, quantity: Number(quantities[composition.id] ?? 1),
+  const planEntries = plan.map(({ composition, comment, priority, jointAssembly }) => ({
+    composition, comment, priority, jointAssembly, quantity: Number(quantities[composition.id] ?? 1),
   }))
   const canSavePlan = planEntries.length > 0 && planEntries.every(({ quantity }) => isPlanQuantity(quantity))
   // Черновики плана (pending/draft) живут во вкладке «План», а «Задания» —
   // только подтверждённые и завершённые работы. Отменённые видит только админ.
   const visibleTasks = data.assemblyTasks.filter(({ status }) => !['pending', 'draft'].includes(status) && (unlocked || status !== 'cancelled'))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .sort((a, b) => byPriority(a, b) || b.createdAt.localeCompare(a.createdAt))
   const groupedTasks = groupAssemblyTasks(visibleTasks, { compositions: allCompositions, purposes: data.settings.purposes })
 
   async function submit(action: () => Promise<void>) {
@@ -150,9 +152,9 @@ export default function AssemblyPage() {
     const entries = pendingTasks.flatMap((task) => {
       const composition = compositions.find(({ id }) => id === task.compositionId)
       if (!composition) return []
-      return [{ composition, quantity: task.plannedQuantity, comment: task.comment, jointAssembly: task.jointAssembly }]
+      return [{ composition, quantity: task.plannedQuantity, comment: task.comment, priority: task.priority, jointAssembly: task.jointAssembly }]
     })
-    setItems(entries.map(({ composition, comment, jointAssembly }) => ({ id: composition.id, comment, jointAssembly })))
+    setItems(entries.map(({ composition, comment, priority, jointAssembly }) => ({ id: composition.id, comment, priority, jointAssembly })))
     setQuantities(Object.fromEntries(entries.map(({ composition, quantity }) => [composition.id, String(quantity)])))
     setEditingPlanId(planId)
     if (entries.length !== pendingTasks.length) toast.info('Устаревшие составы исключены. Добавьте актуальные составы в план.')
@@ -172,7 +174,7 @@ export default function AssemblyPage() {
   function openEditTask(task: AssemblyTask) {
     setEditError('')
     setEditTask(task)
-    setEditForm({ compositionId: task.compositionId, quantity: String(task.plannedQuantity), jointAssembly: Boolean(task.jointAssembly), comment: task.comment ?? '', date: task.productionDate })
+    setEditForm({ priority: task.priority ?? 5, compositionId: task.compositionId, quantity: String(task.plannedQuantity), jointAssembly: Boolean(task.jointAssembly), comment: task.comment ?? '', date: task.productionDate })
   }
 
   function buildEditPreview(task: AssemblyTask, input: EditInput) {
@@ -233,8 +235,11 @@ export default function AssemblyPage() {
       setEditError('Укажите корректную дату задания в формате дд.мм.гггг')
       return
     }
-    const input: EditInput = { compositionId: editForm.compositionId, quantity: Number(editForm.quantity), jointAssembly: editForm.jointAssembly, comment: editForm.comment, date: editForm.date }
-    if (editTask.status === 'pending') { void saveEdit(input); return }
+    const input: EditInput = { priority: editForm.priority, compositionId: editForm.compositionId, quantity: Number(editForm.quantity), jointAssembly: editForm.jointAssembly, comment: editForm.comment, date: editForm.date }
+    if (editTask.status === 'pending' || (input.priority !== (editTask.priority ?? 5) &&
+      input.quantity === editTask.plannedQuantity && input.compositionId === editTask.compositionId &&
+      input.date === editTask.productionDate && input.jointAssembly === Boolean(editTask.jointAssembly) &&
+      input.comment.trim() === (editTask.comment ?? ''))) { void saveEdit(input); return }
     const prepared = buildEditPreview(editTask, input)
     if ('error' in prepared) { setEditError(prepared.error ?? 'Не удалось проверить изменение'); return }
     if ('inplace' in prepared || 'closeOnly' in prepared) { void saveEdit(input); return }
@@ -264,6 +269,7 @@ export default function AssemblyPage() {
         <div className="min-w-0">
           <div className="mb-2 flex flex-wrap gap-2">
             <Badge tone={task.status === 'completed' ? 'success' : task.status === 'cancelled' ? 'neutral' : 'accent'}>{statusLabels[task.status]}</Badge>
+            <Badge>Приоритет {task.priority ?? 5}</Badge>
             {task.jointAssembly && <Badge>Совместная сборка</Badge>}
             {expected.length > 0 && <Badge tone="warning">Под ожидаемый выпуск</Badge>}
           </div>
@@ -403,7 +409,7 @@ export default function AssemblyPage() {
       </section>
       {(plan.length > 0 || editingPlanId) && <Card className="my-5">
         <h2 id="daily-plan" tabIndex={-1} className="card-title">{editingPlanId ? 'Пересчёт дневного плана' : 'Дневной план'}</h2>
-        {planEntries.map(({ composition, quantity, comment: text, jointAssembly }) => <div className="my-3 grid gap-2" key={composition.id}>
+        {planEntries.map(({ composition, quantity, comment: text, priority, jointAssembly }) => <div className="my-3 grid gap-2" key={composition.id}>
           <div className="detail-line"><strong>{composition.name} · {isPlanQuantity(quantity) ? `${formatNumber(quantity)} наб.` : 'Укажите количество'}</strong><Button variant="ghost" size="sm" onClick={() => setItems((current) => current.filter((entry) => entry.id !== composition.id))}>Убрать</Button></div>
           <label className="check-filter min-h-9">
             <input type="checkbox" checked={Boolean(jointAssembly)} onChange={(event) => {
@@ -412,13 +418,14 @@ export default function AssemblyPage() {
             }} />
             Совместная сборка
           </label>
+          <PriorityField label={`Приоритет «${composition.name}»`} value={priority} onChange={value => setItems(current => current.map(entry => entry.id === composition.id ? { ...entry, priority: value } : entry))} />
           <Field label={`Комментарий к заданию «${composition.name}»`}><Input value={text ?? ''} onChange={(event) => setItems((current) => current.map((entry) => entry.id === composition.id ? { ...entry, comment: event.target.value } : entry))} /></Field>
         </div>)}
         <div className="flex flex-wrap gap-2"><Button variant="ghost" onClick={resetEditor}>{editingPlanId ? 'Отменить изменения' : 'Очистить'}</Button><Button disabled={busy || !canSavePlan} onClick={savePlan}>{editingPlanId ? 'Сохранить пересчёт' : 'Сформировать план'}</Button></div>
       </Card>}
       {data.assemblyPlans.filter(({ id, status }) => status === 'draft' && id !== editingPlanId).map((item) => {
         const planTasks = data.assemblyTasks.filter(({ planId }) => planId === item.id)
-          .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+          .sort((a, b) => byPriority(a, b) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
         const pendingTasks = planTasks.filter(({ status }) => status === 'pending')
         if (!pendingTasks.length) return null
         const demands = taskDemands(pendingTasks)
@@ -432,7 +439,7 @@ export default function AssemblyPage() {
             : task.plannedQuantity
           return <div className="detail-line flex-wrap text-sm">
             <div className="min-w-0">
-              <strong>{task.name}{task.jointAssembly && !cancelled ? ' · Совместная сборка' : ''}</strong>
+              <Badge>Приоритет {task.priority ?? 5}</Badge><strong>{task.name}{task.jointAssembly && !cancelled ? ' · Совместная сборка' : ''}</strong>
               {task.compositionSnapshot.length > 0 && <p className="text-muted">Лоты: {lotNames(task)}</p>}
               {task.comment && <p className="text-muted">{task.comment}</p>}
               {!cancelled && maximum < task.plannedQuantity && <p className="text-danger">{shortageLabel(maximum, task.plannedQuantity)}</p>}
@@ -512,7 +519,7 @@ export default function AssemblyPage() {
       <form className="grid gap-4" onSubmit={submitEdit}>
         {editTask.completedQuantity > 0 && <p className="notice">По заданию уже есть отчёты. Если изменить состав, количество или совместную сборку, остаток будет закрыт, а на несобранное количество создастся новое задание. Прошлые отчёты сохранятся.</p>}
         {editTask.status === 'pending' ? <p className="text-sm text-muted">Задание ещё в черновике плана: резерв не создаётся, дата общая для черновика.</p>
-          : editTask.completedQuantity === 0 && <p className="notice">Резерв этого задания будет освобождён и проверен заново по актуальному стоку.</p>}
+          : editTask.completedQuantity === 0 && <p className="notice">Если изменить только приоритет, резерв сохранится. При других изменениях резерв будет проверен заново по актуальному стоку.</p>}
         <Field label="Состав"><select className="field-control" value={editForm.compositionId} onChange={(event) => setEditForm({ ...editForm, compositionId: event.target.value })}>
           {!compositions.some(({ id }) => id === editForm.compositionId) && <option value={editForm.compositionId}>{editTask.name} · недоступен</option>}
           {compositions.map((composition) => <option key={composition.id} value={composition.id}>{composition.name} · {compositionKindLabel(composition.kind, data.settings)}</option>)}
@@ -522,6 +529,7 @@ export default function AssemblyPage() {
           <DateField label="Дата задания" required value={editForm.date} onChange={(date) => setEditForm((current) => current ? { ...current, date } : current)} />
         </div>
         <label className="check-filter min-h-9"><input type="checkbox" checked={editForm.jointAssembly} onChange={(event) => setEditForm({ ...editForm, jointAssembly: event.target.checked })} />Совместная сборка</label>
+        <PriorityField value={editForm.priority} onChange={priority => setEditForm({ ...editForm, priority })} />
         <Field label="Комментарий"><Textarea value={editForm.comment} onChange={(event) => setEditForm({ ...editForm, comment: event.target.value })} /></Field>
         {editError && <p className="text-sm text-danger" role="alert">{editError}</p>}
         <div className="modal-actions">

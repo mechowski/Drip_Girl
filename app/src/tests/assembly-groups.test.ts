@@ -150,3 +150,12 @@ describe('assemblyReportAvailability: отчёт доступен по дате,
       .toEqual({ available: false, reason: 'joint-submitted' })
   })
 })
+
+it('приоритет важнее вида набора, старые задачи получают 5', () => {
+  const { groups } = groupAssemblyTasks([
+    { ...task('low', 'x6'), priority: 1 },
+    task('old', 'x16'),
+    { ...task('high', 'x6'), priority: 10 },
+  ])
+  expect(groups.flatMap(group => group.tasks.map(item => item.id))).toEqual(['high', 'old', 'low'])
+})

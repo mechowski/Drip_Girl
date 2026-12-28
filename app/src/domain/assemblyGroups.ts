@@ -2,6 +2,7 @@
 // Закрытия смены больше нет: отчёт доступен по дате задания и активным
 // сотрудникам, без проверок productionDays.
 
+import { taskPriority } from './priority'
 import type { PurposeDefinition } from './types'
 import { COMPOSITION_GROUP_ORDER, compositionGroupKey, compositionGroupLabel, type CompositionGroupKey } from './compositionGroups'
 
@@ -9,6 +10,7 @@ export const CANCELLED_ASSEMBLY_STATUS = 'cancelled'
 export const REPORTABLE_ASSEMBLY_STATUSES: readonly string[] = ['confirmed', 'partial', 'transferred']
 
 export interface AssemblyGroupable {
+  priority?: number
   id: string
   status: string
   compositionKind?: string | null
@@ -53,7 +55,7 @@ export function groupAssemblyTasks<T extends AssemblyGroupable>(
   tasks: readonly T[],
   options: { compositions?: readonly AssemblyCompositionRef[]; purposes?: readonly PurposeDefinition[] } = {},
 ): GroupedAssemblyTasks<T> {
-  const buckets = new Map<CompositionGroupKey, T[]>()
+  const buckets = new Map<number, Map<CompositionGroupKey, T[]>>()
   const cancelled: T[] = []
   for (const task of tasks) {
     if (task.status === CANCELLED_ASSEMBLY_STATUS) {
@@ -61,14 +63,17 @@ export function groupAssemblyTasks<T extends AssemblyGroupable>(
       continue
     }
     const key = assemblyTaskGroupKey(task, options.compositions)
-    const bucket = buckets.get(key)
+    const priority = taskPriority(task.priority)
+    const byKind = buckets.get(priority) ?? new Map<CompositionGroupKey, T[]>()
+    buckets.set(priority, byKind)
+    const bucket = byKind.get(key)
     if (bucket) bucket.push(task)
-    else buckets.set(key, [task])
+    else byKind.set(key, [task])
   }
-  const groups = COMPOSITION_GROUP_ORDER.flatMap((kind) => {
-    const groupTasks = buckets.get(kind)
+  const groups = [...buckets.entries()].sort(([a], [b]) => b - a).flatMap(([, byKind]) => COMPOSITION_GROUP_ORDER.flatMap((kind) => {
+    const groupTasks = byKind.get(kind)
     return groupTasks?.length ? [{ kind, label: compositionGroupLabel(kind, options.purposes), tasks: groupTasks }] : []
-  })
+  }))
   return {
     groups,
     cancelled,

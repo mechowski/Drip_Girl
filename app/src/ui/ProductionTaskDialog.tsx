@@ -1,3 +1,6 @@
+import { LotFormDialog } from './LotDialogs'
+import { setProductionPriority } from '@/persistence/actions'
+import { PriorityField } from '@/ui/PriorityField'
 import { displayLot } from '@/ui/lotLabel'
 import { MoySkladEntry } from './MoySkladEntry'
 import { useRef, useState, type FormEvent } from 'react'
@@ -27,6 +30,7 @@ export function ProductionTaskDialog({ taskId, initialMode, onClose, onReceipt }
 }) {
   const data = useAppData()
   const { unlocked } = useAdmin()
+  const [editingLot, setEditingLot] = useState(false)
   const [mode, setMode] = useState(initialMode)
   const [quantity, setQuantity] = useState('')
   const [employeeId, setEmployeeId] = useState<string>()
@@ -81,11 +85,17 @@ export function ProductionTaskDialog({ taskId, initialMode, onClose, onReceipt }
     })
   }
 
+  if (editingLot && unlocked && lot) return <LotFormDialog lotId={lot.id} onClose={() => setEditingLot(false)} />
+
   return <Modal title={displayMode === 'release' ? 'Внести выпуск' : displayMode === 'writeoff' ? 'Списать остаток кофе?' : 'Задача производства'}
     onClose={() => { if (!busy) onClose() }}>
     <div className="grid gap-4">
       <section className="task-dialog-summary" aria-label="Выбранная задача">
         <h3>{lotLabel}</h3>
+        {unlocked && displayMode !== 'writeoff' && lot && <Button variant="secondary" disabled={busy} onClick={() => setEditingLot(true)}>Редактировать лот</Button>}
+        {unlocked && open && displayMode !== 'writeoff'
+          ? <PriorityField disabled={busy} value={task.priority} onChange={value => void run(() => setProductionPriority(taskId, value))} />
+          : <p>Приоритет {task.priority ?? 5}</p>}
         <p>{designation}{designation && ' · '}Обжарка {lot ? format(parseISO(lot.roastDate), 'dd.MM.yyyy') : '—'}</p>
         <p>Изготовление {format(parseISO(task.plannedDate), 'dd.MM.yyyy')}{needsPacking && task.buDate && ` · Б/у ${format(parseISO(task.buDate), 'dd.MM.yyyy')}`}</p>
         <dl>

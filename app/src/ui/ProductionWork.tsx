@@ -1,3 +1,4 @@
+import { byPriority } from '@/domain/priority'
 import { displayLot } from '@/ui/lotLabel'
 import { useState } from 'react'
 import { Check, PackageCheck, Plus } from 'lucide-react'
@@ -58,6 +59,7 @@ export function ProductionTaskCard({ task, lotAllocations, today, unlocked, onRe
         <span className={status === 'ready' ? 'production-status is-ready' : 'production-status'}>
           {status === 'completed' ? 'Завершено' : task.status === 'cancelled' ? 'Отменено' : status === 'ready' ? 'Готово к фасовке' : !task.approved ? 'Ждёт подтверждения' : 'Ожидает фасовки'}
         </span>
+        <Badge>Приоритет {task.priority ?? 5}</Badge>
         {task.inBU && <Badge tone="warning">Находится в Б/у</Badge>}
         {unlocked && discrepancy && <Badge tone="warning">Расхождение расхода</Badge>}
       </div>
@@ -78,6 +80,7 @@ export function ProductionTaskCard({ task, lotAllocations, today, unlocked, onRe
       </div>}
       <details className="production-details">
         <summary>Подробности задачи</summary>
+        {unlocked && open && <Button size="sm" variant="secondary" onClick={() => setSelection('details')}>Изменить приоритет</Button>}
         <dl className="production-numbers">
           <div><dt>План</dt><dd>{formatNumber(task.plannedQuantity)} шт.</dd></div>
           <div><dt>Факт</dt><dd>{formatNumber(task.producedQuantity)} шт.</dd></div>
@@ -123,12 +126,13 @@ export function ProductionContent({ onNewLot }: { onNewLot: () => void }) {
       if (filter === 'completed') return groupForTask(task, today) === 'completed'
       return task.status === 'open' && (!readiness || groupForTask(task, today) === readiness)
     })
-    .sort((a, b) => a.plannedDate.localeCompare(b.plannedDate))
+    .sort((a, b) => byPriority(a, b) || a.plannedDate.localeCompare(b.plannedDate))
   const tasksByLot = new Map<string, ProductionTask[]>()
   for (const task of tasks) {
-    const lotTasks = tasksByLot.get(task.lotId)
+    const key = `${task.lotId}:${task.priority ?? 5}`
+    const lotTasks = tasksByLot.get(key)
     if (lotTasks) lotTasks.push(task)
-    else tasksByLot.set(task.lotId, [task])
+    else tasksByLot.set(key, [task])
   }
   const listTitle = filter === 'active' ? 'Лоты в работе' : filter === 'completed' ? 'Лоты с завершёнными задачами' : 'Все лоты'
   const hasTasks = data.productionTasks.length > 0
@@ -160,15 +164,16 @@ export function ProductionContent({ onNewLot }: { onNewLot: () => void }) {
       ? <Empty headingLevel={2} title="Открытых задач нет" text="Выполненные задачи доступны в истории." action={<Button variant="secondary" onClick={() => setFilter('completed')}>Показать завершённые</Button>} />
       : <Empty headingLevel={2} title="Ничего не найдено" text="Измените состояние задач, готовность или формат." action={<Button variant="secondary" onClick={resetFilters}>Сбросить фильтры</Button>} />)}
     {tasks.length > 0 && <section aria-labelledby="production-lots">
-      <div className="lot-list-heading"><h2 id="production-lots">{listTitle}</h2><span>{tasksByLot.size}</span></div>
-      <div className="lot-panel-list">{Array.from(tasksByLot, ([lotId, items]) => {
+      <div className="lot-list-heading"><h2 id="production-lots">{listTitle}</h2><span>{new Set(tasks.map(task => task.lotId)).size}</span></div>
+      <div className="lot-panel-list">{Array.from(tasksByLot, ([key, items]) => {
+        const lotId = items[0].lotId
         const lot = data.lots.find((item) => item.id === lotId)
         const lotAllocations = data.allocations.filter((item) => item.lotId === lotId)
         const purposes = [...new Set(lotAllocations.map((item) => item.purpose))]
         const position = (task: ProductionTask) => lotAllocations.reduce((earliest, item) =>
           matchesTaskAllocation(task, item) ? Math.min(earliest, item.position ?? earliest) : earliest, Number.MAX_SAFE_INTEGER)
-        items.sort((a, b) => a.plannedDate.localeCompare(b.plannedDate) || position(a) - position(b))
-        return <LotCard key={lotId} lotId={lot?.id} openAriaLabel={lot ? `Открыть лот ${lot.country} ${lot.name}` : 'Открыть лот'}
+        items.sort((a, b) => byPriority(a, b) || a.plannedDate.localeCompare(b.plannedDate) || position(a) - position(b))
+        return <LotCard key={key} lotId={lot?.id} openAriaLabel={lot ? `Открыть лот ${lot.country} ${lot.name}` : 'Открыть лот'}
           title={lot ? displayLot(lot.country, lot.name) : 'Производственная задача'}
           subtitle={lot ? `Обжарка ${format(parseISO(lot.roastDate), 'dd.MM.yyyy')} · ${formatNumber(lot.weightKg)} кг · дегазация ${lot.degassingDays} дн.` : undefined}
           meta={lot ? <>

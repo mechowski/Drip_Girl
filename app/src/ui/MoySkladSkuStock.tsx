@@ -138,12 +138,23 @@ function additionDescription(addition: MoySkladStockAddition, unit: string) {
   if (addition.role === 'set') {
     return `Сборка набора: ${formatNumber(addition.quantity)} − проведено ${formatNumber(addition.postedQuantity)} = ${signed(addition.effect)} ${unit}`
   }
-  return `Сборка: не проведено ${formatNumber(addition.quantity - addition.postedQuantity)} наб. → расход дрипов ${signed(addition.effect)} ${unit}`
+  return `Сборка: не проведено ${formatNumber(addition.quantity - addition.postedQuantity)} наб. → расход дрипов ${formatNumber(Math.abs(addition.effect))} ${unit}`
 }
 
 // Общая расшифровка для остатков наборов и полуфабрикатов. Она показывает
 // именно выбранные склады, локальную добавку и время снимка, чтобы временный
 // спад после отметки «Проведено в МС» был понятен до обновления снимка.
+export function PendingStock({ availability, unit }: { availability: MoySkladStockProductAvailability; unit: string }) {
+  const used = availability.additions.reduce((sum, item) => item.role === 'part' ? sum - item.effect : sum, 0)
+  const received = availability.localAddition + used
+  if (!used && !received) return null
+  return <span className="block text-xs text-muted">
+    {used > 0 && <span className="block">В наборах: {formatNumber(used)} {unit}</span>}
+    {received > 0 && <span className="block">Поступило: {formatNumber(received)} {unit}</span>}
+    Ещё не проведено в МС
+  </span>
+}
+
 export function MoySkladAvailabilityBreakdown({ availability, unit }: {
   availability: MoySkladStockProductAvailability
   unit: string
@@ -170,7 +181,7 @@ export function MoySkladAvailabilityBreakdown({ availability, unit }: {
     </section>
     <p className="tabular-nums">
       <span className="text-muted">Склады: </span>{display(availability.selectedTotal, unit)}
-      {' + '}<span className="text-muted">добавка: </span>{signed(availability.localAddition)} {unit}
+      {availability.localAddition < 0 ? ' − ' : ' + '}{formatNumber(Math.abs(availability.localAddition))} {unit}
       {' = '}<strong>Дриповщица: {display(availability.total, unit)}</strong>
     </p>
     {availability.additions.length > 0 ? <section>
@@ -379,9 +390,7 @@ export function MoySkladSkuStock({ data, categories }: { data: AppData; categori
         <div className="min-w-0 tabular-nums">
           <span className="block text-xs text-muted md:hidden">Дриповщица</span>
           <span className="font-bold">{display(total, unit)}</span>
-          {total !== null && productAvailability && productAvailability.selectedTotal !== null && <span className="block text-xs text-muted">
-            {display(productAvailability.selectedTotal, unit)} + {display(productAvailability.localAddition, unit)}
-          </span>}
+          {productAvailability && <PendingStock availability={productAvailability} unit={unit} />}
           {productAvailability?.incomplete && <span className="block text-xs text-danger">Неполные данные</span>}
         </div>
         <div className="min-w-0 tabular-nums">

@@ -1,6 +1,6 @@
 import { displayLot } from '@/ui/lotLabel'
 import { StockFilters } from '@/ui/StockFilters'
-import { MoySkladSkuStock, MoySkladAvailabilityBreakdown } from '@/ui/MoySkladSkuStock'
+import { PendingStock, MoySkladSkuStock, MoySkladAvailabilityBreakdown } from '@/ui/MoySkladSkuStock'
 import { StockFactTable } from '@/ui/StockFactTable'
 import { serverCommand, serverMode } from '@/persistence/remote'
 import { MoySkladEntry } from '@/ui/MoySkladEntry'
@@ -218,9 +218,7 @@ function StockSemifinishedTable({ data }: { data: AppData }) {
                 </td>
                 <td data-label="МойСклад" className="border-b border-border px-2 py-3 text-right align-top tabular-nums">
                   {formatNumberOrNull(ms, unit)}
-                  {total !== null && availability?.selectedTotal !== null && availability && <span className="block text-xs text-muted">
-                    {formatNumber(availability.selectedTotal ?? 0)} + {formatNumber(availability.localAddition)}
-                  </span>}
+                  {availability && <PendingStock availability={availability} unit={unit} />}
                 </td>
                 <td data-label="" className="border-b border-border px-2 py-3 text-right align-top">
                   <Button type="button" variant="secondary" size="sm" className="min-h-9"

@@ -61,6 +61,7 @@ export function createRepositoryApi({ pool, repository, store, origin, passwordl
     updateLot: [2, 'admin'],
     deleteLot: [1, 'admin'],
     updateLotDegassing: [3, 'admin'],
+    setProductionPriority: [2, 'admin'],
     approveSchedule: [1, 'admin'],
     markBU: [1, 'admin'],
     produce: [5, 'record'],

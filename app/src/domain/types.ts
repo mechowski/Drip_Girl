@@ -124,6 +124,7 @@ export interface LotAllocation {
 }
 
 export interface ProductionTask {
+  priority?: number
   id: string
   lotId: string
   formatId: FormatId
@@ -312,6 +313,7 @@ export interface AssemblyPlan {
 }
 
 export interface AssemblyTask {
+  priority?: number
   moySkladProductId?: string
   id: string
   planId: string

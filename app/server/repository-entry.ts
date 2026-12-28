@@ -4,7 +4,7 @@ export { configureStore } from './repository-store.mjs'
 export { migrateStoredData } from '../src/persistence/migrations'
 export { readAppSnapshot } from '../src/persistence/snapshot'
 export {
-  addEmployee, createLot, updateLot, deleteLot, updateLotDegassing, approveSchedule,
+  addEmployee, createLot, updateLot, deleteLot, updateLotDegassing, setProductionPriority, approveSchedule,
   markBU, produce, writeOffProduction, adjustInventory, reassignInventory, addPurpose, renamePurpose,
   createAssemblyPlan, confirmAssemblyPlan, updateAssemblyTask, reportAssembly, cancelAssemblyTask, recordReservationWarning,
   closeProductionDay, correctAssemblyReport, setMoySkladDripExcluded, updateSettings, updateStockFact,

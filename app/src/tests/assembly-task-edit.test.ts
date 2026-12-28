@@ -283,3 +283,15 @@ describe('редактирование задания сборки', () => {
     expect(await db.assemblyReports.where('taskId').equals(task.id).count()).toBe(1)
   })
 })
+
+it('смена приоритета не меняет резерв подтверждённого задания', async () => {
+  const { task } = await confirmedPlan()
+  expect(task.priority).toBe(5)
+  const before = await db.reservations.toArray()
+  expect(before.length).toBeGreaterThan(0)
+  const input = { compositionId: task.compositionId, quantity: task.plannedQuantity, date: task.productionDate, priority: 10 }
+  await updateAssemblyTask(task.id, input)
+  expect((await db.assemblyTasks.get(task.id))?.priority).toBe(10)
+  expect(await db.reservations.toArray()).toEqual(before)
+  await expect(updateAssemblyTask(task.id, { ...input, priority: 0 })).rejects.toThrow('Приоритет')
+})

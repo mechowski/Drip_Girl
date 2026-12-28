@@ -1,3 +1,4 @@
+import { PriorityField } from '@/ui/PriorityField'
 import { displayLot } from '@/ui/lotLabel'
 import { LotHistory } from '@/ui/LotHistory'
 import { useId, useState, type FormEvent } from 'react'
@@ -47,6 +48,7 @@ function formFromLot(lot: CoffeeLot) {
 export function LotFormDialog({ lotId, onClose }: { lotId?: string; onClose: () => void }) {
   const data = useAppData()
   const { unlocked } = useAdmin()
+  const [priority, setPriority] = useState(5)
   const editing = Boolean(lotId)
   const selectedLot = data.lots.find((lot) => lot.id === lotId)
   const selectedAllocations = data.allocations.filter((item) => item.lotId === lotId).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
@@ -92,6 +94,7 @@ export function LotFormDialog({ lotId, onClose }: { lotId?: string; onClose: () 
     try {
       const input = {
         ...form,
+        priority: editing ? undefined : priority,
         weightKg: Number(form.weightKg),
         responsibleId: form.responsibleId || undefined,
         allocations: allocations.map(({ formatId, purpose, weightKg, degassingDays, comment }) => ({
@@ -172,6 +175,7 @@ export function LotFormDialog({ lotId, onClose }: { lotId?: string; onClose: () 
         <Field label="Дегазация, дней"><Input type="number" min="1" max="5" step="1" required value={form.degassingDays} onChange={(e) => setForm({ ...form, degassingDays: Number(e.target.value) })} /></Field>
         <Field label="Ответственный"><select className="field-control" value={form.responsibleId} onChange={(e) => setForm({ ...form, responsibleId: e.target.value })}><option value="">Не выбран</option>{data.employees.filter((item) => item.active).map((employee) => <option key={employee.id} value={employee.id}>{employee.lastName} {employee.firstName}</option>)}</select></Field>
       </div>
+      {!editing && <PriorityField label="Приоритет задач" value={priority} onChange={setPriority} />}
       <Field label="Комментарий"><Textarea value={form.comment} onChange={(e) => setForm({ ...form, comment: e.target.value })} /></Field>
       <div>
         <div className="allocation-head"><h3 className="font-semibold">Дробление по назначениям</h3><Button type="button" variant="ghost" size="sm" onClick={() => setAllocations((current) => rebalance(form.weightKg, [...current, blankAllocation()]))}><Plus size={16} />Добавить назначение</Button></div>

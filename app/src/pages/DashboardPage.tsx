@@ -1,3 +1,4 @@
+import { byPriority } from '@/domain/priority'
 import { displayLot } from '@/ui/lotLabel'
 import { useState } from 'react'
 import { format, parseISO } from 'date-fns'
@@ -23,7 +24,7 @@ import { LotDetailsDialog, LotFormDialog } from '@/ui/LotDialogs'
 import { ProductionReceiptNotice, ProductionTaskDialog, type ProductionDialogMode, type ProductionReceipt } from '@/ui/ProductionTaskDialog'
 
 type AssemblyPreview = { id: string; title: string; detail: string; to: string }
-type ProductionPreview = { row: QueueRow; purpose: string; format: string }
+type ProductionPreview = { lotId: string; row: QueueRow; purpose: string; format: string }
 type QueueRow = { id: string; name: string; status: string; quantity: string; action: string; to: string; tone: 'accent' | 'warning' | 'neutral' }
 
 export default function DashboardPage() {
@@ -84,7 +85,7 @@ export default function DashboardPage() {
   // Открытая работа не копируется в полночь: выборка каждый раз считается от
   // текущей даты цеха. Будущие и ожидающие решения задачи остаются в календаре
   // и в блоке решений администратора.
-  const tasks = data.productionTasks.filter((task) => task.status === 'open').sort((a, b) => a.plannedDate.localeCompare(b.plannedDate))
+  const tasks = data.productionTasks.filter((task) => task.status === 'open').sort((a, b) => byPriority(a, b) || a.plannedDate.localeCompare(b.plannedDate))
   for (const task of tasks) {
     const formatDef = data.settings.formats.find((item) => item.id === task.formatId)
     const needsPacking = task.scheduleDecision === 'bu' && !task.inBU
@@ -107,22 +108,24 @@ export default function DashboardPage() {
       continue
     }
     productionCount++
-    const previews = productionToday.get(task.lotId) ?? []
+    const key = `${task.lotId}:${task.priority ?? 5}`
+    const previews = productionToday.get(key) ?? []
     previews.push({
+      lotId: task.lotId,
       row,
-      purpose: task.purpose ? purposeName(data.settings.purposes, task.purpose) : 'Фасовка',
+      purpose: `${task.purpose ? purposeName(data.settings.purposes, task.purpose) : 'Фасовка'} · Приоритет ${task.priority ?? 5}`,
       format: [formatDef?.name, `${formatNumber(task.sourceWeightKg)}\u00a0кг`].filter(Boolean).join(' · '),
     })
-    productionToday.set(task.lotId, previews)
+    productionToday.set(key, previews)
   }
 
   const assemblyToday: AssemblyPreview[] = []
-  for (const task of data.assemblyTasks) {
+  for (const task of [...data.assemblyTasks].sort(byPriority)) {
     if (!['confirmed', 'partial', 'transferred'].includes(task.status)) continue
     if (task.productionDate <= today) {
       assemblyToday.push({
         id: task.id, title: task.name, to: `/assembly#task-${task.id}`,
-        detail: `Осталось ${formatNumber(task.plannedQuantity - task.completedQuantity)} из ${formatNumber(task.plannedQuantity)} наб.`,
+        detail: `Приоритет ${task.priority ?? 5} · Осталось ${formatNumber(task.plannedQuantity - task.completedQuantity)} из ${formatNumber(task.plannedQuantity)} наб.`,
       })
     }
   }
@@ -152,9 +155,10 @@ export default function DashboardPage() {
           <OverviewHeading title="Производство дрипов" onOpen={openProduction} />
           <OverviewCount count={productionCount} />
           {productionCount === 0 && <p className="text-sm text-muted">На сегодня выпусков нет.</p>}
-          {Array.from(productionToday, ([lotId, items]) => {
+          {Array.from(productionToday, ([key, items]) => {
+            const lotId = items[0].lotId
             const sharedFormat = items.length === 1 ? items[0].format : ''
-            return <div className="shift-preview-lot" key={lotId}>
+            return <div className="shift-preview-lot" key={key}>
               <div className="shift-lot-title">
                 <h3>{lotNames.get(lotId) ?? 'Производственная задача'}</h3>
                 {lotNames.has(lotId) && <QuickViewLink to={`/today?production=1&lot=${encodeURIComponent(lotId)}`}>Открыть лот</QuickViewLink>}

@@ -1,8 +1,8 @@
 import { createTestLot as createLot } from './catalogFixture'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type AssemblyTask, type ExpectedReservation, type FormatId } from '@/domain/types'
 import { db } from '@/persistence/db'
-import { addEmployee, produce, updateLot, updateSettings, writeOffProduction } from '@/persistence/repository'
+import { setProductionPriority, addEmployee, produce, updateLot, updateSettings, writeOffProduction } from '@/persistence/repository'
 
 const base: { country: string; name: string; roastDate: string; weightKg: number; degassingDays: number; allocations: Array<{ formatId: FormatId; purpose: string; weightKg: number }> } = {
   country: 'Колумбия',
@@ -143,4 +143,18 @@ describe('редактирование созданного лота', () => {
     await updateLot(lot.id, base)
     expect(await db.productionTasks.get(task.id)).toMatchObject({ plannedQuantity: 20, producedQuantity: 20, status: 'completed' })
   })
+})
+
+it('задача сохраняет свой приоритет после правки лота', async () => {
+  const lot = await createLot({ ...base, priority: 10 })
+  const task = (await db.productionTasks.where('lotId').equals(lot.id).first())!
+  expect(task.priority).toBe(10)
+  await expect(setProductionPriority(task.id, 1)).rejects.toThrow('администратор')
+  vi.stubGlobal('sessionStorage', { getItem: () => 'yes' })
+  try {
+    await setProductionPriority(task.id, 1)
+    await updateLot(lot.id, edit())
+    expect((await db.productionTasks.get(task.id))?.priority).toBe(1)
+    for (const value of [0, 11, 2.5]) await expect(setProductionPriority(task.id, value)).rejects.toThrow('Приоритет')
+  } finally { vi.unstubAllGlobals() }
 })

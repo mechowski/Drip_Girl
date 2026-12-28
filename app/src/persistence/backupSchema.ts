@@ -72,6 +72,7 @@ export const rowSchemas = {
   lots: z.looseObject({ ...created, country: label, name: label, roastDate: date, weightKg: weight.positive(), degassingDays: days, responsibleId: id.optional(), comment: text.optional() }),
   allocations: z.looseObject({ ...base, lotId: id, formatId, purpose: label, weightKg: weight.positive(), degassingDays: days.optional(), comment: text.optional(), position: count.optional() }),
   productionTasks: z.looseObject({
+    priority: z.number().int().min(1).max(10).optional(),
     ...created, lotId: id, formatId, purpose: label.optional(), sourceWeightKg: weight.positive(), plannedQuantity: count, producedQuantity: count, writtenOffKg: weight,
     readyDate: date, plannedDate: date, buDate: date.optional(), actualDegassingDays: z.number().int(),
     scheduleDecision: z.enum(['none', 'move', 'bu']), approved: z.boolean(), inBU: z.boolean(),
@@ -114,6 +115,7 @@ export const rowSchemas = {
   }),
   assemblyPlans: z.looseObject({ ...created, date, status: z.enum(['draft', 'confirmed']) }),
   assemblyTasks: z.looseObject({
+    priority: z.number().int().min(1).max(10).optional(),
     ...created, moySkladProductId: moySkladId.optional(), planId: id, compositionId: id, compositionKind: label, compositionSnapshot: z.array(compositionItem).min(1),
     name: label, jointAssembly: z.boolean().optional(), plannedQuantity: positiveCount, completedQuantity: count, comment: text.optional(), productionDate: date,
     status: z.enum(['draft', 'pending', 'confirmed', 'partial', 'completed', 'transferred', 'cancelled']),
