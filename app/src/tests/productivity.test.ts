@@ -38,6 +38,19 @@ const input = (over: Partial<{ productionEntries: ProductionEntry[]; assemblyRep
 })
 
 describe('периоды выработки в Europe/Moscow', () => {
+  it('включает обе границы по дате работы и проверяет конец периода', () => {
+    const data = input({
+      productionEntries: [entry({ productionDate: '2026-10-31' }), entry({ productionDate: '2026-10-30' })],
+      assemblyReports: [report({ productionDate: '2026-11-02' }), report({ productionDate: '2026-11-03' })],
+    })
+    const summary = employeeProductivity(data, { period: 'range', date: '2026-10-31', endDate: '2026-11-02', employeeId: 'ivan' })
+    expect(summary.totals).toMatchObject({ producedDrips: 10, assembledSets: 2.5 })
+    expect(productivityFileName(summary)).toBe('productivity-2026-10-31_2026-11-02.xlsx')
+    for (const end of [undefined, '2026-02-30', '2026-10-30']) {
+      expect(() => productivityPeriodBounds('range', '2026-10-31', end)).toThrow('конец периода')
+    }
+  })
+
   it('считает день, неделю с понедельника и календарный месяц', () => {
     expect(productivityPeriodBounds('day', '2026-11-25')).toEqual({ from: '2026-11-25', to: '2026-11-25' })
     expect(productivityPeriodBounds('week', '2026-11-25')).toEqual({ from: '2026-11-23', to: '2026-11-29' })

@@ -188,12 +188,8 @@
 .section-title > span { color: hsl(var(--muted-foreground)); font-family: 'JetBrains Mono', monospace; font-size: 12px; }
 .sticky-plan { position: sticky; bottom: 16px; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 18px; border-color: hsl(var(--primary) / .4); }
 .sticky-plan p { margin: 2px 0 0; color: hsl(var(--muted-foreground)); font-size: 11px; }
+.report-layout.report-day { display: block; }
 .report-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(230px, .8fr); gap: 24px; }
-.archive-report { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 10px; text-align: left; }
-.archive-report time { font-weight: 650; }
-.archive-report svg { flex: 0 0 auto; color: hsl(var(--accent-foreground)); }
-.archive-report-totals { display: block; margin-top: 4px; color: hsl(var(--muted-foreground)); font-size: 13px; }
-.archive-report:hover { border-color: hsl(var(--input)); }
 .admin-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(300px, .95fr); gap: 20px; align-items: start; }
 .setting-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(108px, 170px); align-items: end; gap: 10px; font-size: 13px; }
 .warning-list { display: grid; max-height: 480px; gap: 4px; overflow-y: auto; }
@@ -854,3 +850,20 @@ button.shift-overview-link { border: 0; background: none; text-align: left; }
 .six-grid .surface.plan-card { position: relative; padding: 8px; }
 .surface.plan-card { padding: 12px; }
 .plan-card .card-title { font-size: 16px; }
+
+.report-calendar { width: min(100%, 308px); min-width: 0; margin-inline: auto; }
+.report-calendar .rdp-root {
+  --rdp-accent-color: hsl(var(--primary));
+  --rdp-accent-background-color: hsl(var(--accent));
+  --rdp-range_start-color: hsl(var(--primary-foreground));
+  --rdp-range_end-color: hsl(var(--primary-foreground));
+  --rdp-day-width: 14.2857%;
+  --rdp-day_button-width: 100%;
+  --rdp-day_button-height: 44px;
+  --rdp-nav_button-width: 44px;
+  --rdp-nav_button-height: 44px;
+}
+.report-calendar :is(.rdp-months, .rdp-month, .rdp-month_grid) { width: 100%; max-width: 100%; }
+.report-calendar .rdp-month_grid { table-layout: fixed; }
+.report-calendar .rdp-footer { font-size: 14px; font-weight: 600; }
+.report-calendar .rdp-today { text-decoration: underline; }

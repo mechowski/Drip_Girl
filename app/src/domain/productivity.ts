@@ -5,7 +5,7 @@ import type { AssemblyReport, AssemblyTask, Employee, ProductionEntry } from './
 export const MOSCOW_TIME_ZONE = 'Europe/Moscow'
 
 export type ProductivityRole = 'dripper' | 'assembler'
-export type ProductivityPeriodType = 'day' | 'week' | 'month'
+export type ProductivityPeriodType = 'day' | 'week' | 'month' | 'range'
 
 export interface ProductivityPeriodBounds {
   from: string
@@ -55,6 +55,7 @@ export interface ProductivityOptions {
   period: ProductivityPeriodType
   /** Опорная дата периода в формате ГГГГ-ММ-ДД */
   date: string
+  endDate?: string
   /** Фильтр по сотруднику; без него статистика собирается по всем */
   employeeId?: string
 }
@@ -76,8 +77,12 @@ function utcDayKey(time: number): string {
 }
 
 /** Календарные границы периода: неделя с понедельника, месяц по календарю */
-export function productivityPeriodBounds(type: ProductivityPeriodType, date: string): ProductivityPeriodBounds {
+export function productivityPeriodBounds(type: ProductivityPeriodType, date: string, endDate?: string): ProductivityPeriodBounds {
   if (!isCalendarDate(date)) throw new Error('Укажите корректную дату в формате ГГГГ-ММ-ДД')
+  if (type === 'range') {
+    if (typeof endDate !== 'string' || !isCalendarDate(endDate) || endDate < date) throw new Error('Укажите корректный конец периода')
+    return { from: date, to: endDate }
+  }
   const [year, month, day] = date.split('-').map(Number)
   const start = Date.UTC(year, month - 1, day)
   if (type === 'day') return { from: date, to: date }
@@ -91,7 +96,7 @@ export function productivityPeriodBounds(type: ProductivityPeriodType, date: str
 
 /**
  * Фактическая выработка за календарный период в Europe/Moscow.
- * Выпуск дрипов относится к московскому дню регистрации записи, сборка — к
+ * Выпуск и сборка относятся к
  * сохранённой производственной дате отчёта (при её отсутствии — к московскому
  * дню регистрации). Исправленные записи учитываются по актуальному количеству
  * и к первоначальной дате работы. Демонстрационные записи исключены.
@@ -100,7 +105,7 @@ export function productivityPeriodBounds(type: ProductivityPeriodType, date: str
  */
 export function employeeProductivity(input: ProductivityInput, options: ProductivityOptions): ProductivitySummary {
   const { period, date, employeeId } = options
-  const bounds = productivityPeriodBounds(period, date)
+  const bounds = productivityPeriodBounds(period, date, options.endDate)
   const totals: ProductivityTotals = { producedDrips: 0, assembledSets: 0, assembledDrips: 0 }
   const rows = new Map<string, EmployeeProductivity>()
   const formatCounts = new Map<string, Map<string, number>>()
@@ -129,7 +134,7 @@ export function employeeProductivity(input: ProductivityInput, options: Producti
   for (const entry of input.productionEntries) {
     if (entry.isDemo || !entry.quantity) continue
     if (employeeId && entry.responsibleId !== employeeId) continue
-    const day = moscowDayKey(entry.createdAt)
+    const day = entry.productionDate && isCalendarDate(entry.productionDate) ? entry.productionDate : moscowDayKey(entry.createdAt)
     if (day < bounds.from || day > bounds.to) continue
     totals.producedDrips += entry.quantity
     addToEmployee(entry.responsibleId, (row) => { row.producedDrips += entry.quantity })

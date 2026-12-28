@@ -28,7 +28,7 @@ import { readAppSnapshot } from '../src/persistence/snapshot'
 import { employeeProductivity, type ProductivityOptions } from '../src/domain/productivity'
 
 export async function readProductivity(options: ProductivityOptions) {
-  if (!options || !['day', 'week', 'month'].includes(options.period) || typeof options.date !== 'string' ||
+  if (!options || !['day', 'week', 'month', 'range'].includes(options.period) || typeof options.date !== 'string' ||
       (options.employeeId !== undefined && typeof options.employeeId !== 'string')) {
     throw new Error('Укажите период, дату и сотрудника')
   }

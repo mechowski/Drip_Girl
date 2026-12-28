@@ -3,15 +3,16 @@ import { ProductivityReport } from '@/ui/ProductivityReport'
 import { useSearchParams } from 'react-router'
 import { ShiftCorrectionDialog, type ShiftCorrection } from '@/ui/ShiftCorrectionDialog'
 import { useState } from 'react'
-import { Archive, ChevronRight } from 'lucide-react'
+import { ReportCalendar } from '@/ui/ReportCalendar'
+import { assemblyParticipantIds, assemblyParticipantNames } from '@/domain/assemblyReports'
 import { useAppData, type AppData } from '@/hooks/useAppData'
 import { formatNumber } from '@/domain/calculations'
 import { isCalendarDate } from '@/domain/calendar'
-import { formatDateRu } from '@/domain/dateFormat'
+import { formatDateRangeRu, formatDateRu } from '@/domain/dateFormat'
 import { assemblyByComposition, buildShiftDayReport, productionByLot, type ShiftDayReport } from '@/domain/shiftReport'
 import { assemblyReportDay, productionEntryDay, workshopToday } from '@/domain/workshopDay'
 import { useAdmin } from '@/ui/AdminContext'
-import { Button, Card, Modal, PageHeader } from '@/ui/components'
+import { Button, Card, Field, Modal, PageHeader } from '@/ui/components'
 import { DateField } from '@/ui/DateField'
 
 const displayDate = (date: string) => formatDateRu(date)
@@ -27,9 +28,19 @@ export default function ReportsPage() {
   const dateParam = params.get('date')
   const appliedDate = dateParam && isCalendarDate(dateParam) ? dateParam
     : legacyReport?.date ?? (linkedReport ? assemblyReportDay(linkedReport) : undefined) ?? today
-  const shift = buildShiftDayReport(data, appliedDate)
-  const dayEntries = data.productionEntries.filter((entry) => productionEntryDay(entry) === appliedDate)
-  const dayReports = data.assemblyReports.filter((report) => assemblyReportDay(report) === appliedDate)
+  const [revision, setRevision] = useState(0)
+  const [employeeId, setEmployeeId] = useState('')
+  const end = params.get('to')
+  const to = unlocked && end && isCalendarDate(end) && end >= appliedDate ? end : appliedDate
+  const logTitle = appliedDate === to ? 'Записи дня' : 'Записи периода'
+  const shift = unlocked ? undefined : buildShiftDayReport(data, appliedDate)
+  const records = unlocked ? [
+    ...data.productionEntries.filter(entry => !employeeId || entry.responsibleId === employeeId)
+      .map(entry => ({ type: 'production' as const, entry, day: productionEntryDay(entry) })),
+    ...data.assemblyReports.filter(entry => !employeeId || assemblyParticipantIds(entry).includes(employeeId))
+      .map(entry => ({ type: 'assembly' as const, entry, day: assemblyReportDay(entry) })),
+  ].filter(({ day }) => day >= appliedDate && day <= to)
+    .sort((a, b) => b.day.localeCompare(a.day) || b.entry.createdAt.localeCompare(a.entry.createdAt)) : []
 
   function chooseDate(next: string) {
     if (!isCalendarDate(next)) return
@@ -40,60 +51,66 @@ export default function ReportsPage() {
 
   return <>
     <PageHeader title="Отчёты" description={null} />
-    {unlocked && <section className="mb-8" aria-label="Выработка сотрудников">
-      <div className="section-title"><h2>Выработка сотрудников</h2></div>
-      <Card><ProductivityReport data={data} /></Card>
-    </section>}
+    {unlocked && <div className="report-layout">
+      <section aria-label="Выработка сотрудников" className="min-w-0">
+        <div className="section-title"><h2>Отчёт за {formatDateRangeRu(appliedDate, to)}</h2></div>
+        <Card className="grid items-start gap-4 xl:grid-cols-[auto_minmax(0,1fr)]">
+          <ReportCalendar from={appliedDate} to={to} today={today}
+            onChange={(date, last) => setParams(date === last ? { date } : { date, to: last })} />
+          <div className="grid min-w-0 gap-4">
+            <Field label="Сотрудник"><select className="field-control" value={employeeId} onChange={event => setEmployeeId(event.target.value)}>
+              <option value="">Все</option>{data.employees.filter(row => !row.isDemo).map(row =>
+                <option key={row.id} value={row.id}>{row.lastName} {row.firstName}{row.active ? '' : ' · отключён'}</option>)}
+            </select></Field>
+            <ProductivityReport key={revision} data={data} date={appliedDate} endDate={to} employeeId={employeeId} />
+          </div>
+        </Card>
+      </section>
+      <aside>
+        <div className="section-title"><h2>{logTitle}</h2></div>
+        <Card>
+          <section aria-label={logTitle} className="max-h-[70vh] overflow-y-auto">
+            {data.loading ? <p role="status">Загружаем записи…</p> : !records.length && <p className="text-muted">Записей нет.</p>}
+            {records.map(({ type, entry, day }) => {
+              const lot = type === 'production' && data.lots.find(({ id }) => id === entry.lotId)
+              const task = type === 'assembly' && data.assemblyTasks.find(({ id }) => id === entry.taskId)
+              const names = assemblyParticipantNames(type === 'assembly' ? entry : { employeeId: entry.responsibleId }, data.employees)
+              return <div className="detail-line flex-wrap" key={type + entry.id}>
+                <div>
+                  <strong>{lot ? displayLot(lot.country, lot.name) : task ? task.name : type === 'production' ? 'Лот' : 'Набор'}</strong>
+                  <p className="text-sm">{names.join(', ')}</p>
+                  <p className="text-sm text-muted">{displayDate(day)} · {formatNumber(entry.quantity)} {type === 'production' ? 'шт.' : 'наб.'}</p>
+                </div>
+                {type === 'production'
+                  ? <Button size="sm" variant="secondary" onClick={() => setCorrection({ type, entry })}>Исправить выпуск</Button>
+                  : task && <Button size="sm" variant="secondary" onClick={() => setCorrection({ type, entry, task })}>Исправить факт сборки</Button>}
+              </div>
+            })}
+          </section>
+        </Card>
+      </aside>
+    </div>}
+    {shift && <>
     <Card className="report-date-panel" aria-label="Дата отчёта">
       <DateField label="Дата отчёта" value={appliedDate} onChange={chooseDate} required hint="Календарный день цеха (Europe/Moscow)" />
       <p className="text-sm text-muted" role="status">Показано за {displayDate(appliedDate)}{appliedDate === today ? ' · сегодня' : ''}{shift.archived ? ' · архив закрытой смены и поздние вводы' : ''}</p>
       <Button disabled={appliedDate === today} size="sm" variant="secondary" onClick={() => setParams({ date: today })}>Сегодня</Button>
     </Card>
-    <div className="report-layout">
-      <section aria-labelledby="day-report-title">
+    <section className="report-layout report-day" aria-labelledby="day-report-title">
         <div className="section-title"><h2 id="day-report-title">Отчёт за {displayDate(appliedDate)}</h2></div>
         {data.loading ? <Card><p className="text-muted" role="status">Загружаем отчёт…</p></Card>
           : shift.produced.length === 0 && shift.assembled.length === 0
             ? <Card><p className="text-muted">За этот день операций нет.</p><ShiftDetails data={data} shift={shift} /></Card>
             : <ShiftDetails data={data} shift={shift} />}
-        {unlocked && <section className="mt-4 grid gap-4" aria-label="Записи дня">
-          <h3 className="font-semibold">Записи дня</h3>
-          {dayEntries.length === 0 && dayReports.length === 0 && <p className="text-sm text-muted">Записей нет. Факт за вчера можно внести из формы сборки.</p>}
-          {dayEntries.map((entry) => {
-            const lot = data.lots.find(({ id }) => id === entry.lotId)
-            return <div className="detail-line" key={entry.id}>
-              <span>{lot ? displayLot(lot.country, lot.name) : 'Лот'} · сборка/выпуск {displayDate(productionEntryDay(entry))} · {formatNumber(entry.quantity)} шт.</span>
-              <Button size="sm" variant="secondary" onClick={() => setCorrection({ type: 'production', entry })}>Исправить выпуск</Button>
-            </div>
-          })}
-          {dayReports.map((entry) => {
-            const task = data.assemblyTasks.find(({ id }) => id === entry.taskId)
-            return task && <div className="detail-line" key={entry.id}>
-              <span>{task.name} · {displayDate(entry.productionDate)} · {formatNumber(entry.quantity)} наб.</span>
-              <Button size="sm" variant="secondary" onClick={() => setCorrection({ type: 'assembly', entry, task })}>Исправить факт сборки</Button>
-            </div>
-          })}
-        </section>}
-      </section>
-      <aside aria-labelledby="archive-title">
-        <div className="section-title"><h2 id="archive-title">Старый архив</h2><Archive size={19} aria-hidden="true" /></div>
-        {!data.dailyReports.length ? <Card><p className="text-muted">Архивных отчётов закрытых смен пока нет.</p></Card> : <ul className="grid gap-2">
-          {[...data.dailyReports].sort((a, b) => b.date.localeCompare(a.date)).map((report) => <li key={report.id}>
-            <button className="surface archive-report" type="button" onClick={() => setParams({ date: report.date })}>
-              <span>
-                <time dateTime={report.date}>{displayDate(report.date)}</time>
-                <span className="archive-report-totals">Выпущено: {formatNumber(report.produced.reduce((sum, entry) => sum + entry.quantity, 0))} шт.<br />Собрано: {formatNumber(report.assembled.reduce((sum, item) => sum + item.fact, 0))} наб.</span>
-              </span>
-              <ChevronRight size={18} aria-hidden="true" />
-            </button>
-          </li>)}
-        </ul>}
-      </aside>
-    </div>
+    </section>
+    </>}
     {linkedReport && !correction && <Modal title="Отчёт сборки" onClose={() => setParams({ date: appliedDate })}>
       <p>{data.assemblyTasks.find(({ id }) => id === linkedReport.taskId)?.name} · {formatNumber(linkedReport.quantity)} наб. · {displayDate(linkedReport.productionDate)}</p>
     </Modal>}
-    {correction && unlocked && <ShiftCorrectionDialog edit={correction} employees={data.employees} onClose={() => setCorrection(undefined)} />}
+    {correction && unlocked && <ShiftCorrectionDialog edit={correction} employees={data.employees} onClose={() => {
+      setCorrection(undefined)
+      setRevision(value => value + 1)
+    }} />}
   </>
 }
 

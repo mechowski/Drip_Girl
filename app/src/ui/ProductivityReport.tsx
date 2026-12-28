@@ -1,14 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Download, RefreshCw } from 'lucide-react'
+import { Download } from 'lucide-react'
 import { formatNumber } from '@/domain/calculations'
-import { isIsoDate } from '@/domain/dateFormat'
-import { employeeProductivity, moscowDayKey, type ProductivityPeriodType, type ProductivitySummary } from '@/domain/productivity'
+import { employeeProductivity, type ProductivityOptions, type ProductivitySummary } from '@/domain/productivity'
 import { buildProductivityWorkbook, productivityFileName, productivityPeriodLabel, XLSX_MIME_TYPE } from '@/domain/productivityWorkbook'
 import { compositionKindLabel } from '@/domain/compositions'
 import type { AppData } from '@/hooks/useAppData'
 import { serverCommand, serverMode } from '@/persistence/remote'
-import { Button, Field } from './components'
-import { DateField } from './DateField'
+import { Button } from './components'
 
 function downloadWorkbook(summary: ProductivitySummary) {
   const url = URL.createObjectURL(new Blob([buildProductivityWorkbook(summary)], { type: XLSX_MIME_TYPE }))
@@ -19,59 +17,39 @@ function downloadWorkbook(summary: ProductivitySummary) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function ProductivityReport({ data }: { data: AppData }) {
-  const [period, setPeriod] = useState<ProductivityPeriodType>('day')
-  const [date, setDate] = useState(() => moscowDayKey(new Date().toISOString()))
-  const [employeeId, setEmployeeId] = useState('')
-  const [loaded, setLoaded] = useState<{ revision: number; summary?: ProductivitySummary; error?: string }>()
-  const [revision, setRevision] = useState(0)
-  const invalidate = () => setRevision((value) => value + 1)
+export function ProductivityReport({ data, date, endDate, employeeId }: {
+  data: AppData; date: string; endDate: string; employeeId: string
+}) {
+  const options = useMemo<ProductivityOptions>(() => ({
+    period: date === endDate ? 'day' : 'range', date, endDate, employeeId: employeeId || undefined,
+  }), [date, endDate, employeeId])
+  const [loaded, setLoaded] = useState<{ options: ProductivityOptions; summary?: ProductivitySummary; error?: string }>()
   const isServer = serverMode()
-  // В серверном режиме снимок обновляется по таймеру; пересчёт выработки
-  // привязан только к фильтрам, локальный режим пересчитывает из снимка сразу.
-  const localData = isServer ? undefined : data
-  const dateValid = isIsoDate(date)
-  const localSummary = useMemo(() => localData && dateValid
-    ? employeeProductivity(localData, { period, date, employeeId: employeeId || undefined })
-    : undefined, [localData, dateValid, period, date, employeeId])
+  const localSummary = useMemo(() => isServer ? undefined : employeeProductivity(data, options), [isServer, data, options])
 
   useEffect(() => {
-    if (!isServer || !dateValid) return
-    const options = { period, date, employeeId: employeeId || undefined }
+    if (!isServer) return
     let cancelled = false
     serverCommand<ProductivitySummary>('readProductivity', [options])
-      .then((summary) => { if (!cancelled) setLoaded({ revision, summary }) })
+      .then((summary) => { if (!cancelled) setLoaded({ options, summary }) })
       .catch((reason) => {
-        if (!cancelled) setLoaded({ revision, error: reason instanceof Error ? reason.message : 'Не удалось загрузить выработку' })
+        if (!cancelled) setLoaded({ options, error: reason instanceof Error ? reason.message : 'Не удалось загрузить выработку' })
       })
     return () => { cancelled = true }
-  }, [isServer, dateValid, period, date, employeeId, revision])
+  }, [isServer, options])
 
   // Выгружается только результат, загруженный с текущими фильтрами:
   // при их смене до конца загрузки кнопка недоступна.
-  const response = dateValid && loaded?.revision === revision ? loaded : undefined
+  const response = loaded?.options === options ? loaded : undefined
   const summary = isServer ? response?.summary : localSummary
-  const loading = isServer && dateValid && !response
+  const loading = isServer && !response
 
   return <div className="grid gap-4">
-    <div className="grid items-end gap-3 md:grid-cols-[1fr_1fr_1fr_auto]">
-      <Field label="Период"><select className="field-control" value={period} onChange={(event) => { setPeriod(event.target.value as ProductivityPeriodType); invalidate() }}>
-        <option value="day">День</option><option value="week">Неделя</option><option value="month">Месяц</option>
-      </select></Field>
-      <DateField label="Дата" required value={date} onChange={(value) => { setDate(value); invalidate() }} />
-      <Field label="Сотрудник"><select className="field-control" value={employeeId} onChange={(event) => { setEmployeeId(event.target.value); invalidate() }}>
-        <option value="">Все</option>{data.employees.filter((row) => !row.isDemo).map((row) =>
-          <option key={row.id} value={row.id}>{row.lastName} {row.firstName}{row.active ? '' : ' · отключён'}</option>)}
-      </select></Field>
-      {isServer && <Button type="button" variant="secondary" disabled={loading || !dateValid} onClick={invalidate}>
-        <RefreshCw size={17} aria-hidden="true" />Обновить
-      </Button>}
-    </div>
     {response?.error && <p role="alert" className="text-sm text-danger">{response.error}</p>}
     {loading && <p role="status" className="text-sm text-muted">Загружаем выработку…</p>}
     {summary && <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">{period === 'day' ? 'Московское время (МСК)' : productivityPeriodLabel(summary)}</p>
+        <p className="text-sm text-muted">{options.period === 'day' ? 'Московское время (МСК)' : productivityPeriodLabel(summary)}</p>
         {!loading && !summary.employees.length && <p id="export-reason" className="text-sm text-muted">За этот период нет выработки — выгрузка в Excel недоступна.</p>}
         <Button aria-describedby={!loading && !summary.employees.length ? 'export-reason' : undefined} disabled={loading || !summary.employees.length} onClick={() => downloadWorkbook(summary)}>
           <Download size={17} aria-hidden="true" />Скачать Excel (.xlsx)
