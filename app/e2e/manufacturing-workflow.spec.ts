@@ -258,6 +258,12 @@ test('производственный цикл с нуля: выпуск, FIFO,
     await expect(page.getByText('Осталось 1 наб.', { exact: true })).toBeVisible()
     await goTo(page, 'Сток')
     await expectStock(page, 136, 16)
+    await goTo(page, 'Сегодня')
+    await page.locator('a[href*="/assembly#task-"]').first().click()
+    const preview = page.getByRole('dialog', { name: setName })
+    await expect(preview).toBeVisible()
+    await expect(preview.getByText('Редактировать задание')).toHaveCount(0)
+    await page.keyboard.press('Escape')
   })
 
   await test.step('Отчёт дня строится по событиям, а открытая работа сама доступна на следующий день', async () => {
@@ -272,7 +278,12 @@ test('производственный цикл с нуля: выпуск, FIFO,
     // а остаётся в очереди с тем же ID и остатком.
     await page.clock.setFixedTime(new Date('2025-10-10T10:00:00'))
     await goTo(page, 'Сегодня')
-    await expect(page.getByText('Осталось 1 из 4 наб.', { exact: true })).toBeVisible()
+    await expect(page.getByText(/Осталось 1 из 4 наб\.$/)).toBeVisible()
+    await page.locator('a[href*="/assembly#task-"]').first().click()
+    await page.getByRole('dialog', { name: setName }).getByRole('link', { name: 'Редактировать задание' }).click()
+    const editor = page.getByRole('dialog', { name: 'Редактировать задание' })
+    await expect(editor).toContainText('По заданию уже есть отчёты')
+    await editor.getByRole('button', { name: 'Отмена' }).click()
     await goTo(page, 'Отчёты')
     await expect(page.getByRole('heading', { name: 'Отчёт за 10.10.2025' })).toBeVisible()
     await expect(page.getByText('Собрано 0 из 1', { exact: true })).toBeVisible()

@@ -53,7 +53,7 @@ function readCart(): { items: DraftItem[]; quantities: Record<string, string> } 
 export default function AssemblyPage() {
   const data = useAppData()
   const { unlocked } = useAdmin()
-  const { hash } = useLocation()
+  const { hash, state } = useLocation()
   const navigate = useNavigate()
   const [tab, setTab] = useState<'tasks' | 'plan'>('tasks')
   const activeTab = !unlocked || hash.startsWith('#task-') ? 'tasks' : hash.startsWith('#plan-') ? 'plan' : tab
@@ -102,6 +102,12 @@ export default function AssemblyPage() {
   useEffect(() => {
     if (!loading && hash) document.getElementById(hash.slice(1))?.focus()
   }, [hash, loading, activeTab, unlocked])
+  useEffect(() => {
+    if (loading || !state?.editTask) return
+    const task = data.assemblyTasks.find(({ id }) => hash === `#task-${id}`)
+    if (unlocked && task && !['completed', 'cancelled'].includes(task.status)) openEditTask(task)
+    void navigate({ hash }, { replace: true, state: null })
+  }, [loading, state, data.assemblyTasks, hash, unlocked, navigate])
   const switchTab = (next: 'tasks' | 'plan') => {
     setTab(next)
     if (hash) void navigate('/assembly', { replace: true })

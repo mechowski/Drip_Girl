@@ -24,11 +24,11 @@ export function QuickViews({ children }: { children: ReactNode }) {
   return <QuickViewContext.Provider value={(view, trigger) => setViews((previous) => [...previous, { view, trigger }])}>
     {receipt && <ProductionReceiptNotice receipt={receipt} />}
     {children}
-    {views.map(({ view }, index) => <QuickViewDialog key={`${index}-${view.kind}-${view.id}`} view={view} onClose={close} onReceipt={setReceipt} />)}
+    {views.map(({ view }, index) => <QuickViewDialog key={`${index}-${view.kind}-${view.id}`} view={view} closeAll={() => setViews([])} onClose={close} onReceipt={setReceipt} />)}
   </QuickViewContext.Provider>
 }
 
-function QuickViewDialog({ view, onClose, onReceipt }: { view: QuickView; onClose: () => void; onReceipt: (receipt: ProductionReceipt) => void }) {
+function QuickViewDialog({ view, closeAll, onClose, onReceipt }: { view: QuickView; closeAll: () => void; onClose: () => void; onReceipt: (receipt: ProductionReceipt) => void }) {
   const data = useAppData()
   const { unlocked } = useAdmin()
   const [reporting, setReporting] = useState(false)
@@ -55,6 +55,8 @@ function QuickViewDialog({ view, onClose, onReceipt }: { view: QuickView; onClos
         <ul className="shift-day-plan">{task.compositionSnapshot.map((item) => <li key={item.id}>{displayLot(item.country, item.coffeeName)} · {item.quantityPerSet} шт. в наборе</li>)}</ul>
         {task.comment && <p className="mt-3 text-sm">{task.comment}</p>}
         <div className="modal-actions">
+          {unlocked && !['completed', 'cancelled'].includes(task.status) &&
+            <Link className="button button-secondary" to={`/assembly#task-${task.id}`} state={{ editTask: true }} onClick={closeAll}>Редактировать задание</Link>}
           <Link className="button button-secondary" to={`/assembly#task-${task.id}`} onClick={onClose}>Перейти в сборку</Link>
           {canReport && <button className="button button-primary" type="button" onClick={() => setReporting(true)}>Внести сборку</button>}
         </div>
