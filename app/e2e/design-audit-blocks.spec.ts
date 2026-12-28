@@ -532,6 +532,18 @@ test('04 · даты локально: дд.мм.гггг, диапазон «·
   await expect(page.getByRole('heading', { name: 'Отчёты', exact: true })).toBeVisible()
   const productivity = page.locator('section[aria-label="Выработка сотрудников"]')
   await expect(productivity).toBeVisible()
+  await expect(productivity.locator('.report-ledger')).toBeVisible()
+  for (const width of [2560, 1440, 1280, 1024, 375]) {
+    await page.setViewportSize({ width, height: 1000 })
+    const layout = await productivity.evaluate(section => {
+      const card = section.querySelector('.surface')!
+      const table = section.querySelector('.report-ledger table')!.getBoundingClientRect()
+      return { overflow: card.scrollWidth - card.clientWidth, tableWidth: table.width }
+    })
+    expect(layout.overflow, `Переполнение отчёта при ${width}px`).toBeLessThanOrEqual(1)
+    if (width >= 1024) expect(layout.tableWidth, `Ширина таблицы при ${width}px`).toBeGreaterThan(440)
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 })
   const day = (n: number) => productivity.locator(`[data-day="2026-11-${n}"] button`)
   await expect(day(25).locator('..')).toHaveAttribute('aria-selected', 'true')
   await day(23).click()

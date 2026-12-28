@@ -54,10 +54,10 @@ export default function ReportsPage() {
     {unlocked && <div className="report-layout">
       <section aria-label="Выработка сотрудников" className="min-w-0">
         <div className="section-title"><h2>Отчёт за {formatDateRangeRu(appliedDate, to)}</h2></div>
-        <Card className="grid items-start gap-4 xl:grid-cols-[auto_minmax(0,1fr)]">
+        <Card className="flex flex-wrap items-start gap-4">
           <ReportCalendar from={appliedDate} to={to} today={today}
             onChange={(date, last) => setParams(date === last ? { date } : { date, to: last })} />
-          <div className="grid min-w-0 gap-4">
+          <div className="grid min-w-0 grow basis-[540px] gap-4">
             <Field label="Сотрудник"><select className="field-control" value={employeeId} onChange={event => setEmployeeId(event.target.value)}>
               <option value="">Все</option>{data.employees.filter(row => !row.isDemo).map(row =>
                 <option key={row.id} value={row.id}>{row.lastName} {row.firstName}{row.active ? '' : ' · отключён'}</option>)}
